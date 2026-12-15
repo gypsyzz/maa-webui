@@ -1,0 +1,272 @@
+{
+  "type": "Copilot",
+  "label": {
+    "zh": "自动战斗",
+    "en": "Copilot"
+  },
+  "addable": true,
+  "defaults": {
+    "loop_times": 1,
+    "use_sanity_potion": false,
+    "formation": false
+  },
+  "fields": [
+    {
+      "key": "filename",
+      "kind": "string",
+      "label": {
+        "zh": "作业文件",
+        "en": "Job file"
+      },
+      "help": {
+        "zh": "作业 JSON 文件路径，绝对、相对路径均可；相对路径相对于 maa-cli 配置目录下的 copilot 子目录。\n与 ｢作业列表｣ 二选一。",
+        "en": "Path of the job JSON file, absolute or relative; a relative path is resolved against the copilot folder in the maa-cli config directory.\nUse either this or the job list."
+      },
+      "tab": "general",
+      "default": "",
+      "omit": "empty"
+    },
+    {
+      "key": "loop_times",
+      "kind": "int",
+      "label": {
+        "zh": "循环次数",
+        "en": "Loop Times"
+      },
+      "help": {
+        "zh": "仅在单一作业模式（指定作业文件）下有效。",
+        "en": "Only used with a single job file."
+      },
+      "tab": "general",
+      "default": 1,
+      "omit": "never",
+      "min": 1
+    },
+    {
+      "key": "use_sanity_potion",
+      "kind": "bool",
+      "label": {
+        "zh": "理智不足时使用理智药",
+        "en": "Use Sanity Potions when sanity runs out"
+      },
+      "tab": "general",
+      "default": false,
+      "omit": "never"
+    },
+    {
+      "key": "formation",
+      "kind": "bool",
+      "label": {
+        "zh": "自动编队",
+        "en": "Auto Squad"
+      },
+      "help": {
+        "zh": "自动编队可能无法识别带有 ｢特别关注｣ 标记的干员",
+        "en": "｢Favourite｣ marked Operators may not be recognized"
+      },
+      "tab": "general",
+      "default": false,
+      "omit": "never"
+    },
+    {
+      "key": "formation_index",
+      "kind": "enum",
+      "label": {
+        "zh": "使用编队",
+        "en": "Use formation"
+      },
+      "tab": "general",
+      "default": 0,
+      "omit": "never",
+      "options": [
+        {
+          "value": 0,
+          "label": {
+            "zh": "当前",
+            "en": "Current"
+          }
+        },
+        {
+          "value": 1,
+          "label": {
+            "zh": "1",
+            "en": "1"
+          }
+        },
+        {
+          "value": 2,
+          "label": {
+            "zh": "2",
+            "en": "2"
+          }
+        },
+        {
+          "value": 3,
+          "label": {
+            "zh": "3",
+            "en": "3"
+          }
+        },
+        {
+          "value": 4,
+          "label": {
+            "zh": "4",
+            "en": "4"
+          }
+        }
+      ],
+      "show_if": {
+        "key": "formation",
+        "eq": true
+      }
+    },
+    {
+      "key": "support_unit_usage",
+      "kind": "enum",
+      "label": {
+        "zh": "借助战",
+        "en": "Use Support Unit"
+      },
+      "help": {
+        "zh": "缺一个还能用用，缺两个以上还是换份作业吧",
+        "en": "Missing one operator is manageable, but if two or more are missing, consider switching to a different job."
+      },
+      "tab": "general",
+      "default": 0,
+      "omit": "never",
+      "options": [
+        {
+          "value": 0,
+          "label": {
+            "zh": "不使用助战",
+            "en": "No support unit"
+          }
+        },
+        {
+          "value": 1,
+          "label": {
+            "zh": "补漏",
+            "en": "When Needed"
+          }
+        },
+        {
+          "value": 2,
+          "label": {
+            "zh": "补漏，无缺失时使用指定助战",
+            "en": "When needed, otherwise the named support unit"
+          }
+        },
+        {
+          "value": 3,
+          "label": {
+            "zh": "随机",
+            "en": "Random"
+          }
+        }
+      ],
+      "show_if": {
+        "key": "formation",
+        "eq": true
+      }
+    },
+    {
+      "key": "support_unit_name",
+      "kind": "string",
+      "label": {
+        "zh": "指定助战干员",
+        "en": "Support unit name"
+      },
+      "tab": "general",
+      "default": "",
+      "omit": "empty",
+      "show_if": {
+        "all": [
+          {
+            "key": "formation",
+            "eq": true
+          },
+          {
+            "key": "support_unit_usage",
+            "eq": 2
+          }
+        ]
+      }
+    },
+    {
+      "key": "add_trust",
+      "kind": "bool",
+      "label": {
+        "zh": "补充低信赖干员",
+        "en": "Add low-trust Operators"
+      },
+      "help": {
+        "zh": "自动编队时以信赖值升序自动填充空余栏位。",
+        "en": "Fill empty slots with operators in ascending trust order."
+      },
+      "tab": "general",
+      "default": false,
+      "omit": "never",
+      "show_if": {
+        "key": "formation",
+        "eq": true
+      }
+    },
+    {
+      "key": "ignore_requirements",
+      "kind": "bool",
+      "label": {
+        "zh": "忽略干员属性要求",
+        "en": "Ignore Operator requirements"
+      },
+      "tab": "general",
+      "default": false,
+      "omit": "never",
+      "show_if": {
+        "key": "formation",
+        "eq": true
+      }
+    },
+    {
+      "key": "copilot_list",
+      "kind": "json",
+      "label": {
+        "zh": "作业列表",
+        "en": "Job List"
+      },
+      "help": {
+        "zh": "与 ｢作业文件｣ 二选一，同时存在时忽略本项。每项：filename（作业文件，建议绝对路径，maa-cli 不改写其中的相对路径）、nav_name_override（导航关卡名，可选）、is_raid（突袭模式，可选）。",
+        "en": "Use either this or the job file; ignored when the job file is set. Each item: filename (job file; prefer absolute paths, maa-cli does not rewrite relative ones here), nav_name_override (optional stage name for navigation), is_raid (optional challenge mode)."
+      },
+      "tab": "advanced",
+      "default": null,
+      "omit": "empty",
+      "placeholder": {
+        "zh": "[{\"filename\": \"/path/a.json\", \"is_raid\": false}]",
+        "en": "[{\"filename\": \"/path/a.json\", \"is_raid\": false}]"
+      }
+    },
+    {
+      "key": "user_additional",
+      "kind": "json",
+      "label": {
+        "zh": "追加自定干员",
+        "en": "Add custom Operators"
+      },
+      "help": {
+        "zh": "自定义追加干员列表。每项：name（干员名）、skill（技能 1–3，0 为游戏默认）。",
+        "en": "Extra operators to add. Each item: name (operator name), skill (1–3; 0 keeps the in-game default)."
+      },
+      "tab": "advanced",
+      "default": [],
+      "omit": "empty",
+      "placeholder": {
+        "zh": "[{\"name\": \"干员名\", \"skill\": 1}]",
+        "en": "[{\"name\": \"operator name\", \"skill\": 1}]"
+      },
+      "show_if": {
+        "key": "formation",
+        "eq": true
+      }
+    }
+  ]
+}

@@ -1,0 +1,91 @@
+{
+  "type": "SingleStep",
+  "label": {
+    "zh": "单步任务",
+    "en": "Single-Step Task"
+  },
+  "addable": false,
+  "defaults": {
+    "type": "copilot",
+    "subtype": "start"
+  },
+  "fields": [
+    {
+      "key": "type",
+      "kind": "enum",
+      "label": {
+        "zh": "类型",
+        "en": "Type"
+      },
+      "help": {
+        "zh": "目前仅支持 copilot。",
+        "en": "Only copilot is supported."
+      },
+      "tab": "general",
+      "default": "copilot",
+      "omit": "never",
+      "options": [
+        {
+          "value": "copilot",
+          "label": {
+            "zh": "copilot",
+            "en": "copilot"
+          }
+        }
+      ]
+    },
+    {
+      "key": "subtype",
+      "kind": "enum",
+      "label": {
+        "zh": "子任务类型",
+        "en": "Subtype"
+      },
+      "tab": "general",
+      "default": "start",
+      "omit": "never",
+      "options": [
+        {
+          "value": "stage",
+          "label": {
+            "zh": "stage：设置关卡名",
+            "en": "stage: set the stage"
+          }
+        },
+        {
+          "value": "start",
+          "label": {
+            "zh": "start：开始作战",
+            "en": "start: start the battle"
+          }
+        },
+        {
+          "value": "action",
+          "label": {
+            "zh": "action：单步作战操作",
+            "en": "action: one battle action"
+          }
+        }
+      ]
+    },
+    {
+      "key": "details",
+      "kind": "json",
+      "label": {
+        "zh": "详细参数",
+        "en": "Details"
+      },
+      "help": {
+        "zh": "stage 需要 {\"stage_name\": 关卡名}；start 不需要；action 为战斗流程协议中的单个 action。",
+        "en": "stage needs {\"stage_name\": stage}; start needs nothing; action takes one action from the copilot schema."
+      },
+      "tab": "general",
+      "default": null,
+      "omit": "empty",
+      "placeholder": {
+        "zh": "{\"stage_name\": \"1-7\"}",
+        "en": "{\"stage_name\": \"1-7\"}"
+      }
+    }
+  ]
+}

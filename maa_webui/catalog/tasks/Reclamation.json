@@ -1,0 +1,227 @@
+{
+  "type": "Reclamation",
+  "label": {
+    "zh": "生息演算",
+    "en": "Reclamation Algorithm"
+  },
+  "addable": true,
+  "defaults": {
+    "theme": "Tales",
+    "mode": 1,
+    "tools_to_craft": [
+      "荧光棒"
+    ],
+    "increment_mode": 0,
+    "num_craft_batches": 16,
+    "clear_store": true
+  },
+  "fields": [
+    {
+      "key": "theme",
+      "kind": "enum",
+      "label": {
+        "zh": "生息演算主题",
+        "en": "Reclamation Algorithm Theme"
+      },
+      "tab": "general",
+      "default": "Tales",
+      "omit": "never",
+      "options": [
+        {
+          "value": "Fire",
+          "label": {
+            "zh": "沙中之火（活动未开放）",
+            "en": "Fire Within the Sand (The event is not open)"
+          }
+        },
+        {
+          "value": "Tales",
+          "label": {
+            "zh": "沙洲遗闻",
+            "en": "Tales Within the Sand"
+          }
+        },
+        {
+          "value": "RelaunchAnchor",
+          "label": {
+            "zh": "重启锚点",
+            "en": "RELAUNCH ANCHOR"
+          }
+        }
+      ]
+    },
+    {
+      "key": "mode",
+      "kind": "enum",
+      "label": {
+        "zh": "模式",
+        "en": "Mode"
+      },
+      "help": {
+        "zh": "选项前缀为适用的主题。无存档模式可能删除已有存档，请先手动确认。",
+        "en": "The prefix is the theme the mode belongs to. The no-save mode may delete an existing save; check your saves first."
+      },
+      "tab": "general",
+      "default": 0,
+      "omit": "never",
+      "options": [
+        {
+          "value": 0,
+          "label": {
+            "zh": "沙洲遗闻：无存档，通过进出关卡刷生息点数",
+            "en": "Tales Within the Sand: I do not have a save, let's farm prosperity points by repeatedly entering and exiting stages."
+          }
+        },
+        {
+          "value": 1,
+          "label": {
+            "zh": "沙洲遗闻：有存档，通过组装支援道具刷生息点数",
+            "en": "Tales Within the Sand: I do have a save, let's farm prosperity points by crafting tools."
+          }
+        },
+        {
+          "value": 16,
+          "label": {
+            "zh": "重启锚点：RA-1",
+            "en": "RELAUNCH ANCHOR: RA-1"
+          }
+        },
+        {
+          "value": 48,
+          "label": {
+            "zh": "重启锚点：RA-4",
+            "en": "RELAUNCH ANCHOR: RA-4"
+          }
+        },
+        {
+          "value": 32,
+          "label": {
+            "zh": "重启锚点：RA-15",
+            "en": "RELAUNCH ANCHOR: RA-15"
+          }
+        }
+      ],
+      "show_if": {
+        "key": "theme",
+        "ne": "Fire"
+      }
+    },
+    {
+      "key": "tools_to_craft",
+      "kind": "list",
+      "label": {
+        "zh": "支援道具名称",
+        "en": "Support prop name"
+      },
+      "help": {
+        "zh": "自动制造的物品，建议填写子串；留空则不制造。",
+        "en": "Items to craft; a substring is enough. Leave empty to craft nothing."
+      },
+      "tab": "general",
+      "default": [],
+      "omit": "never",
+      "placeholder": {
+        "zh": "荧光棒",
+        "en": "Glow Stick"
+      },
+      "show_if": {
+        "all": [
+          {
+            "key": "theme",
+            "eq": "Tales"
+          },
+          {
+            "key": "mode",
+            "eq": 1
+          }
+        ]
+      }
+    },
+    {
+      "key": "increment_mode",
+      "kind": "enum",
+      "label": {
+        "zh": "增加方式",
+        "en": "Increment Mode"
+      },
+      "tab": "general",
+      "default": 0,
+      "omit": "never",
+      "options": [
+        {
+          "value": 0,
+          "label": {
+            "zh": "连点",
+            "en": "Click"
+          }
+        },
+        {
+          "value": 1,
+          "label": {
+            "zh": "长按",
+            "en": "Hold"
+          }
+        }
+      ],
+      "show_if": {
+        "all": [
+          {
+            "key": "theme",
+            "eq": "Tales"
+          },
+          {
+            "key": "mode",
+            "eq": 1
+          }
+        ]
+      }
+    },
+    {
+      "key": "num_craft_batches",
+      "kind": "int",
+      "label": {
+        "zh": "单次最大组装轮数",
+        "en": "Max Craft Count Per Round"
+      },
+      "tab": "general",
+      "default": 16,
+      "omit": "never",
+      "min": 0,
+      "show_if": {
+        "all": [
+          {
+            "key": "theme",
+            "eq": "Tales"
+          },
+          {
+            "key": "mode",
+            "eq": 1
+          }
+        ]
+      }
+    },
+    {
+      "key": "clear_store",
+      "kind": "bool",
+      "label": {
+        "zh": "任务完成后购买商店",
+        "en": "Clear Store after completion"
+      },
+      "tab": "general",
+      "default": false,
+      "omit": "never",
+      "show_if": {
+        "all": [
+          {
+            "key": "theme",
+            "eq": "Tales"
+          },
+          {
+            "key": "mode",
+            "eq": 0
+          }
+        ]
+      }
+    }
+  ]
+}

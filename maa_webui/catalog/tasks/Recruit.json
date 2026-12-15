@@ -1,0 +1,817 @@
+{
+  "type": "Recruit",
+  "label": {
+    "zh": "自动公招",
+    "en": "Auto Recruit"
+  },
+  "addable": true,
+  "defaults": {
+    "refresh": true,
+    "select": [
+      4
+    ],
+    "confirm": [
+      3,
+      4
+    ],
+    "times": 4,
+    "set_time": true,
+    "expedite": false,
+    "extra_tags_mode": 0,
+    "level3_recruitment_permit_reserve": 0,
+    "recruitment_time": {
+      "3": 540,
+      "4": 540,
+      "5": 540,
+      "6": 540
+    }
+  },
+  "fields": [
+    {
+      "key": "times",
+      "kind": "int",
+      "label": {
+        "zh": "每次执行时最大招募次数",
+        "en": "Recruit max times"
+      },
+      "help": {
+        "zh": "招募多少次。若仅公招计算，可设置为 0。",
+        "en": "Number of recruitments. Set to 0 for tag calculation only."
+      },
+      "tab": "general",
+      "default": 0,
+      "omit": "never",
+      "min": 0
+    },
+    {
+      "key": "expedite",
+      "kind": "bool",
+      "label": {
+        "zh": "自动使用加急许可",
+        "en": "Auto use Expedited Plan"
+      },
+      "help": {
+        "zh": "招募券获取速度低于消耗速度，正常情况下下一轮公招任务时自然已到招募时间，仅在招募券严重溢出等应急场景下使用",
+        "en": "Recruitment permits are consumed faster than acquired; normally the timer expires before the next recruit task runs. Use only in emergencies such as severe permit overflow"
+      },
+      "tab": "general",
+      "default": false,
+      "omit": "never"
+    },
+    {
+      "key": "confirm",
+      "kind": "multi",
+      "label": {
+        "zh": "自动确认的 Tag 星级",
+        "en": "Tag levels to confirm"
+      },
+      "help": {
+        "zh": "会去点击确认的 Tag 等级。若仅公招计算，可全部不选。",
+        "en": "Tag levels to confirm. Leave all unchecked for tag calculation only."
+      },
+      "tab": "general",
+      "default": [
+        3,
+        4
+      ],
+      "omit": "never",
+      "options": [
+        {
+          "value": 3,
+          "label": {
+            "zh": "自动确认 3 星",
+            "en": "Auto confirm 3★"
+          }
+        },
+        {
+          "value": 4,
+          "label": {
+            "zh": "自动确认 4 星",
+            "en": "Auto confirm 4★"
+          }
+        },
+        {
+          "value": 5,
+          "label": {
+            "zh": "自动确认 5 星",
+            "en": "Auto confirm 5★"
+          }
+        },
+        {
+          "value": 6,
+          "label": {
+            "zh": "自动确认 6 星",
+            "en": "Auto confirm 6★"
+          }
+        }
+      ]
+    },
+    {
+      "key": "select",
+      "kind": "multi",
+      "label": {
+        "zh": "点选 Tag 的星级",
+        "en": "Tag levels to select"
+      },
+      "help": {
+        "zh": "会去点击标签的 Tag 等级。",
+        "en": "Tag levels for which tags are clicked."
+      },
+      "tab": "general",
+      "default": [
+        4
+      ],
+      "omit": "never",
+      "options": [
+        {
+          "value": 3,
+          "label": {
+            "zh": "3 星",
+            "en": "3★"
+          }
+        },
+        {
+          "value": 4,
+          "label": {
+            "zh": "4 星",
+            "en": "4★"
+          }
+        },
+        {
+          "value": 5,
+          "label": {
+            "zh": "5 星",
+            "en": "5★"
+          }
+        },
+        {
+          "value": 6,
+          "label": {
+            "zh": "6 星",
+            "en": "6★"
+          }
+        }
+      ]
+    },
+    {
+      "key": "recruitment_time.3",
+      "kind": "int",
+      "label": {
+        "zh": "3 星招募时限（分钟）",
+        "en": "3★ recruitment time (minutes)"
+      },
+      "help": {
+        "zh": "希望设置的招募时限，单位为分钟，60–540，默认 540（09:00:00）。",
+        "en": "Desired recruitment time in minutes, 60–540; default 540 (09:00:00)."
+      },
+      "tab": "general",
+      "default": 540,
+      "omit": "never",
+      "min": 60,
+      "max": 540,
+      "step": 10
+    },
+    {
+      "key": "recruitment_time.4",
+      "kind": "int",
+      "label": {
+        "zh": "4 星招募时限（分钟）",
+        "en": "4★ recruitment time (minutes)"
+      },
+      "help": {
+        "zh": "希望设置的招募时限，单位为分钟，60–540，默认 540（09:00:00）。",
+        "en": "Desired recruitment time in minutes, 60–540; default 540 (09:00:00)."
+      },
+      "tab": "general",
+      "default": 540,
+      "omit": "never",
+      "min": 60,
+      "max": 540,
+      "step": 10
+    },
+    {
+      "key": "extra_tags_mode",
+      "kind": "enum",
+      "label": {
+        "zh": "公招多选 Tag 的策略",
+        "en": "Strategies for Additional Tags"
+      },
+      "tab": "advanced",
+      "default": 0,
+      "omit": "never",
+      "options": [
+        {
+          "value": 0,
+          "label": {
+            "zh": "默认不选择额外 Tag",
+            "en": "Additional Tags are not selected by default"
+          }
+        },
+        {
+          "value": 1,
+          "label": {
+            "zh": "选择高星时总是选择三个 Tag",
+            "en": "If higher ★ tags appear, always select 3 tags"
+          }
+        },
+        {
+          "value": 2,
+          "label": {
+            "zh": "尽可能多地选且只选高星 Tag",
+            "en": "Pick as many high-star Tags as possible"
+          }
+        }
+      ]
+    },
+    {
+      "key": "first_tags",
+      "kind": "list",
+      "label": {
+        "zh": "3 星 Tag 时的 Tag 倾向",
+        "en": "Preference for 3★ Tags"
+      },
+      "help": {
+        "zh": "会尽可能多的选择倾向的 Tag\n仅在 Tag 等级为 3 时有效，填写中文 Tag 名。",
+        "en": "Will select as many Tag preferences as possible\nOnly used for 3★ tags. Use the Chinese tag names."
+      },
+      "tab": "advanced",
+      "default": [],
+      "omit": "empty",
+      "options": [
+        {
+          "value": "近战位",
+          "label": {
+            "zh": "近战位",
+            "en": "Melee"
+          }
+        },
+        {
+          "value": "远程位",
+          "label": {
+            "zh": "远程位",
+            "en": "Ranged"
+          }
+        },
+        {
+          "value": "先锋干员",
+          "label": {
+            "zh": "先锋干员",
+            "en": "Vanguard"
+          }
+        },
+        {
+          "value": "近卫干员",
+          "label": {
+            "zh": "近卫干员",
+            "en": "Guard"
+          }
+        },
+        {
+          "value": "狙击干员",
+          "label": {
+            "zh": "狙击干员",
+            "en": "Sniper"
+          }
+        },
+        {
+          "value": "重装干员",
+          "label": {
+            "zh": "重装干员",
+            "en": "Defender"
+          }
+        },
+        {
+          "value": "医疗干员",
+          "label": {
+            "zh": "医疗干员",
+            "en": "Medic"
+          }
+        },
+        {
+          "value": "辅助干员",
+          "label": {
+            "zh": "辅助干员",
+            "en": "Supporter"
+          }
+        },
+        {
+          "value": "术师干员",
+          "label": {
+            "zh": "术师干员",
+            "en": "Caster"
+          }
+        },
+        {
+          "value": "治疗",
+          "label": {
+            "zh": "治疗",
+            "en": "Healing"
+          }
+        },
+        {
+          "value": "费用回复",
+          "label": {
+            "zh": "费用回复",
+            "en": "DP-Recovery"
+          }
+        },
+        {
+          "value": "输出",
+          "label": {
+            "zh": "输出",
+            "en": "DPS"
+          }
+        },
+        {
+          "value": "生存",
+          "label": {
+            "zh": "生存",
+            "en": "Survival"
+          }
+        },
+        {
+          "value": "群攻",
+          "label": {
+            "zh": "群攻",
+            "en": "AoE"
+          }
+        },
+        {
+          "value": "防护",
+          "label": {
+            "zh": "防护",
+            "en": "Defense"
+          }
+        },
+        {
+          "value": "减速",
+          "label": {
+            "zh": "减速",
+            "en": "Slow"
+          }
+        }
+      ]
+    },
+    {
+      "key": "refresh",
+      "kind": "bool",
+      "label": {
+        "zh": "自动刷新 3 星 Tags",
+        "en": "Auto refresh 3★ Tags"
+      },
+      "tab": "advanced",
+      "default": false,
+      "omit": "never"
+    },
+    {
+      "key": "level3_recruitment_permit_reserve",
+      "kind": "int",
+      "label": {
+        "zh": "3 星保留招聘许可",
+        "en": "Reserve recruitment permits for 3★"
+      },
+      "help": {
+        "zh": "当剩余招聘许可小于等于该值时跳过 3 星招聘\n0 为禁用。",
+        "en": "Skip 3★ recruitment when the remaining permit count is less than or equal to this value\n0 disables it."
+      },
+      "tab": "advanced",
+      "default": 0,
+      "omit": "never",
+      "min": 0,
+      "max": 999
+    },
+    {
+      "key": "preserve_tags",
+      "kind": "list",
+      "label": {
+        "zh": "保留指定词条",
+        "en": "Preserve selected tags"
+      },
+      "help": {
+        "zh": "识别到任一已选词条时跳过该次招募并保留该栏位；留空时不保留任何词条。\n填写中文 Tag 名。",
+        "en": "Skip the recruitment and keep the slot when any selected tag is identified. Leave it empty to preserve none.\nUse the Chinese tag names."
+      },
+      "tab": "advanced",
+      "default": [],
+      "omit": "empty",
+      "options": [
+        {
+          "value": "位移",
+          "label": {
+            "zh": "位移",
+            "en": "Shift"
+          }
+        },
+        {
+          "value": "元素",
+          "label": {
+            "zh": "元素",
+            "en": "Elemental"
+          }
+        },
+        {
+          "value": "先锋干员",
+          "label": {
+            "zh": "先锋干员",
+            "en": "Vanguard"
+          }
+        },
+        {
+          "value": "减速",
+          "label": {
+            "zh": "减速",
+            "en": "Slow"
+          }
+        },
+        {
+          "value": "削弱",
+          "label": {
+            "zh": "削弱",
+            "en": "Debuff"
+          }
+        },
+        {
+          "value": "医疗干员",
+          "label": {
+            "zh": "医疗干员",
+            "en": "Medic"
+          }
+        },
+        {
+          "value": "召唤",
+          "label": {
+            "zh": "召唤",
+            "en": "Summon"
+          }
+        },
+        {
+          "value": "女性干员",
+          "label": {
+            "zh": "女性干员",
+            "en": "Female"
+          }
+        },
+        {
+          "value": "快速复活",
+          "label": {
+            "zh": "快速复活",
+            "en": "Fast-Redeploy"
+          }
+        },
+        {
+          "value": "控场",
+          "label": {
+            "zh": "控场",
+            "en": "Crowd-Control"
+          }
+        },
+        {
+          "value": "支援",
+          "label": {
+            "zh": "支援",
+            "en": "Support"
+          }
+        },
+        {
+          "value": "支援机械",
+          "label": {
+            "zh": "支援机械",
+            "en": "Robot"
+          }
+        },
+        {
+          "value": "新手",
+          "label": {
+            "zh": "新手",
+            "en": "Starter"
+          }
+        },
+        {
+          "value": "术师干员",
+          "label": {
+            "zh": "术师干员",
+            "en": "Caster"
+          }
+        },
+        {
+          "value": "治疗",
+          "label": {
+            "zh": "治疗",
+            "en": "Healing"
+          }
+        },
+        {
+          "value": "爆发",
+          "label": {
+            "zh": "爆发",
+            "en": "Nuker"
+          }
+        },
+        {
+          "value": "特种干员",
+          "label": {
+            "zh": "特种干员",
+            "en": "Specialist"
+          }
+        },
+        {
+          "value": "狙击干员",
+          "label": {
+            "zh": "狙击干员",
+            "en": "Sniper"
+          }
+        },
+        {
+          "value": "生存",
+          "label": {
+            "zh": "生存",
+            "en": "Survival"
+          }
+        },
+        {
+          "value": "男性干员",
+          "label": {
+            "zh": "男性干员",
+            "en": "Male"
+          }
+        },
+        {
+          "value": "群攻",
+          "label": {
+            "zh": "群攻",
+            "en": "AoE"
+          }
+        },
+        {
+          "value": "费用回复",
+          "label": {
+            "zh": "费用回复",
+            "en": "DP-Recovery"
+          }
+        },
+        {
+          "value": "资深干员",
+          "label": {
+            "zh": "资深干员",
+            "en": "Senior Operator"
+          }
+        },
+        {
+          "value": "辅助干员",
+          "label": {
+            "zh": "辅助干员",
+            "en": "Supporter"
+          }
+        },
+        {
+          "value": "输出",
+          "label": {
+            "zh": "输出",
+            "en": "DPS"
+          }
+        },
+        {
+          "value": "近卫干员",
+          "label": {
+            "zh": "近卫干员",
+            "en": "Guard"
+          }
+        },
+        {
+          "value": "近战位",
+          "label": {
+            "zh": "近战位",
+            "en": "Melee"
+          }
+        },
+        {
+          "value": "远程位",
+          "label": {
+            "zh": "远程位",
+            "en": "Ranged"
+          }
+        },
+        {
+          "value": "重装干员",
+          "label": {
+            "zh": "重装干员",
+            "en": "Defender"
+          }
+        },
+        {
+          "value": "防护",
+          "label": {
+            "zh": "防护",
+            "en": "Defense"
+          }
+        },
+        {
+          "value": "高级资深干员",
+          "label": {
+            "zh": "高级资深干员",
+            "en": "Top Operator"
+          }
+        }
+      ]
+    },
+    {
+      "key": "set_time",
+      "kind": "bool",
+      "label": {
+        "zh": "设置招募时限",
+        "en": "Set recruitment time"
+      },
+      "help": {
+        "zh": "是否设置招募时限。仅在招募次数为 0 时生效。",
+        "en": "Whether to set the recruitment time. Only used when the number of recruitments is 0."
+      },
+      "tab": "advanced",
+      "default": true,
+      "omit": "default"
+    },
+    {
+      "key": "recruitment_time.5",
+      "kind": "int",
+      "label": {
+        "zh": "5 星招募时限（分钟）",
+        "en": "5★ recruitment time (minutes)"
+      },
+      "help": {
+        "zh": "希望设置的招募时限，单位为分钟，60–540，默认 540（09:00:00）。",
+        "en": "Desired recruitment time in minutes, 60–540; default 540 (09:00:00)."
+      },
+      "tab": "advanced",
+      "default": 540,
+      "omit": "never",
+      "min": 60,
+      "max": 540,
+      "step": 10
+    },
+    {
+      "key": "recruitment_time.6",
+      "kind": "int",
+      "label": {
+        "zh": "6 星招募时限（分钟）",
+        "en": "6★ recruitment time (minutes)"
+      },
+      "help": {
+        "zh": "希望设置的招募时限，单位为分钟，60–540，默认 540（09:00:00）。",
+        "en": "Desired recruitment time in minutes, 60–540; default 540 (09:00:00)."
+      },
+      "tab": "advanced",
+      "default": 540,
+      "omit": "never",
+      "min": 60,
+      "max": 540,
+      "step": 10
+    },
+    {
+      "key": "expedite_times",
+      "kind": "int",
+      "label": {
+        "zh": "加急次数",
+        "en": "Expedite times"
+      },
+      "help": {
+        "zh": "当前版本已不生效，加急不受次数限制，直至招募次数达到上限。",
+        "en": "No longer used: expediting continues until the number of recruitments is reached."
+      },
+      "tab": "advanced",
+      "default": 0,
+      "omit": "default",
+      "min": 0,
+      "show_if": {
+        "key": "expedite",
+        "eq": true
+      }
+    },
+    {
+      "key": "skip_robot",
+      "kind": "bool",
+      "label": {
+        "zh": "（已废弃）跳过支援机械",
+        "en": "(Deprecated) Skip Robot tag"
+      },
+      "help": {
+        "zh": "已废弃，仅用于兼容旧参数；请使用 ｢保留指定词条｣。仅在未提供保留词条时生效。",
+        "en": "Deprecated, kept for old configurations; use ｢Preserve selected tags｣ instead. Only used when no preserved tags are given."
+      },
+      "tab": "advanced",
+      "default": false,
+      "omit": "default"
+    },
+    {
+      "key": "server",
+      "kind": "enum",
+      "label": {
+        "zh": "服务器",
+        "en": "Server"
+      },
+      "help": {
+        "zh": "服务器，会影响上传。",
+        "en": "Server; affects upload."
+      },
+      "tab": "advanced",
+      "default": "CN",
+      "omit": "default",
+      "options": [
+        {
+          "value": "CN",
+          "label": {
+            "zh": "CN",
+            "en": "CN"
+          }
+        },
+        {
+          "value": "US",
+          "label": {
+            "zh": "US",
+            "en": "US"
+          }
+        },
+        {
+          "value": "JP",
+          "label": {
+            "zh": "JP",
+            "en": "JP"
+          }
+        },
+        {
+          "value": "KR",
+          "label": {
+            "zh": "KR",
+            "en": "KR"
+          }
+        }
+      ]
+    },
+    {
+      "key": "report_to_penguin",
+      "kind": "bool",
+      "label": {
+        "zh": "企鹅物流：掉落与公招数据上报",
+        "en": "Penguin Statistics: Report drop and recruitment data"
+      },
+      "help": {
+        "zh": "是否向企鹅物流汇报公招数据。",
+        "en": "Whether to report recruitment data to Penguin Statistics."
+      },
+      "tab": "advanced",
+      "default": false,
+      "omit": "default"
+    },
+    {
+      "key": "penguin_id",
+      "kind": "string",
+      "label": {
+        "zh": "企鹅物流：汇报 ID（仅数字部分）",
+        "en": "Penguin Statistics: Report ID (Number part)"
+      },
+      "help": {
+        "zh": "企鹅数据汇报 ID，默认为空。仅在开启企鹅物流汇报时有效。",
+        "en": "Penguin Statistics report ID, empty by default. Only used when reporting to Penguin Statistics is on."
+      },
+      "tab": "advanced",
+      "default": "",
+      "omit": "empty",
+      "show_if": {
+        "key": "report_to_penguin",
+        "eq": true
+      }
+    },
+    {
+      "key": "report_to_yituliu",
+      "kind": "bool",
+      "label": {
+        "zh": "一图流：掉落与公招数据上报",
+        "en": "Yituliu: Report drop and recruitment data"
+      },
+      "help": {
+        "zh": "是否向一图流汇报公招数据。",
+        "en": "Whether to report recruitment data to Yituliu."
+      },
+      "tab": "advanced",
+      "default": false,
+      "omit": "default"
+    },
+    {
+      "key": "yituliu_id",
+      "kind": "string",
+      "label": {
+        "zh": "一图流：汇报 ID",
+        "en": "Yituliu: report ID"
+      },
+      "help": {
+        "zh": "一图流汇报 ID，默认为空。仅在开启一图流汇报时有效。",
+        "en": "Yituliu report ID, empty by default. Only used when reporting to Yituliu is on."
+      },
+      "tab": "advanced",
+      "default": "",
+      "omit": "empty",
+      "show_if": {
+        "key": "report_to_yituliu",
+        "eq": true
+      }
+    }
+  ]
+}

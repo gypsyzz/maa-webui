@@ -1,0 +1,2325 @@
+{
+  "type": "Roguelike",
+  "label": {
+    "zh": "自动肉鸽",
+    "en": "Auto I.S."
+  },
+  "addable": true,
+  "defaults": {
+    "theme": "Phantom",
+    "mode": 0,
+    "difficulty": 2147483647,
+    "squad": "指挥分队",
+    "roles": "稳扎稳打",
+    "starts_count": 999999,
+    "investment_enabled": true,
+    "stop_when_investment_full": false,
+    "investment_with_more_score": false,
+    "stop_at_final_boss": false,
+    "stop_at_max_level": false,
+    "use_nonfriend_support": false,
+    "refresh_trader_with_dice": false,
+    "monthly_squad_auto_iterate": true,
+    "monthly_squad_check_comms": true,
+    "deep_exploration_auto_iterate": true,
+    "collectible_mode_start_list": {
+      "hot_water": true,
+      "hope": true,
+      "ideas": true
+    }
+  },
+  "fields": [
+    {
+      "key": "theme",
+      "kind": "enum",
+      "label": {
+        "zh": "肉鸽主题",
+        "en": "I.S. Theme"
+      },
+      "tab": "general",
+      "default": "Phantom",
+      "omit": "never",
+      "options": [
+        {
+          "value": "Phantom",
+          "label": {
+            "zh": "傀影",
+            "en": "Phantom"
+          }
+        },
+        {
+          "value": "Mizuki",
+          "label": {
+            "zh": "水月",
+            "en": "Mizuki"
+          }
+        },
+        {
+          "value": "Sami",
+          "label": {
+            "zh": "萨米",
+            "en": "Sami"
+          }
+        },
+        {
+          "value": "Sarkaz",
+          "label": {
+            "zh": "萨卡兹",
+            "en": "Sarkaz"
+          }
+        },
+        {
+          "value": "JieGarden",
+          "label": {
+            "zh": "界园",
+            "en": "Sui's Garden"
+          }
+        },
+        {
+          "value": "BlackFlow",
+          "label": {
+            "zh": "黑流树海",
+            "en": "黑流树海 (BlackFlow)"
+          }
+        }
+      ]
+    },
+    {
+      "key": "difficulty",
+      "kind": "enum",
+      "label": {
+        "zh": "难度",
+        "en": "Difficulty"
+      },
+      "help": {
+        "zh": "-1 为不切换难度；MAX 或高于已解锁难度时选择当前已解锁的最高难度。各主题最高难度：傀影 15、水月 18、萨米 15、萨卡兹 18、界园 18、黑流树海 16。",
+        "en": "-1 keeps the current difficulty; MAX or anything above the unlocked level selects the highest unlocked difficulty. Highest per theme: Phantom 15, Mizuki 18, Sami 15, Sarkaz 18, Sui's Garden 18, BlackFlow 16."
+      },
+      "tab": "general",
+      "default": -1,
+      "omit": "never",
+      "options": [
+        {
+          "value": -1,
+          "label": {
+            "zh": "不切换 (-1)",
+            "en": "Don't Switch (-1)"
+          }
+        },
+        {
+          "value": 2147483647,
+          "label": {
+            "zh": "MAX",
+            "en": "MAX"
+          }
+        },
+        {
+          "value": 18,
+          "label": {
+            "zh": "18",
+            "en": "18"
+          }
+        },
+        {
+          "value": 17,
+          "label": {
+            "zh": "17",
+            "en": "17"
+          }
+        },
+        {
+          "value": 16,
+          "label": {
+            "zh": "16",
+            "en": "16"
+          }
+        },
+        {
+          "value": 15,
+          "label": {
+            "zh": "15",
+            "en": "15"
+          }
+        },
+        {
+          "value": 14,
+          "label": {
+            "zh": "14",
+            "en": "14"
+          }
+        },
+        {
+          "value": 13,
+          "label": {
+            "zh": "13",
+            "en": "13"
+          }
+        },
+        {
+          "value": 12,
+          "label": {
+            "zh": "12",
+            "en": "12"
+          }
+        },
+        {
+          "value": 11,
+          "label": {
+            "zh": "11",
+            "en": "11"
+          }
+        },
+        {
+          "value": 10,
+          "label": {
+            "zh": "10",
+            "en": "10"
+          }
+        },
+        {
+          "value": 9,
+          "label": {
+            "zh": "9",
+            "en": "9"
+          }
+        },
+        {
+          "value": 8,
+          "label": {
+            "zh": "8",
+            "en": "8"
+          }
+        },
+        {
+          "value": 7,
+          "label": {
+            "zh": "7",
+            "en": "7"
+          }
+        },
+        {
+          "value": 6,
+          "label": {
+            "zh": "6",
+            "en": "6"
+          }
+        },
+        {
+          "value": 5,
+          "label": {
+            "zh": "5",
+            "en": "5"
+          }
+        },
+        {
+          "value": 4,
+          "label": {
+            "zh": "4",
+            "en": "4"
+          }
+        },
+        {
+          "value": 3,
+          "label": {
+            "zh": "3",
+            "en": "3"
+          }
+        },
+        {
+          "value": 2,
+          "label": {
+            "zh": "2",
+            "en": "2"
+          }
+        },
+        {
+          "value": 1,
+          "label": {
+            "zh": "1",
+            "en": "1"
+          }
+        },
+        {
+          "value": 0,
+          "label": {
+            "zh": "MIN (0)",
+            "en": "MIN (0)"
+          }
+        }
+      ]
+    },
+    {
+      "key": "mode",
+      "kind": "enum",
+      "label": {
+        "zh": "策略",
+        "en": "Strategy"
+      },
+      "help": {
+        "zh": "括号内为仅适用的主题；黑流树海仅支持刷等级、刷源石锭与黑流树海专用模式。",
+        "en": "Themes in brackets are the only themes the mode works with; BlackFlow only supports levels, ingots and its own modes."
+      },
+      "tab": "general",
+      "default": 0,
+      "omit": "never",
+      "options": [
+        {
+          "value": 0,
+          "label": {
+            "zh": "刷等级，尽可能稳定地打更多层数",
+            "en": "Gain Experience Points, clear as many nodes as possible"
+          }
+        },
+        {
+          "value": 1,
+          "label": {
+            "zh": "刷源石锭，投资完成后自动退出",
+            "en": "Invests ingots, exits automatically after investment completes"
+          }
+        },
+        {
+          "value": 4,
+          "label": {
+            "zh": "刷开局，刷取热水壶或精二干员开局",
+            "en": "Grind to obtain Hot Water Kettle or Elite 2 Operators"
+          }
+        },
+        {
+          "value": 5,
+          "label": {
+            "zh": "刷坍缩范式，遇到非稀有坍缩范式后直接重开（萨米）",
+            "en": "Farm collapse paradigms, restart immediately after encountering a non-rare collapse paradigm (Sami)"
+          }
+        },
+        {
+          "value": 6,
+          "label": {
+            "zh": "刷月度小队，按小队任务提前结束探索",
+            "en": "Grind Monthly Squad, end runs early per squad task"
+          }
+        },
+        {
+          "value": 7,
+          "label": {
+            "zh": "刷深入调查，尽可能稳定地打更多层数",
+            "en": "Grind Deep Investigation, clear as far as possible"
+          }
+        },
+        {
+          "value": 10001,
+          "label": {
+            "zh": "快速通过第一层（萨卡兹）",
+            "en": "Pass the first floor quickly (Sarkaz)"
+          }
+        },
+        {
+          "value": 20001,
+          "label": {
+            "zh": "刷常乐节点，第一层进洞，找不到需要的节点就重开（界园）",
+            "en": "Farm playtime nodes, enter the cave on the first floor, restart if target node not found (Sui's Garden)"
+          }
+        },
+        {
+          "value": 30001,
+          "label": {
+            "zh": "刷襁褓动物（黑流树海）",
+            "en": "Farm swaddled animals (黑流树海 (BlackFlow))"
+          }
+        },
+        {
+          "value": 30003,
+          "label": {
+            "zh": "刷开局，刷到目标后退出并保留这一局（黑流树海）",
+            "en": "Farm starting rewards, exit and keep the run once a target is met (黑流树海 (BlackFlow))"
+          }
+        }
+      ]
+    },
+    {
+      "key": "collectible_mode_squad",
+      "kind": "string",
+      "label": {
+        "zh": "刷开局使用分队",
+        "en": "Squad to get collectibles"
+      },
+      "help": {
+        "zh": "留空时与开局分队相同。黑流树海 ｢刷开局｣ 中为准备局使用的分队。",
+        "en": "Empty uses the starting squad. In BlackFlow start-run farming it is the squad of the preparation run."
+      },
+      "tab": "general",
+      "default": "",
+      "omit": "empty",
+      "options": [
+        {
+          "value": "指挥分队",
+          "label": {
+            "zh": "指挥分队",
+            "en": "Leader Squad"
+          }
+        },
+        {
+          "value": "后勤分队",
+          "label": {
+            "zh": "后勤分队",
+            "en": "Support Squad"
+          }
+        },
+        {
+          "value": "突击战术分队",
+          "label": {
+            "zh": "突击战术分队",
+            "en": "Tactical Assault Squad"
+          }
+        },
+        {
+          "value": "堡垒战术分队",
+          "label": {
+            "zh": "堡垒战术分队",
+            "en": "Tactical Fortification Squad"
+          }
+        },
+        {
+          "value": "远程战术分队",
+          "label": {
+            "zh": "远程战术分队",
+            "en": "Tactical Ranged Squad"
+          }
+        },
+        {
+          "value": "破坏战术分队",
+          "label": {
+            "zh": "破坏战术分队",
+            "en": "Tactical Destruction Squad"
+          }
+        },
+        {
+          "value": "高规格分队",
+          "label": {
+            "zh": "高规格分队（傀影、水月、萨米、萨卡兹、界园）",
+            "en": "First-Class Squad (Phantom, Mizuki, Sami, Sarkaz, Sui's Garden)"
+          }
+        },
+        {
+          "value": "集群分队",
+          "label": {
+            "zh": "集群分队（傀影、水月、萨米、萨卡兹）",
+            "en": "Gathering Squad (Phantom, Mizuki, Sami, Sarkaz)"
+          }
+        },
+        {
+          "value": "矛头分队",
+          "label": {
+            "zh": "矛头分队（傀影、水月、萨米、萨卡兹、黑流树海）",
+            "en": "Spearhead Squad (Phantom, Mizuki, Sami, Sarkaz, 黑流树海 (BlackFlow))"
+          }
+        },
+        {
+          "value": "研究分队",
+          "label": {
+            "zh": "研究分队（傀影、水月）",
+            "en": "Research Squad (Phantom, Mizuki)"
+          }
+        },
+        {
+          "value": "心胜于物分队",
+          "label": {
+            "zh": "心胜于物分队（水月）",
+            "en": "Mind Over Matter Squad (Mizuki)"
+          }
+        },
+        {
+          "value": "物尽其用分队",
+          "label": {
+            "zh": "物尽其用分队（水月）",
+            "en": "Resourceful Squad (Mizuki)"
+          }
+        },
+        {
+          "value": "以人为本分队",
+          "label": {
+            "zh": "以人为本分队（水月）",
+            "en": "People-Oriented Squad (Mizuki)"
+          }
+        },
+        {
+          "value": "永恒狩猎分队",
+          "label": {
+            "zh": "永恒狩猎分队（萨米）",
+            "en": "Eternal Hunting Squad (Sami)"
+          }
+        },
+        {
+          "value": "生活至上分队",
+          "label": {
+            "zh": "生活至上分队（萨米）",
+            "en": "Life Prioritizing Squad (Sami)"
+          }
+        },
+        {
+          "value": "科学主义分队",
+          "label": {
+            "zh": "科学主义分队（萨米）",
+            "en": "Scientific Thinking Squad (Sami)"
+          }
+        },
+        {
+          "value": "特训分队",
+          "label": {
+            "zh": "特训分队（萨米）",
+            "en": "Special Training Squad (Sami)"
+          }
+        },
+        {
+          "value": "魂灵护送分队",
+          "label": {
+            "zh": "魂灵护送分队（萨卡兹）",
+            "en": "Soul Escort Squad (Sarkaz)"
+          }
+        },
+        {
+          "value": "博闻广记分队",
+          "label": {
+            "zh": "博闻广记分队（萨卡兹）",
+            "en": "Erudite Squad (Sarkaz)"
+          }
+        },
+        {
+          "value": "蓝图测绘分队",
+          "label": {
+            "zh": "蓝图测绘分队（萨卡兹）",
+            "en": "Blueprint Squad (Sarkaz)"
+          }
+        },
+        {
+          "value": "因地制宜分队",
+          "label": {
+            "zh": "因地制宜分队（萨卡兹）",
+            "en": "Improvisation Squad (Sarkaz)"
+          }
+        },
+        {
+          "value": "异想天开分队",
+          "label": {
+            "zh": "异想天开分队（萨卡兹）",
+            "en": "Mimic Squad (Sarkaz)"
+          }
+        },
+        {
+          "value": "点刺成锭分队",
+          "label": {
+            "zh": "点刺成锭分队（萨卡兹）",
+            "en": "Ingots Squad (Sarkaz)"
+          }
+        },
+        {
+          "value": "拟态学者分队",
+          "label": {
+            "zh": "拟态学者分队（萨卡兹）",
+            "en": "Collection Squad (Sarkaz)"
+          }
+        },
+        {
+          "value": "专业人士分队",
+          "label": {
+            "zh": "专业人士分队（萨卡兹）",
+            "en": "Top Gun Squad (Sarkaz)"
+          }
+        },
+        {
+          "value": "特勤分队",
+          "label": {
+            "zh": "特勤分队（界园、黑流树海）",
+            "en": "Special Squad (Sui's Garden, 黑流树海 (BlackFlow))"
+          }
+        },
+        {
+          "value": "高台突破分队",
+          "label": {
+            "zh": "高台突破分队（界园、黑流树海）",
+            "en": "High Ground Breaching Squad (Sui's Garden, 黑流树海 (BlackFlow))"
+          }
+        },
+        {
+          "value": "地面突破分队",
+          "label": {
+            "zh": "地面突破分队（界园、黑流树海）",
+            "en": "Ground Breaching Squad (Sui's Garden, 黑流树海 (BlackFlow))"
+          }
+        },
+        {
+          "value": "游客分队",
+          "label": {
+            "zh": "游客分队（界园）",
+            "en": "Tourist Squad (Sui's Garden)"
+          }
+        },
+        {
+          "value": "司岁台分队",
+          "label": {
+            "zh": "司岁台分队（界园）",
+            "en": "Sui Regulator Squad (Sui's Garden)"
+          }
+        },
+        {
+          "value": "天师府分队",
+          "label": {
+            "zh": "天师府分队（界园）",
+            "en": "Tianshi Bureau Squad (Sui's Garden)"
+          }
+        },
+        {
+          "value": "花团锦簇分队",
+          "label": {
+            "zh": "花团锦簇分队（界园）",
+            "en": "Blooming Flowers Squad (Sui's Garden)"
+          }
+        },
+        {
+          "value": "棋行险着分队",
+          "label": {
+            "zh": "棋行险着分队（界园）",
+            "en": "Perilous Game Squad (Sui's Garden)"
+          }
+        },
+        {
+          "value": "岁影回音分队",
+          "label": {
+            "zh": "岁影回音分队（界园）",
+            "en": "Sui's Shadow Squad (Sui's Garden)"
+          }
+        },
+        {
+          "value": "代理人分队",
+          "label": {
+            "zh": "代理人分队（不支持）（界园）",
+            "en": "Proxy Squad (Not Supported) (Sui's Garden)"
+          }
+        },
+        {
+          "value": "知学分队",
+          "label": {
+            "zh": "知学分队（界园）",
+            "en": "Knowledge Squad (Sui's Garden)"
+          }
+        },
+        {
+          "value": "商贾分队",
+          "label": {
+            "zh": "商贾分队（界园）",
+            "en": "Merchant Squad (Sui's Garden)"
+          }
+        },
+        {
+          "value": "本源研修分队",
+          "label": {
+            "zh": "本源研修分队（黑流树海）",
+            "en": "本源研修分队 (Primal Research Squad) (黑流树海 (BlackFlow))"
+          }
+        },
+        {
+          "value": "文明开化分队",
+          "label": {
+            "zh": "文明开化分队（黑流树海）",
+            "en": "文明开化分队 (Enlightenment Squad) (黑流树海 (BlackFlow))"
+          }
+        },
+        {
+          "value": "开拓者分队",
+          "label": {
+            "zh": "开拓者分队（黑流树海）",
+            "en": "开拓者分队 (Pioneer Squad) (黑流树海 (BlackFlow))"
+          }
+        },
+        {
+          "value": "多边贸易分队",
+          "label": {
+            "zh": "多边贸易分队（黑流树海）",
+            "en": "多边贸易分队 (Multilateral Trade Squad) (黑流树海 (BlackFlow))"
+          }
+        },
+        {
+          "value": "地质调查分队",
+          "label": {
+            "zh": "地质调查分队（黑流树海）",
+            "en": "地质调查分队 (Geological Survey Squad) (黑流树海 (BlackFlow))"
+          }
+        },
+        {
+          "value": "团结阵线分队",
+          "label": {
+            "zh": "团结阵线分队（黑流树海）",
+            "en": "团结阵线分队 (United Front Squad) (黑流树海 (BlackFlow))"
+          }
+        },
+        {
+          "value": "踏足遍历分队",
+          "label": {
+            "zh": "踏足遍历分队（黑流树海）",
+            "en": "踏足遍历分队 (Traversal Squad) (黑流树海 (BlackFlow))"
+          }
+        }
+      ],
+      "show_if": {
+        "key": "mode",
+        "in": [
+          4,
+          30003
+        ]
+      }
+    },
+    {
+      "key": "squad",
+      "kind": "string",
+      "label": {
+        "zh": "开局分队",
+        "en": "Starting Squad"
+      },
+      "help": {
+        "zh": "分队名需与游戏内中文名一致；括号内为可用主题。",
+        "en": "Use the in-game Chinese squad name; themes in brackets are where it exists."
+      },
+      "tab": "general",
+      "default": "指挥分队",
+      "omit": "empty",
+      "options": [
+        {
+          "value": "指挥分队",
+          "label": {
+            "zh": "指挥分队",
+            "en": "Leader Squad"
+          }
+        },
+        {
+          "value": "后勤分队",
+          "label": {
+            "zh": "后勤分队",
+            "en": "Support Squad"
+          }
+        },
+        {
+          "value": "突击战术分队",
+          "label": {
+            "zh": "突击战术分队",
+            "en": "Tactical Assault Squad"
+          }
+        },
+        {
+          "value": "堡垒战术分队",
+          "label": {
+            "zh": "堡垒战术分队",
+            "en": "Tactical Fortification Squad"
+          }
+        },
+        {
+          "value": "远程战术分队",
+          "label": {
+            "zh": "远程战术分队",
+            "en": "Tactical Ranged Squad"
+          }
+        },
+        {
+          "value": "破坏战术分队",
+          "label": {
+            "zh": "破坏战术分队",
+            "en": "Tactical Destruction Squad"
+          }
+        },
+        {
+          "value": "高规格分队",
+          "label": {
+            "zh": "高规格分队（傀影、水月、萨米、萨卡兹、界园）",
+            "en": "First-Class Squad (Phantom, Mizuki, Sami, Sarkaz, Sui's Garden)"
+          }
+        },
+        {
+          "value": "集群分队",
+          "label": {
+            "zh": "集群分队（傀影、水月、萨米、萨卡兹）",
+            "en": "Gathering Squad (Phantom, Mizuki, Sami, Sarkaz)"
+          }
+        },
+        {
+          "value": "矛头分队",
+          "label": {
+            "zh": "矛头分队（傀影、水月、萨米、萨卡兹、黑流树海）",
+            "en": "Spearhead Squad (Phantom, Mizuki, Sami, Sarkaz, 黑流树海 (BlackFlow))"
+          }
+        },
+        {
+          "value": "研究分队",
+          "label": {
+            "zh": "研究分队（傀影、水月）",
+            "en": "Research Squad (Phantom, Mizuki)"
+          }
+        },
+        {
+          "value": "心胜于物分队",
+          "label": {
+            "zh": "心胜于物分队（水月）",
+            "en": "Mind Over Matter Squad (Mizuki)"
+          }
+        },
+        {
+          "value": "物尽其用分队",
+          "label": {
+            "zh": "物尽其用分队（水月）",
+            "en": "Resourceful Squad (Mizuki)"
+          }
+        },
+        {
+          "value": "以人为本分队",
+          "label": {
+            "zh": "以人为本分队（水月）",
+            "en": "People-Oriented Squad (Mizuki)"
+          }
+        },
+        {
+          "value": "永恒狩猎分队",
+          "label": {
+            "zh": "永恒狩猎分队（萨米）",
+            "en": "Eternal Hunting Squad (Sami)"
+          }
+        },
+        {
+          "value": "生活至上分队",
+          "label": {
+            "zh": "生活至上分队（萨米）",
+            "en": "Life Prioritizing Squad (Sami)"
+          }
+        },
+        {
+          "value": "科学主义分队",
+          "label": {
+            "zh": "科学主义分队（萨米）",
+            "en": "Scientific Thinking Squad (Sami)"
+          }
+        },
+        {
+          "value": "特训分队",
+          "label": {
+            "zh": "特训分队（萨米）",
+            "en": "Special Training Squad (Sami)"
+          }
+        },
+        {
+          "value": "魂灵护送分队",
+          "label": {
+            "zh": "魂灵护送分队（萨卡兹）",
+            "en": "Soul Escort Squad (Sarkaz)"
+          }
+        },
+        {
+          "value": "博闻广记分队",
+          "label": {
+            "zh": "博闻广记分队（萨卡兹）",
+            "en": "Erudite Squad (Sarkaz)"
+          }
+        },
+        {
+          "value": "蓝图测绘分队",
+          "label": {
+            "zh": "蓝图测绘分队（萨卡兹）",
+            "en": "Blueprint Squad (Sarkaz)"
+          }
+        },
+        {
+          "value": "因地制宜分队",
+          "label": {
+            "zh": "因地制宜分队（萨卡兹）",
+            "en": "Improvisation Squad (Sarkaz)"
+          }
+        },
+        {
+          "value": "异想天开分队",
+          "label": {
+            "zh": "异想天开分队（萨卡兹）",
+            "en": "Mimic Squad (Sarkaz)"
+          }
+        },
+        {
+          "value": "点刺成锭分队",
+          "label": {
+            "zh": "点刺成锭分队（萨卡兹）",
+            "en": "Ingots Squad (Sarkaz)"
+          }
+        },
+        {
+          "value": "拟态学者分队",
+          "label": {
+            "zh": "拟态学者分队（萨卡兹）",
+            "en": "Collection Squad (Sarkaz)"
+          }
+        },
+        {
+          "value": "专业人士分队",
+          "label": {
+            "zh": "专业人士分队（萨卡兹）",
+            "en": "Top Gun Squad (Sarkaz)"
+          }
+        },
+        {
+          "value": "特勤分队",
+          "label": {
+            "zh": "特勤分队（界园、黑流树海）",
+            "en": "Special Squad (Sui's Garden, 黑流树海 (BlackFlow))"
+          }
+        },
+        {
+          "value": "高台突破分队",
+          "label": {
+            "zh": "高台突破分队（界园、黑流树海）",
+            "en": "High Ground Breaching Squad (Sui's Garden, 黑流树海 (BlackFlow))"
+          }
+        },
+        {
+          "value": "地面突破分队",
+          "label": {
+            "zh": "地面突破分队（界园、黑流树海）",
+            "en": "Ground Breaching Squad (Sui's Garden, 黑流树海 (BlackFlow))"
+          }
+        },
+        {
+          "value": "游客分队",
+          "label": {
+            "zh": "游客分队（界园）",
+            "en": "Tourist Squad (Sui's Garden)"
+          }
+        },
+        {
+          "value": "司岁台分队",
+          "label": {
+            "zh": "司岁台分队（界园）",
+            "en": "Sui Regulator Squad (Sui's Garden)"
+          }
+        },
+        {
+          "value": "天师府分队",
+          "label": {
+            "zh": "天师府分队（界园）",
+            "en": "Tianshi Bureau Squad (Sui's Garden)"
+          }
+        },
+        {
+          "value": "花团锦簇分队",
+          "label": {
+            "zh": "花团锦簇分队（界园）",
+            "en": "Blooming Flowers Squad (Sui's Garden)"
+          }
+        },
+        {
+          "value": "棋行险着分队",
+          "label": {
+            "zh": "棋行险着分队（界园）",
+            "en": "Perilous Game Squad (Sui's Garden)"
+          }
+        },
+        {
+          "value": "岁影回音分队",
+          "label": {
+            "zh": "岁影回音分队（界园）",
+            "en": "Sui's Shadow Squad (Sui's Garden)"
+          }
+        },
+        {
+          "value": "代理人分队",
+          "label": {
+            "zh": "代理人分队（不支持）（界园）",
+            "en": "Proxy Squad (Not Supported) (Sui's Garden)"
+          }
+        },
+        {
+          "value": "知学分队",
+          "label": {
+            "zh": "知学分队（界园）",
+            "en": "Knowledge Squad (Sui's Garden)"
+          }
+        },
+        {
+          "value": "商贾分队",
+          "label": {
+            "zh": "商贾分队（界园）",
+            "en": "Merchant Squad (Sui's Garden)"
+          }
+        },
+        {
+          "value": "本源研修分队",
+          "label": {
+            "zh": "本源研修分队（黑流树海）",
+            "en": "本源研修分队 (Primal Research Squad) (黑流树海 (BlackFlow))"
+          }
+        },
+        {
+          "value": "文明开化分队",
+          "label": {
+            "zh": "文明开化分队（黑流树海）",
+            "en": "文明开化分队 (Enlightenment Squad) (黑流树海 (BlackFlow))"
+          }
+        },
+        {
+          "value": "开拓者分队",
+          "label": {
+            "zh": "开拓者分队（黑流树海）",
+            "en": "开拓者分队 (Pioneer Squad) (黑流树海 (BlackFlow))"
+          }
+        },
+        {
+          "value": "多边贸易分队",
+          "label": {
+            "zh": "多边贸易分队（黑流树海）",
+            "en": "多边贸易分队 (Multilateral Trade Squad) (黑流树海 (BlackFlow))"
+          }
+        },
+        {
+          "value": "地质调查分队",
+          "label": {
+            "zh": "地质调查分队（黑流树海）",
+            "en": "地质调查分队 (Geological Survey Squad) (黑流树海 (BlackFlow))"
+          }
+        },
+        {
+          "value": "团结阵线分队",
+          "label": {
+            "zh": "团结阵线分队（黑流树海）",
+            "en": "团结阵线分队 (United Front Squad) (黑流树海 (BlackFlow))"
+          }
+        },
+        {
+          "value": "踏足遍历分队",
+          "label": {
+            "zh": "踏足遍历分队（黑流树海）",
+            "en": "踏足遍历分队 (Traversal Squad) (黑流树海 (BlackFlow))"
+          }
+        }
+      ],
+      "show_if": {
+        "key": "mode",
+        "ne": 6
+      }
+    },
+    {
+      "key": "roles",
+      "kind": "string",
+      "label": {
+        "zh": "开局职业组",
+        "en": "Starting Roles"
+      },
+      "tab": "general",
+      "default": "取长补短",
+      "omit": "empty",
+      "options": [
+        {
+          "value": "先手必胜",
+          "label": {
+            "zh": "先手必胜（先锋、狙击、特种）",
+            "en": "First Move Advantage (Vanguard, Sniper, Specialist)"
+          }
+        },
+        {
+          "value": "稳扎稳打",
+          "label": {
+            "zh": "稳扎稳打（重装、术师、狙击）",
+            "en": "Slow and Steady Wins the Race (Defender, Caster, Sniper)"
+          }
+        },
+        {
+          "value": "取长补短",
+          "label": {
+            "zh": "取长补短（近卫、辅助、医疗）",
+            "en": "Overcoming Your Weaknesses (Guard, Supporter, Medic)"
+          }
+        },
+        {
+          "value": "灵活部署",
+          "label": {
+            "zh": "灵活部署（先锋、辅助、特种）（界园、黑流树海）",
+            "en": "Flexible Deployment (Vanguard, Supporter, Specialist) (Sui's Garden, 黑流树海 (BlackFlow))"
+          }
+        },
+        {
+          "value": "坚不可摧",
+          "label": {
+            "zh": "坚不可摧（重装、术师、医疗）（界园、黑流树海）",
+            "en": "Indestructible (Defender, Caster, Medic) (Sui's Garden, 黑流树海 (BlackFlow))"
+          }
+        },
+        {
+          "value": "随心所欲",
+          "label": {
+            "zh": "随心所欲（三张随机）",
+            "en": "As Your Heart Desires (Random)"
+          }
+        }
+      ],
+      "show_if": {
+        "key": "mode",
+        "ne": 6
+      }
+    },
+    {
+      "key": "find_playTime_target",
+      "kind": "enum",
+      "label": {
+        "zh": "目标常乐节点",
+        "en": "Target playtime node"
+      },
+      "tab": "general",
+      "default": 1,
+      "omit": "never",
+      "options": [
+        {
+          "value": 1,
+          "label": {
+            "zh": "令 - 掷地有声",
+            "en": "Ling - Resounding Words"
+          }
+        },
+        {
+          "value": 2,
+          "label": {
+            "zh": "黍 - 种因得果",
+            "en": "Shu - Reap What You Sow"
+          }
+        },
+        {
+          "value": 3,
+          "label": {
+            "zh": "年 - 三缺一",
+            "en": "Nian - Mahjong Trio"
+          }
+        }
+      ],
+      "show_if": {
+        "all": [
+          {
+            "key": "theme",
+            "eq": "JieGarden"
+          },
+          {
+            "key": "mode",
+            "eq": 20001
+          }
+        ]
+      }
+    },
+    {
+      "key": "core_char",
+      "kind": "string",
+      "label": {
+        "zh": "开局干员",
+        "en": "Starting Operator"
+      },
+      "help": {
+        "zh": "开局干员名，仅支持单个干员中文名，无论区服；留空则根据练度自动选择。下方 ｢开局干员列表｣ 不为空时以列表为准。",
+        "en": "Starting operator, a single Chinese operator name regardless of server; leave empty to choose by level. When the starting operator list below is set, the list wins."
+      },
+      "tab": "general",
+      "default": "",
+      "omit": "empty",
+      "show_if": {
+        "key": "mode",
+        "ne": 6
+      }
+    },
+    {
+      "key": "starts_count",
+      "kind": "int",
+      "label": {
+        "zh": "开始探索 N 次后停止任务",
+        "en": "Stops after starting N times"
+      },
+      "tab": "advanced",
+      "default": 2147483647,
+      "omit": "never",
+      "min": 0,
+      "max": 2147483647
+    },
+    {
+      "key": "investment_enabled",
+      "kind": "bool",
+      "label": {
+        "zh": "投资源石锭",
+        "en": "Invest ingots"
+      },
+      "tab": "advanced",
+      "default": true,
+      "omit": "never"
+    },
+    {
+      "key": "stop_when_investment_full",
+      "kind": "bool",
+      "label": {
+        "zh": "储备源石锭达到上限时停止",
+        "en": "Stops when invested ingots reach limit"
+      },
+      "tab": "advanced",
+      "default": false,
+      "omit": "default",
+      "show_if": {
+        "key": "investment_enabled",
+        "eq": true
+      }
+    },
+    {
+      "key": "investment_with_more_score",
+      "kind": "bool",
+      "label": {
+        "zh": "投资模式启用购物、招募、进2层",
+        "en": "Investment mode enables shopping, recruitment, and entering the second floor"
+      },
+      "tab": "advanced",
+      "default": false,
+      "omit": "default",
+      "show_if": {
+        "all": [
+          {
+            "key": "mode",
+            "eq": 1
+          },
+          {
+            "key": "theme",
+            "ne": "BlackFlow"
+          }
+        ]
+      }
+    },
+    {
+      "key": "collectible_mode_shopping",
+      "kind": "bool",
+      "label": {
+        "zh": "刷开局模式启用购物",
+        "en": "Enable shopping in the grinding mode"
+      },
+      "tab": "advanced",
+      "default": false,
+      "omit": "default",
+      "show_if": {
+        "key": "mode",
+        "eq": 4
+      }
+    },
+    {
+      "key": "investments_count",
+      "kind": "int",
+      "label": {
+        "zh": "投资 N 个源石锭后停止任务",
+        "en": "Stops after investing N times"
+      },
+      "help": {
+        "zh": "达到后自动停止任务，对所有模式生效。",
+        "en": "The task stops once reached; applies to every mode."
+      },
+      "tab": "advanced",
+      "default": 2147483647,
+      "omit": "never",
+      "min": 0,
+      "max": 2147483647,
+      "show_if": {
+        "key": "investment_enabled",
+        "eq": true
+      }
+    },
+    {
+      "key": "refresh_trader_with_dice",
+      "kind": "bool",
+      "label": {
+        "zh": "刷新商店（指路鳞）",
+        "en": "Refresh Rogue Trader with Dice"
+      },
+      "tab": "advanced",
+      "default": false,
+      "omit": "default",
+      "show_if": {
+        "key": "theme",
+        "eq": "Mizuki"
+      }
+    },
+    {
+      "key": "start_with_elite_two",
+      "kind": "bool",
+      "label": {
+        "zh": "凹 ｢开局干员｣ 直升精二",
+        "en": "Repeat for ｢Starting Operator｣ Elite 2"
+      },
+      "help": {
+        "zh": "仅用于刷开局模式；其他模式下开启会导致任务参数设置失败。",
+        "en": "Only for the starting-reward mode; other modes reject the task when it is on."
+      },
+      "tab": "advanced",
+      "default": false,
+      "omit": "default",
+      "show_if": {
+        "all": [
+          {
+            "key": "mode",
+            "eq": 4
+          },
+          {
+            "key": "theme",
+            "in": [
+              "Mizuki",
+              "Sami"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "key": "only_start_with_elite_two",
+      "kind": "bool",
+      "label": {
+        "zh": "只凹 ｢开局干员｣ 直升精二，不进行作战",
+        "en": "Only Repeat for ｢Starting Operator｣ Elite 2, No Battle"
+      },
+      "tab": "advanced",
+      "default": false,
+      "omit": "default",
+      "show_if": {
+        "all": [
+          {
+            "key": "mode",
+            "eq": 4
+          },
+          {
+            "key": "start_with_elite_two",
+            "eq": true
+          }
+        ]
+      }
+    },
+    {
+      "key": "collectible_mode_start_list.hot_water",
+      "kind": "bool",
+      "label": {
+        "zh": "刷开局期望奖励：热水壶",
+        "en": "Grinding mode expected rewards: Hot Water Kettle"
+      },
+      "tab": "advanced",
+      "default": false,
+      "omit": "default",
+      "show_if": {
+        "all": [
+          {
+            "key": "mode",
+            "eq": 4
+          },
+          {
+            "key": "only_start_with_elite_two",
+            "ne": true
+          }
+        ]
+      }
+    },
+    {
+      "key": "collectible_mode_start_list.shield",
+      "kind": "bool",
+      "label": {
+        "zh": "刷开局期望奖励：盾",
+        "en": "Grinding mode expected rewards: Shield"
+      },
+      "tab": "advanced",
+      "default": false,
+      "omit": "default",
+      "show_if": {
+        "all": [
+          {
+            "key": "mode",
+            "eq": 4
+          },
+          {
+            "key": "only_start_with_elite_two",
+            "ne": true
+          }
+        ]
+      }
+    },
+    {
+      "key": "collectible_mode_start_list.ingot",
+      "kind": "bool",
+      "label": {
+        "zh": "刷开局期望奖励：锭",
+        "en": "Grinding mode expected rewards: Ingot"
+      },
+      "tab": "advanced",
+      "default": false,
+      "omit": "default",
+      "show_if": {
+        "all": [
+          {
+            "key": "mode",
+            "eq": 4
+          },
+          {
+            "key": "only_start_with_elite_two",
+            "ne": true
+          }
+        ]
+      }
+    },
+    {
+      "key": "collectible_mode_start_list.hope",
+      "kind": "bool",
+      "label": {
+        "zh": "刷开局期望奖励：希望",
+        "en": "Grinding mode expected rewards: Hope"
+      },
+      "tab": "advanced",
+      "default": false,
+      "omit": "default",
+      "show_if": {
+        "all": [
+          {
+            "key": "mode",
+            "eq": 4
+          },
+          {
+            "key": "only_start_with_elite_two",
+            "ne": true
+          },
+          {
+            "key": "theme",
+            "ne": "JieGarden"
+          }
+        ]
+      }
+    },
+    {
+      "key": "collectible_mode_start_list.random",
+      "kind": "bool",
+      "label": {
+        "zh": "刷开局期望奖励：随机奖励",
+        "en": "Grinding mode expected rewards: Random Reward"
+      },
+      "tab": "advanced",
+      "default": false,
+      "omit": "default",
+      "show_if": {
+        "all": [
+          {
+            "key": "mode",
+            "eq": 4
+          },
+          {
+            "key": "only_start_with_elite_two",
+            "ne": true
+          }
+        ]
+      }
+    },
+    {
+      "key": "collectible_mode_start_list.key",
+      "kind": "bool",
+      "label": {
+        "zh": "刷开局期望奖励：钥匙",
+        "en": "Grinding mode expected rewards: Key"
+      },
+      "tab": "advanced",
+      "default": false,
+      "omit": "default",
+      "show_if": {
+        "all": [
+          {
+            "key": "mode",
+            "eq": 4
+          },
+          {
+            "key": "only_start_with_elite_two",
+            "ne": true
+          },
+          {
+            "key": "theme",
+            "eq": "Mizuki"
+          }
+        ]
+      }
+    },
+    {
+      "key": "collectible_mode_start_list.dice",
+      "kind": "bool",
+      "label": {
+        "zh": "刷开局期望奖励：骰子",
+        "en": "Grinding mode expected rewards: Dice"
+      },
+      "tab": "advanced",
+      "default": false,
+      "omit": "default",
+      "show_if": {
+        "all": [
+          {
+            "key": "mode",
+            "eq": 4
+          },
+          {
+            "key": "only_start_with_elite_two",
+            "ne": true
+          },
+          {
+            "key": "theme",
+            "eq": "Mizuki"
+          }
+        ]
+      }
+    },
+    {
+      "key": "collectible_mode_start_list.ideas",
+      "kind": "bool",
+      "label": {
+        "zh": "刷开局期望奖励：构想",
+        "en": "Grinding mode expected rewards: Plan"
+      },
+      "tab": "advanced",
+      "default": false,
+      "omit": "default",
+      "show_if": {
+        "all": [
+          {
+            "key": "mode",
+            "eq": 4
+          },
+          {
+            "key": "only_start_with_elite_two",
+            "ne": true
+          },
+          {
+            "key": "theme",
+            "eq": "Sarkaz"
+          }
+        ]
+      }
+    },
+    {
+      "key": "collectible_mode_start_list.ticket",
+      "kind": "bool",
+      "label": {
+        "zh": "刷开局期望奖励：票券",
+        "en": "Grinding mode expected rewards: Coupon"
+      },
+      "tab": "advanced",
+      "default": false,
+      "omit": "default",
+      "show_if": {
+        "all": [
+          {
+            "key": "mode",
+            "eq": 4
+          },
+          {
+            "key": "only_start_with_elite_two",
+            "ne": true
+          },
+          {
+            "key": "theme",
+            "eq": "JieGarden"
+          }
+        ]
+      }
+    },
+    {
+      "key": "first_floor_foldartal",
+      "kind": "string",
+      "label": {
+        "zh": "凹第一层远见密文板，不进行作战",
+        "en": "Repeat for foldartal foreseed first floor, No Battle"
+      },
+      "help": {
+        "zh": "填写远见密文板名称，多个用英文分号 ｢;｣ 隔开\n凹到后停止任务；留空不启用。",
+        "en": "Enter the foldartal names, separated by ｢;｣\nThe task stops once obtained; leave empty to disable."
+      },
+      "tab": "advanced",
+      "default": "",
+      "omit": "empty",
+      "show_if": {
+        "key": "theme",
+        "eq": "Sami"
+      }
+    },
+    {
+      "key": "start_foldartal_list",
+      "kind": "list",
+      "label": {
+        "zh": "生活队凹开局密文板",
+        "en": "Start with ｢Life Prioritizing Squad｣ and acquire the cypherboard"
+      },
+      "help": {
+        "zh": "最多三个；开局拥有列表中所有的密文板才算成功。需与 ｢生活至上分队｣ 同时使用。",
+        "en": "Up to three; the reset succeeds only when all listed Foldartals are present. Requires the Life Prioritizing Squad."
+      },
+      "tab": "advanced",
+      "default": [],
+      "omit": "empty",
+      "show_if": {
+        "all": [
+          {
+            "key": "theme",
+            "eq": "Sami"
+          },
+          {
+            "key": "mode",
+            "eq": 4
+          },
+          {
+            "key": "squad",
+            "eq": "生活至上分队"
+          }
+        ]
+      }
+    },
+    {
+      "key": "expected_collapsal_paradigms",
+      "kind": "list",
+      "label": {
+        "zh": "坍缩范式列表",
+        "en": "Collapse Paradigm List"
+      },
+      "help": {
+        "zh": "留空将使用默认列表。",
+        "en": "Leave empty to use the default list."
+      },
+      "tab": "advanced",
+      "default": [
+        "目空一些",
+        "睁眼瞎",
+        "图像损坏",
+        "一抹黑"
+      ],
+      "omit": "empty",
+      "show_if": {
+        "all": [
+          {
+            "key": "theme",
+            "eq": "Sami"
+          },
+          {
+            "key": "mode",
+            "eq": 5
+          }
+        ]
+      }
+    },
+    {
+      "key": "use_foldartal",
+      "kind": "json",
+      "label": {
+        "zh": "使用密文板",
+        "en": "Use Foldartals"
+      },
+      "help": {
+        "zh": "模式 5 下默认 false，其他模式下默认 true。 留空（null）时按模式取默认值。填 true 或 false 以覆盖。",
+        "en": "Defaults to false in mode 5 and true otherwise. Leave it null to use the per-mode default. Enter true or false to override."
+      },
+      "tab": "advanced",
+      "default": null,
+      "omit": "empty",
+      "show_if": {
+        "key": "theme",
+        "eq": "Sami"
+      }
+    },
+    {
+      "key": "check_collapsal_paradigms",
+      "kind": "json",
+      "label": {
+        "zh": "检测获取的坍缩范式",
+        "en": "Check obtained Collapsal Paradigms"
+      },
+      "help": {
+        "zh": "模式 5 下默认 true，其他模式下默认 false。 留空（null）时按模式取默认值。填 true 或 false 以覆盖。",
+        "en": "Defaults to true in mode 5 and false otherwise. Leave it null to use the per-mode default. Enter true or false to override."
+      },
+      "tab": "advanced",
+      "default": null,
+      "omit": "empty",
+      "show_if": {
+        "key": "theme",
+        "eq": "Sami"
+      }
+    },
+    {
+      "key": "double_check_collapsal_paradigms",
+      "kind": "json",
+      "label": {
+        "zh": "坍缩范式检测防漏",
+        "en": "Double-check Collapsal Paradigms"
+      },
+      "help": {
+        "zh": "仅在检测坍缩范式时有效；模式 5 下默认 true，其他模式下默认 false。 留空（null）时按模式取默认值。填 true 或 false 以覆盖。",
+        "en": "Only used while checking Collapsal Paradigms; defaults to true in mode 5 and false otherwise. Leave it null to use the per-mode default. Enter true or false to override."
+      },
+      "tab": "advanced",
+      "default": null,
+      "omit": "empty",
+      "show_if": {
+        "key": "theme",
+        "eq": "Sami"
+      }
+    },
+    {
+      "key": "core_char_list",
+      "kind": "json",
+      "label": {
+        "zh": "开局干员列表",
+        "en": "Starting operator list"
+      },
+      "help": {
+        "zh": "按顺序对应开局第 1、2、3 次招募，每项为 {\"name\": 中文干员名, \"use_support\": 是否借助战}，三个位置的干员职业不能相同。填写后忽略上方 ｢开局干员｣ 与 ｢使用助战｣。\n招募只在前几页内翻找指定干员，希望消耗低的干员可能找不到，届时该位置会回退默认策略。\n建议将希望消耗高的干员排在前面。",
+        "en": "Entries map to the 1st, 2nd and 3rd starting recruitment: {\"name\": Chinese operator name, \"use_support\": true/false}; the three must have different classes. When set, ｢Starting Operator｣ and its support option are ignored.\nRecruitment only searches the first few pages, so operators with lower hope cost may not be found, and that position will fall back to the default policy.\nIt is recommended to place operators with higher hope cost first."
+      },
+      "tab": "advanced",
+      "default": null,
+      "omit": "empty",
+      "placeholder": {
+        "zh": "[{\"name\": \"干员名\", \"use_support\": false}]",
+        "en": "[{\"name\": \"operator name\", \"use_support\": false}]"
+      },
+      "show_if": {
+        "key": "mode",
+        "ne": 6
+      }
+    },
+    {
+      "key": "use_support",
+      "kind": "bool",
+      "label": {
+        "zh": "开局干员 使用助战",
+        "en": "Select Starting Operator from support unit list"
+      },
+      "tab": "advanced",
+      "default": false,
+      "omit": "default",
+      "show_if": {
+        "all": [
+          {
+            "key": "mode",
+            "ne": 6
+          },
+          {
+            "key": "core_char",
+            "ne": ""
+          }
+        ]
+      }
+    },
+    {
+      "key": "use_nonfriend_support",
+      "kind": "bool",
+      "label": {
+        "zh": "可以使用非好友助战",
+        "en": "Enable non-friend support"
+      },
+      "tab": "advanced",
+      "default": false,
+      "omit": "default",
+      "show_if": {
+        "key": "mode",
+        "ne": 6
+      }
+    },
+    {
+      "key": "stop_at_final_boss",
+      "kind": "bool",
+      "label": {
+        "zh": "在第五层 BOSS 前暂停",
+        "en": "Stop before final boss"
+      },
+      "tab": "advanced",
+      "default": false,
+      "omit": "default",
+      "show_if": {
+        "key": "theme",
+        "ne": "Phantom"
+      }
+    },
+    {
+      "key": "monthly_squad_auto_iterate",
+      "kind": "bool",
+      "label": {
+        "zh": "月度小队自动切换",
+        "en": "Monthly Squad Auto-Switch"
+      },
+      "tab": "advanced",
+      "default": false,
+      "omit": "default",
+      "show_if": {
+        "key": "mode",
+        "eq": 6
+      }
+    },
+    {
+      "key": "monthly_squad_check_comms",
+      "kind": "bool",
+      "label": {
+        "zh": "月度小队通讯",
+        "en": "Monthly Squad Communication"
+      },
+      "help": {
+        "zh": "勾选后，MAA会检查是否已解锁当前小队的全部通讯，全部解锁后才会切换下一个月度小队\n若只需获取奖励，可取消勾选以减少重复探索\nMAA会继续探索到通讯全部解锁：抵达第三层的小队任务不在第三层结束，其他小队任务在奖励领取后不再提前结束探索",
+        "en": "When enabled, MAA checks whether all communications for the current squad have been unlocked and only switches to the next Monthly Squad once they are all unlocked.\nIf you only want the rewards, disable this option to reduce repeated exploration.\nMAA keeps exploring until all communications are unlocked: a squad task of reaching the third floor does not end the exploration there, and other squad tasks no longer end it early once the reward is claimed."
+      },
+      "tab": "advanced",
+      "default": false,
+      "omit": "default",
+      "show_if": {
+        "all": [
+          {
+            "key": "mode",
+            "eq": 6
+          },
+          {
+            "key": "monthly_squad_auto_iterate",
+            "eq": true
+          }
+        ]
+      }
+    },
+    {
+      "key": "deep_exploration_auto_iterate",
+      "kind": "bool",
+      "label": {
+        "zh": "深入调查自动切换",
+        "en": "Deep Investigation Auto-Switch"
+      },
+      "tab": "advanced",
+      "default": false,
+      "omit": "default",
+      "show_if": {
+        "key": "mode",
+        "eq": 7
+      }
+    },
+    {
+      "key": "stop_at_max_level",
+      "kind": "bool",
+      "label": {
+        "zh": "满级后自动停止",
+        "en": "Stop when max level is achieved"
+      },
+      "tab": "advanced",
+      "default": false,
+      "omit": "default",
+      "show_if": {
+        "key": "mode",
+        "eq": 0
+      }
+    },
+    {
+      "key": "start_with_seed",
+      "kind": "string",
+      "label": {
+        "zh": "使用指定种子开局",
+        "en": "Start with seed"
+      },
+      "help": {
+        "zh": "示例：2b3c4d,rogue_1,120\n留空则不启用。按协议文档仅在萨卡兹主题、刷源石锭模式、｢点刺成锭分队｣ 或 ｢后勤分队｣ 时生效。",
+        "en": "Example: 2b3c4d,rogue_1,120\nLeave empty to disable. Per the protocol docs it only applies to Sarkaz, ingot farming, with the Ingots Squad or Support Squad."
+      },
+      "tab": "advanced",
+      "default": "",
+      "omit": "empty",
+      "show_if": {
+        "key": "theme",
+        "in": [
+          "Sarkaz",
+          "JieGarden"
+        ]
+      }
+    },
+    {
+      "key": "blackflow_strategy",
+      "kind": "enum",
+      "label": {
+        "zh": "黑流树海策略",
+        "en": "BlackFlow strategy"
+      },
+      "help": {
+        "zh": "留空时按模式与是否投资推断。结局类取值仅用于刷等级模式；GUI 的 ｢目标结局｣ 对应 ending1–3。",
+        "en": "Empty infers it from the mode and investment setting. The ending values only apply to level farming; the GUI's ｢Target Ending｣ maps to ending1–3."
+      },
+      "tab": "advanced",
+      "default": "",
+      "omit": "empty",
+      "options": [
+        {
+          "value": "",
+          "label": {
+            "zh": "按模式推断",
+            "en": "Infer from mode"
+          }
+        },
+        {
+          "value": "baby_animal",
+          "label": {
+            "zh": "baby_animal：刷襁褓动物",
+            "en": "baby_animal: farm swaddled animals"
+          }
+        },
+        {
+          "value": "investment",
+          "label": {
+            "zh": "investment：最快抵达固定普通商店投资",
+            "en": "investment: fastest route to the fixed shop for investing"
+          }
+        },
+        {
+          "value": "burn_with_investment",
+          "label": {
+            "zh": "burn_with_investment：投资后尽快抵达第三层并重开",
+            "en": "burn_with_investment: invest, then reach floor 3 and restart"
+          }
+        },
+        {
+          "value": "burn",
+          "label": {
+            "zh": "burn：尽快抵达第三层并重开",
+            "en": "burn: reach floor 3 and restart"
+          }
+        },
+        {
+          "value": "ending1",
+          "label": {
+            "zh": "一结局 · 强制重启",
+            "en": "Ending 1 · 强制重启 (Forced Restart)"
+          }
+        },
+        {
+          "value": "ending2",
+          "label": {
+            "zh": "二结局 · 维度重构",
+            "en": "Ending 2 · 维度重构 (Dimensional Reconstruction)"
+          }
+        },
+        {
+          "value": "ending3",
+          "label": {
+            "zh": "三结局 · 纠缠，调和",
+            "en": "Ending 3 · 纠缠，调和 (Entanglement, Reconciliation)"
+          }
+        }
+      ],
+      "show_if": {
+        "all": [
+          {
+            "key": "theme",
+            "eq": "BlackFlow"
+          },
+          {
+            "key": "mode",
+            "in": [
+              0,
+              1,
+              30001
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "key": "blackflow_cultivation_target",
+      "kind": "enum",
+      "label": {
+        "zh": "培育目标",
+        "en": "Cultivation target"
+      },
+      "tab": "advanced",
+      "default": "swaddled_cat",
+      "omit": "default",
+      "options": [
+        {
+          "value": "swaddled_cat",
+          "label": {
+            "zh": "襁褓中的猫",
+            "en": "Swaddled Cat"
+          }
+        },
+        {
+          "value": "swaddled_feathered_serpent",
+          "label": {
+            "zh": "襁褓羽蛇",
+            "en": "Swaddled Feathered Serpent"
+          }
+        },
+        {
+          "value": "swaddled_dog",
+          "label": {
+            "zh": "襁褓中的狗",
+            "en": "Swaddled Dog"
+          }
+        },
+        {
+          "value": "swaddled_cerberus",
+          "label": {
+            "zh": "襁褓三头犬",
+            "en": "Swaddled Cerberus"
+          }
+        }
+      ],
+      "show_if": {
+        "all": [
+          {
+            "key": "theme",
+            "eq": "BlackFlow"
+          },
+          {
+            "any": [
+              {
+                "key": "mode",
+                "eq": 30001
+              },
+              {
+                "key": "blackflow_strategy",
+                "eq": "baby_animal"
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "key": "blackflow_start_animals",
+      "kind": "list",
+      "label": {
+        "zh": "襁褓动物（0–2 只）",
+        "en": "Swaddled animals (0–2)"
+      },
+      "help": {
+        "zh": "准备局要培育的襁褓动物，0 至 2 项，可重复，羽蛇最多一项；为空时准备局只需进入第三层。本模式下必填。",
+        "en": "Animals to raise in the preparation run: 0 to 2 entries, repeats allowed, at most one feathered serpent; empty only requires reaching floor 3. Required in this mode."
+      },
+      "tab": "advanced",
+      "default": [],
+      "omit": "never",
+      "options": [
+        {
+          "value": "swaddled_cat",
+          "label": {
+            "zh": "襁褓中的猫",
+            "en": "Swaddled Cat"
+          }
+        },
+        {
+          "value": "swaddled_dog",
+          "label": {
+            "zh": "襁褓中的狗",
+            "en": "Swaddled Dog"
+          }
+        },
+        {
+          "value": "swaddled_cerberus",
+          "label": {
+            "zh": "襁褓三头犬",
+            "en": "Swaddled Cerberus"
+          }
+        },
+        {
+          "value": "swaddled_feathered_serpent",
+          "label": {
+            "zh": "襁褓羽蛇",
+            "en": "Swaddled Feathered Serpent"
+          }
+        }
+      ],
+      "show_if": {
+        "all": [
+          {
+            "key": "theme",
+            "eq": "BlackFlow"
+          },
+          {
+            "key": "mode",
+            "eq": 30003
+          }
+        ]
+      }
+    },
+    {
+      "key": "blackflow_start_rewards",
+      "kind": "int",
+      "label": {
+        "zh": "期望奖励",
+        "en": "Desired Rewards"
+      },
+      "help": {
+        "zh": "位掩码，把想要的奖励对应的数值相加：1 未编号物；2 调查预付款；4 空间租赁；8 退行补偿；16 林间代步；32 巢寄生；64 襁褓天马；128 襁褓骏鹰；256 襁褓巨龙；512 襁褓九头蛇；1024 襁褓白泽；2048 襁褓金乌。后六项仅在要求了羽蛇时生效。为 0 且不凹实托邦时进入选择支援页即完成。",
+        "en": "Bitmask: add the values of the wanted rewards: 1 未编号物 (Unnumbered Item); 2 调查预付款 (Survey Advance); 4 空间租赁 (Space Lease); 8 退行补偿 (Regression Compensation); 16 林间代步 (Forest Ride); 32 巢寄生 (Brood Parasitism); 64 襁褓天马 (Swaddled Pegasus); 128 襁褓骏鹰 (Swaddled Hippogriff); 256 襁褓巨龙 (Swaddled Dragon); 512 襁褓九头蛇 (Swaddled Hydra); 1024 襁褓白泽 (Swaddled Bai Ze); 2048 襁褓金乌 (Swaddled Golden Crow). The last six only count when a feathered serpent is required. 0 without the floor-1 option finishes at the support page."
+      },
+      "tab": "advanced",
+      "default": 0,
+      "omit": "never",
+      "min": 0,
+      "max": 4095,
+      "show_if": {
+        "all": [
+          {
+            "key": "theme",
+            "eq": "BlackFlow"
+          },
+          {
+            "key": "mode",
+            "eq": 30003
+          }
+        ]
+      }
+    },
+    {
+      "key": "blackflow_start_utopia",
+      "kind": "bool",
+      "label": {
+        "zh": "凹第一层实托邦",
+        "en": "Reroll until Floor 1 is 实托邦 (a Floor 1 variant)"
+      },
+      "help": {
+        "zh": "目标局在支援页出现期望奖励后，按 ｢开局奖励选择优先级｣ 选卡并进入第一层。\n第一层是实托邦就退出并保留这一局，不是就放弃这一局，重新进行准备局。\n目标局用常规设置里的职业组和开局干员开局。\n需难度 6 及以上；难度选择不切换时不检查难度。",
+        "en": "Once a desired reward appears on the support screen, the target run picks cards by ｢Starting Reward Pick Priority｣ and enters Floor 1.\nIf Floor 1 is 实托邦, the task exits and keeps the run; otherwise it abandons the run and starts another preparation run.\nThe target run starts with the roles and starting operator from General settings.\nRequires difficulty 6 or higher; difficulty is not checked when it is set not to switch."
+      },
+      "tab": "advanced",
+      "default": false,
+      "omit": "default",
+      "show_if": {
+        "all": [
+          {
+            "key": "theme",
+            "eq": "BlackFlow"
+          },
+          {
+            "key": "mode",
+            "eq": 30003
+          }
+        ]
+      }
+    },
+    {
+      "key": "blackflow_start_reward_priority",
+      "kind": "ordered_multi",
+      "label": {
+        "zh": "开局奖励选择优先级",
+        "en": "Starting Reward Pick Priority"
+      },
+      "help": {
+        "zh": "支援页按从上到下的顺序，选在场的卡。\n顺序和上面的动物、奖励勾选无关：没要求 ｢襁褓羽蛇｣ 时也可能带上它，所以羽蛇奖励也排在里面。\n凹实托邦时必填，不可为空。",
+        "en": "On the support screen, the first card in this list that is present is picked.\nThe order is independent of the animals and rewards selected above: a ｢Swaddled Feathered Serpent｣ may come along even when not required, so its rewards are listed too.\nRequired and non-empty when rerolling for floor 1."
+      },
+      "tab": "advanced",
+      "default": [
+        "pegasus",
+        "space_lease",
+        "forest_ride",
+        "unnumbered_item",
+        "regression_compensation",
+        "survey_advance",
+        "nest_parasitism",
+        "hippogriff",
+        "dragon",
+        "hydra",
+        "bai_ze",
+        "golden_crow"
+      ],
+      "omit": "empty",
+      "options": [
+        {
+          "value": "unnumbered_item",
+          "label": {
+            "zh": "未编号物",
+            "en": "未编号物 (Unnumbered Item)"
+          }
+        },
+        {
+          "value": "survey_advance",
+          "label": {
+            "zh": "调查预付款",
+            "en": "调查预付款 (Survey Advance)"
+          }
+        },
+        {
+          "value": "space_lease",
+          "label": {
+            "zh": "空间租赁",
+            "en": "空间租赁 (Space Lease)"
+          }
+        },
+        {
+          "value": "regression_compensation",
+          "label": {
+            "zh": "退行补偿",
+            "en": "退行补偿 (Regression Compensation)"
+          }
+        },
+        {
+          "value": "forest_ride",
+          "label": {
+            "zh": "林间代步",
+            "en": "林间代步 (Forest Ride)"
+          }
+        },
+        {
+          "value": "nest_parasitism",
+          "label": {
+            "zh": "巢寄生",
+            "en": "巢寄生 (Brood Parasitism)"
+          }
+        },
+        {
+          "value": "pegasus",
+          "label": {
+            "zh": "襁褓天马",
+            "en": "襁褓天马 (Swaddled Pegasus)"
+          }
+        },
+        {
+          "value": "hippogriff",
+          "label": {
+            "zh": "襁褓骏鹰",
+            "en": "襁褓骏鹰 (Swaddled Hippogriff)"
+          }
+        },
+        {
+          "value": "dragon",
+          "label": {
+            "zh": "襁褓巨龙",
+            "en": "襁褓巨龙 (Swaddled Dragon)"
+          }
+        },
+        {
+          "value": "hydra",
+          "label": {
+            "zh": "襁褓九头蛇",
+            "en": "襁褓九头蛇 (Swaddled Hydra)"
+          }
+        },
+        {
+          "value": "bai_ze",
+          "label": {
+            "zh": "襁褓白泽",
+            "en": "襁褓白泽 (Swaddled Bai Ze)"
+          }
+        },
+        {
+          "value": "golden_crow",
+          "label": {
+            "zh": "襁褓金乌",
+            "en": "襁褓金乌 (Swaddled Golden Crow)"
+          }
+        }
+      ],
+      "show_if": {
+        "all": [
+          {
+            "all": [
+              {
+                "key": "theme",
+                "eq": "BlackFlow"
+              },
+              {
+                "key": "mode",
+                "eq": 30003
+              }
+            ]
+          },
+          {
+            "key": "blackflow_start_utopia",
+            "eq": true
+          }
+        ]
+      }
+    },
+    {
+      "key": "collectible_mode_roles",
+      "kind": "string",
+      "label": {
+        "zh": "准备局开局职业组",
+        "en": "Preparation-run roles"
+      },
+      "help": {
+        "zh": "留空时准备局使用 ｢开局职业组｣。",
+        "en": "Empty uses ｢Starting Roles｣ for the preparation run."
+      },
+      "tab": "advanced",
+      "default": "",
+      "omit": "empty",
+      "options": [
+        {
+          "value": "先手必胜",
+          "label": {
+            "zh": "先手必胜（先锋、狙击、特种）",
+            "en": "First Move Advantage (Vanguard, Sniper, Specialist)"
+          }
+        },
+        {
+          "value": "稳扎稳打",
+          "label": {
+            "zh": "稳扎稳打（重装、术师、狙击）",
+            "en": "Slow and Steady Wins the Race (Defender, Caster, Sniper)"
+          }
+        },
+        {
+          "value": "取长补短",
+          "label": {
+            "zh": "取长补短（近卫、辅助、医疗）",
+            "en": "Overcoming Your Weaknesses (Guard, Supporter, Medic)"
+          }
+        },
+        {
+          "value": "灵活部署",
+          "label": {
+            "zh": "灵活部署（先锋、辅助、特种）（界园、黑流树海）",
+            "en": "Flexible Deployment (Vanguard, Supporter, Specialist) (Sui's Garden, 黑流树海 (BlackFlow))"
+          }
+        },
+        {
+          "value": "坚不可摧",
+          "label": {
+            "zh": "坚不可摧（重装、术师、医疗）（界园、黑流树海）",
+            "en": "Indestructible (Defender, Caster, Medic) (Sui's Garden, 黑流树海 (BlackFlow))"
+          }
+        },
+        {
+          "value": "随心所欲",
+          "label": {
+            "zh": "随心所欲（三张随机）",
+            "en": "As Your Heart Desires (Random)"
+          }
+        }
+      ],
+      "show_if": {
+        "all": [
+          {
+            "key": "theme",
+            "eq": "BlackFlow"
+          },
+          {
+            "key": "mode",
+            "eq": 30003
+          }
+        ]
+      }
+    },
+    {
+      "key": "collectible_mode_core_char_list",
+      "kind": "json",
+      "label": {
+        "zh": "准备局开局干员列表",
+        "en": "Preparation-run starting operators"
+      },
+      "help": {
+        "zh": "格式同 ｢开局干员列表｣；留空时准备局使用 ｢开局干员列表｣。GUI 的 ｢快速飞三层｣ 即准备局使用特勤分队、稳扎稳打与机械师。",
+        "en": "Same format as the starting operator list; empty uses that list. The GUI's ｢Fly to Floor 3 quickly｣ is the Special Squad, Slow and Steady roles and the Mechanic."
+      },
+      "tab": "advanced",
+      "default": null,
+      "omit": "empty",
+      "placeholder": {
+        "zh": "[{\"name\": \"干员名\", \"use_support\": false}]",
+        "en": "[{\"name\": \"operator name\", \"use_support\": false}]"
+      },
+      "show_if": {
+        "all": [
+          {
+            "key": "theme",
+            "eq": "BlackFlow"
+          },
+          {
+            "key": "mode",
+            "eq": 30003
+          }
+        ]
+      }
+    }
+  ]
+}

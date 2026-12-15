@@ -1,0 +1,40 @@
+{
+  "type": "SSSCopilot",
+  "label": {
+    "zh": "保全派驻",
+    "en": "SSS"
+  },
+  "addable": true,
+  "defaults": {
+    "loop_times": 1
+  },
+  "fields": [
+    {
+      "key": "filename",
+      "kind": "string",
+      "label": {
+        "zh": "作业文件",
+        "en": "Job file"
+      },
+      "help": {
+        "zh": "作业 JSON 文件路径，绝对、相对路径均可；相对路径相对于 maa-cli 配置目录下的 ssscopilot 子目录。",
+        "en": "Path of the job JSON file, absolute or relative; a relative path is resolved against the ssscopilot folder in the maa-cli config directory."
+      },
+      "tab": "general",
+      "default": "",
+      "omit": "empty"
+    },
+    {
+      "key": "loop_times",
+      "kind": "int",
+      "label": {
+        "zh": "循环次数",
+        "en": "Loop Times"
+      },
+      "tab": "general",
+      "default": 1,
+      "omit": "never",
+      "min": 1
+    }
+  ]
+}

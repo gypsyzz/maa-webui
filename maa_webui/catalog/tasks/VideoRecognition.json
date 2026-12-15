@@ -1,0 +1,26 @@
+{
+  "type": "VideoRecognition",
+  "label": {
+    "zh": "视频识别",
+    "en": "Video recognition"
+  },
+  "addable": false,
+  "defaults": {},
+  "fields": [
+    {
+      "key": "filename",
+      "kind": "string",
+      "label": {
+        "zh": "视频文件",
+        "en": "Video file"
+      },
+      "help": {
+        "zh": "视频的文件路径，绝对、相对路径均可；相对路径相对于 maa-cli 配置目录下的 videorecognition 子目录。",
+        "en": "Path of the video file, absolute or relative; a relative path is resolved against the videorecognition folder in the maa-cli config directory."
+      },
+      "tab": "general",
+      "default": "",
+      "omit": "empty"
+    }
+  ]
+}

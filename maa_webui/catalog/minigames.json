@@ -1,0 +1,416 @@
+{
+  "categories": [
+    {
+      "key": "current_event",
+      "label": {
+        "zh": "当期活动",
+        "en": "Current Events"
+      }
+    },
+    {
+      "key": "permanent_feature",
+      "label": {
+        "zh": "常驻功能",
+        "en": "Permanent Features"
+      }
+    },
+    {
+      "key": "permanent",
+      "label": {
+        "zh": "常驻活动",
+        "en": "Permanent Activities"
+      }
+    }
+  ],
+  "event_shop_presets": [
+    {
+      "key": "data_supplement_instrument",
+      "label": {
+        "zh": "数据增补仪",
+        "en": "Data Supplement Instrument"
+      },
+      "keyword": {
+        "Official": "数据增补仪",
+        "Bilibili": "数据增补仪",
+        "txwy": "數據增補儀",
+        "YoStarEN": "Data Supplement Instrument",
+        "YoStarJP": "データ補完マシン",
+        "YoStarKR": "데이터 리더기"
+      }
+    },
+    {
+      "key": "data_supplement_stick",
+      "label": {
+        "zh": "数据增补条",
+        "en": "Data Supplement Stick"
+      },
+      "keyword": {
+        "Official": "数据增补条",
+        "Bilibili": "数据增补条",
+        "txwy": "數據增補條",
+        "YoStarEN": "Data Supplement Stick",
+        "YoStarJP": "データ補完チップ",
+        "YoStarKR": "데이터 메모리"
+      }
+    },
+    {
+      "key": "lmd",
+      "label": {
+        "zh": "龙门币",
+        "en": "LMD"
+      },
+      "keyword": {
+        "Official": "龙门币",
+        "Bilibili": "龙门币",
+        "txwy": "龍門幣",
+        "YoStarEN": "LMD",
+        "YoStarJP": "龍門幣",
+        "YoStarKR": "용문폐"
+      }
+    },
+    {
+      "key": "furniture_part",
+      "label": {
+        "zh": "家具零件",
+        "en": "Furniture Part"
+      },
+      "keyword": {
+        "Official": "家具",
+        "Bilibili": "家具",
+        "txwy": "傢俱",
+        "YoStarEN": "Furniture Part",
+        "YoStarJP": "家具",
+        "YoStarKR": "가구 부품"
+      }
+    }
+  ],
+  "entries": [
+    {
+      "value": "MiniGame@SecretFront",
+      "label": {
+        "zh": "隐秘战线",
+        "en": "Hidden Front"
+      },
+      "tip": {
+        "zh": "在选小队界面开始，如有存档须手动删除。\n第一次打自己看完把教程关了。\n推荐勾选游戏内 ｢继承上一支队伍发回的数据｣",
+        "en": "Start from the squad selection screen;\nIf there is a saved game, please delete it manually.\nClose the tutorial after playing it for the first time.\nRecommended to enable in-game ｢Inherit previous squad's data｣."
+      },
+      "category": "permanent",
+      "build": "secret_front",
+      "check_task": "MiniGame@SecretFront@Begin",
+      "spends_currency": false,
+      "fields": [
+        {
+          "key": "ending",
+          "kind": "enum",
+          "label": {
+            "zh": "结局",
+            "en": "Ending"
+          },
+          "tab": "general",
+          "default": "A",
+          "omit": "never",
+          "options": [
+            {
+              "value": "A",
+              "label": {
+                "zh": "A",
+                "en": "A"
+              }
+            },
+            {
+              "value": "B",
+              "label": {
+                "zh": "B",
+                "en": "B"
+              }
+            },
+            {
+              "value": "C",
+              "label": {
+                "zh": "C",
+                "en": "C"
+              }
+            },
+            {
+              "value": "D",
+              "label": {
+                "zh": "D",
+                "en": "D"
+              }
+            },
+            {
+              "value": "E",
+              "label": {
+                "zh": "E",
+                "en": "E"
+              }
+            }
+          ]
+        },
+        {
+          "key": "event",
+          "kind": "enum",
+          "label": {
+            "zh": "优先系列事件",
+            "en": "Priority for Series of Events"
+          },
+          "tab": "general",
+          "default": "",
+          "omit": "never",
+          "options": [
+            {
+              "value": "",
+              "label": {
+                "zh": "不选择",
+                "en": "Not selected"
+              }
+            },
+            {
+              "value": "支援作战平台",
+              "label": {
+                "zh": "支援作战平台",
+                "en": "Support Platform"
+              }
+            },
+            {
+              "value": "游侠",
+              "label": {
+                "zh": "游侠",
+                "en": "Knight-errant"
+              }
+            },
+            {
+              "value": "诡影迷踪",
+              "label": {
+                "zh": "诡影迷踪",
+                "en": "Sly Shadows"
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "value": "Reclamation",
+      "label": {
+        "zh": "生息演算",
+        "en": "Reclamation Algorithm"
+      },
+      "tip": {
+        "zh": "有存档通过制造刷点数：\n1. 要求是结算后的第一天，且后续三天没有敌袭进入驻扎地\n2. 必须在进入大地图后的界面开始（能看到驻扎地的界面）\n3. 如果能制造的数量刚好是 99 的倍数会卡住，在存档前可以先用掉一点，这个之后再修\n\n通过开局刷点数：(小心已有存档被删除)\n1. 点数刷满后会输出 ｢任务完成｣，自动停止任务\n2. 不要在生息演算的编队中有干员的情况下使用\n3. 手动确认存档情况并删除，以免 MAA 删除你的珍贵存档\n4. 需要在主界面右下角有开始演算的界面开始任务\n5. 如果任务过程中报错、点数没刷满就任务完成，请前往 GitHub 提交 issue\n\n重启锚点 RA-1：\n收益参考：每把约 159 代币 + 统筹点数，单轮耗时约 2 分 10 秒\n\n干员要求：无\n\n前置步骤：推进主线至 RA-1 已通关状态\n\n在大地图打开 RA-1，右下角出现 ｢开启建设｣ 时启动任务，即可自动循环\n\n注意：如果已解锁开局额外携带物品的相关科技，请将基地内会导致开局额外携带物品的设施拆除，如食品供给站、饮品供给站、兽栏等\n\n任务流程：自动执行精耕细作、建设、交付资源、结算循环\n\n重启锚点 RA-4：\n收益参考：每把约 417 代币 + 统筹点数，单轮耗时约 1 分 40 秒\n\n干员要求：维什戴尔（可以借助战）\n\n前置步骤：\n1. 推进主线至 RA-4 已通关状态\n2. 解锁策略筹划经营\n3. 如果自己有维什戴尔，请手动打开关卡并配队一次，保证为任意 5 个费用比维什戴尔低的干员+ 维什戴尔，且维什戴尔位于六号位即最后一个选的人，然后确认招募，放弃本次建设并在开始建设处开始\n4. 如果使用助战维什戴尔，请保证维什戴尔在狙击助战首页（考虑挚友），请手动打开关卡编入任意 5 个费用比维什戴尔低的干员，六号位选择维什戴尔助战后确认招募，放弃本次建设并在开始建设处开始（保证队伍前五位有人且六号位为空）\n\n在大地图打开 RA-4，右下角出现 ｢开启建设｣ 时启动任务，即可自动循环\n\n注意：\n1. 如果已解锁开局额外携带物品的相关科技，请将基地内会导致开局额外携带物品的设施拆除，如食品供给站、饮品供给站、兽栏等\n2. 需要保证游戏和模拟器帧率为 60 帧，否则可能出现滑动异常导致任务出错\n\n任务流程：使用筹划经营策略给予的赤金解锁区域，使用维什戴尔完成击杀 boss 任务\n\n重启锚点 RA-15：\n收益参考：每把约 500 代币 + 统筹点数，单轮耗时约 3 分钟\n\n干员要求：圣聆初雪（可以借助战）\n\n前置步骤：\n1. 推进主线至 RA-15 已通关状态\n2. 如果自己有圣聆初雪，请手动打开关卡并配队一次，保证为五先锋（无练度要求）+ 初雪，且初雪位于六号位即最后一个选的人，然后保存配队并退出关卡\n3. 如果使用助战圣聆初雪，请保证圣聆初雪在术士助战首页（考虑挚友）\n\n在大地图打开 RA-15，右下角出现 ｢开启建设｣ 时启动任务，即可自动循环\n\n注意：如果已解锁开局额外携带物品的相关科技，请将基地内会导致开局额外携带物品的设施拆除，如食品供给站、饮品供给站、兽栏等\n\n任务流程：用圣聆初雪完成 60 杀任务",
+        "en": "With save file: farm points through crafting:\n1. It must be the first day after settlement, and there should be no enemy attacks entering the stationed area for the next three days.\n2. It must start after entering the interface of the large map. (stationed location needs to be visible)\n3. If the quantity that can be manufactured is exactly a multiple of 99, MAA can get confused (stuck). You can use up a little before saving. This might be repaired later.\n\nFarm points through initial setup: (Be careful that existing save files might be deleted)\n1. After reaching the maximum points, it will output ｢Task Completed｣ and automatically stop the task.\n2. Do not use this task when Operator is in the Reclamation squad.\n3. Manually check and delete save files to prevent MAA from deleting your valuable saves.\n4. The task must be started from the main screen where ｢Start Reclamation｣ appears at the bottom-right.\n5. If an error occurs during the task or the task completes without reaching the maximum points, please submit an issue on GitHub.\n\nRELAUNCH ANCHOR RA-1:\nReward estimate: ~159 Mission Acceptance Slip + ~2 Points per run, ~2 min per round\n\nOperator requirement: None\n\nPrerequisite: Clear RA-1 in the main story\n\nOpen RA-1 on the map and start the task when \"Start\" appears at the bottom-right to loop automatically\n\nNote: Please dismantle the buildings in the base that cause starting with extra items, such as Supply Stations and Corrals...\n\nTask flow: Automatically executes farming, construction, resource delivery, and settlement loop\n\nRELAUNCH ANCHOR RA-4:\nReward estimate: ~421 Mission Acceptance Slip + ~5 Points per run, ~1 min 40 sec per round\n\nOperator requirement: Wis'adel (support unit allowed)\n\nPrerequisite:\n1. Advance the main story until RA-4 is cleared.\n2. Unlock Strategy Business Management. (Hint:RA-3 with Reed the Flame Shadow)\n3. If you have your own Wis'adel, manually enter the stage and form a team once, ensuring any 5 operators with lower DP cost than Wis'adel + Wis'adel, and Wis'adel is in the 6th slot (i.e., the last one selected). Then confirm recruitment, abandon the current construction, and start from \"Start\".\n4. If using a support Wis'adel, ensure that Wis'adel is on the front page of sniper support units (consider using a friend). Manually enter the stage and add any 5 operators with lower DP cost than Wis'adel, select support Wis'adel for the 6th slot, then confirm recruitment, abandon the current construction, and start from \"Start\" (ensure the first five slots have operators and the 6th slot is empty).\n\nOpen RA-4 on the map and start the task when \"Start \" appears at the bottom-right to loop automatically\n\nNote:\n1. Please dismantle the buildings in the base that cause starting with extra items, such as Supply Stations and Corrals...\n2. Keep both the game and the emulator at 60 FPS, otherwise swipes may misbehave and cause the task to fail.\n\nTask flow: Use the Gold from Strategy Business Management to unlock areas, and use Wis'adel to complete the boss elimination mission.\n\nRELAUNCH ANCHOR RA-15:\nReward estimate: ~500 Mission Acceptance Slip + Points per run, ~2 min per round\n\nOperator requirement: Pramanix the Prerita (support unit allowed)\n\nPrerequisite:\n1. Clear RA-15 in the main story\n2. Unlock Strategy Business Management. (Hint: RA-3 with Reed the Flame Shadow)\n3. If you have Pramanix the Prerita, manually open RA-15 and form a squad once. Use 5 Vanguards (no level requirement) + Pramanix the Prerita, pick her last, then save the squad and exit the stage\n4. If you use support Pramanix the Prerita, make sure she is on the first page of the Caster support list (consider adding as friend)\n\nOpen RA-15 on the map and start the task when \"Start \" appears at the bottom-right to loop automatically\n\nNote: Please dismantle the buildings in the base that cause starting with extra items, such as Supply Stations and Corrals...\n\nTask flow: Automatically use support operator to execute 60-kill mission"
+      },
+      "category": "permanent",
+      "build": "task",
+      "task_type": "Reclamation",
+      "spends_currency": false,
+      "fields": []
+    },
+    {
+      "value": "SS@Store@Begin",
+      "label": {
+        "zh": "活动商店",
+        "en": "Event Shop"
+      },
+      "tip": {
+        "zh": "请在活动商店页面开始。\n不买无限池。",
+        "en": "Please start from the event shop page.\nWon't buy items with unlimited purchase quantities."
+      },
+      "category": "permanent_feature",
+      "build": "event_shop",
+      "check_task": "SS@Store@Begin",
+      "spends_currency": true,
+      "fields": [
+        {
+          "key": "presets",
+          "kind": "multi",
+          "label": {
+            "zh": "勾选的商品将加入黑名单",
+            "en": "Checked items will be added to the blacklist"
+          },
+          "help": {
+            "zh": "按 ｢设置｣ 中的客户端类型使用对应语言的关键词。",
+            "en": "The keyword in the language of the client type from Settings is used."
+          },
+          "tab": "general",
+          "default": [],
+          "omit": "never",
+          "options": [
+            {
+              "value": "data_supplement_instrument",
+              "label": {
+                "zh": "数据增补仪",
+                "en": "Data Supplement Instrument"
+              }
+            },
+            {
+              "value": "data_supplement_stick",
+              "label": {
+                "zh": "数据增补条",
+                "en": "Data Supplement Stick"
+              }
+            },
+            {
+              "value": "lmd",
+              "label": {
+                "zh": "龙门币",
+                "en": "LMD"
+              }
+            },
+            {
+              "value": "furniture_part",
+              "label": {
+                "zh": "家具零件",
+                "en": "Furniture Part"
+              }
+            }
+          ]
+        },
+        {
+          "key": "custom",
+          "kind": "string",
+          "label": {
+            "zh": "其他自定义商品",
+            "en": "Other custom items"
+          },
+          "help": {
+            "zh": "黑名单 子串即可 分号分隔",
+            "en": "Blacklist (split by semicolon)"
+          },
+          "tab": "general",
+          "default": "",
+          "omit": "empty",
+          "placeholder": {
+            "zh": "商品1;商品2",
+            "en": "item 1;item 2"
+          }
+        }
+      ]
+    },
+    {
+      "value": "GreenTicket@Store@Begin",
+      "label": {
+        "zh": "绿票商店",
+        "en": "Green Ticket Store"
+      },
+      "tip": {
+        "zh": "1层全买。\n2层买寻访凭证和招聘许可。",
+        "en": "Buy everything on the 1st floor.\nBuy Headhunting Permits and Recruitment Permits on the 2nd floor."
+      },
+      "category": "permanent_feature",
+      "build": "plain",
+      "check_task": "GreenTicket@Store@Begin",
+      "spends_currency": true,
+      "fields": []
+    },
+    {
+      "value": "YellowTicket@Store@Begin",
+      "label": {
+        "zh": "黄票商店",
+        "en": "Yellow Ticket Store"
+      },
+      "tip": {
+        "zh": "请确保自己至少有258张黄票。",
+        "en": "Please ensure you have at least 258 yellow tickets."
+      },
+      "category": "permanent_feature",
+      "build": "plain",
+      "check_task": "YellowTicket@Store@Begin",
+      "spends_currency": true,
+      "fields": []
+    },
+    {
+      "value": "RA@Store@Begin",
+      "label": {
+        "zh": "生息演算商店",
+        "en": "Reclamation Algorithm Shop"
+      },
+      "tip": {
+        "zh": "请在活动商店页面开始。",
+        "en": "Please start from the event shop page."
+      },
+      "category": "permanent_feature",
+      "build": "plain",
+      "check_task": "RA@Store@Begin",
+      "spends_currency": true,
+      "fields": []
+    },
+    {
+      "value": "MiniGame@AutoRaisePotential@Begin",
+      "label": {
+        "zh": "自动提升潜能",
+        "en": "Automatically Raise Potential"
+      },
+      "tip": {
+        "zh": "请先进入干员列表界面，再开始任务。自动提升所有带提示标记干员的潜能。\n完成后停留在最后一名干员档案；没有可提升目标时停留在干员列表。",
+        "en": "Open the Operator list before starting. MAA raises the Potential of every Operator marked as available.\nThe task stops on the last Operator profile, or on the Operator list when there is no available target."
+      },
+      "category": "permanent_feature",
+      "build": "auto_raise_potential",
+      "check_task": "MiniGame@AutoRaisePotential@Begin",
+      "spends_currency": true,
+      "fields": [
+        {
+          "key": "use_normal_token",
+          "kind": "bool",
+          "label": {
+            "zh": "中坚信物不足时使用普通信物",
+            "en": "Use regular Tokens when Kernel Tokens are insufficient"
+          },
+          "tab": "general",
+          "default": false,
+          "omit": "never"
+        }
+      ]
+    },
+    {
+      "value": "MiniGame@MaterialSynthesis@Begin",
+      "label": {
+        "zh": "缺口材料合成",
+        "en": "Missing Material Synthesis"
+      },
+      "tip": {
+        "zh": "请先手动从培养页面(如精英化、专精、模组升级)缺少的材料弹窗跳转到加工站合成页，再开始任务。\n会递归合成可加工的下级材料，材料不足时停止。",
+        "en": "Navigate to the Workshop synthesis page via the missing-material popup on a training page (e.g. elite promotion, mastery, or module upgrade) before starting.\nMAA recursively synthesizes available lower-tier materials and stops when ingredients are insufficient."
+      },
+      "category": "permanent_feature",
+      "build": "plain",
+      "check_task": "MiniGame@MaterialSynthesis@Begin",
+      "spends_currency": true,
+      "fields": []
+    },
+    {
+      "value": "MiniGame@CursedRelic@Begin",
+      "label": {
+        "zh": "刷傀影维多利亚皇冠",
+        "en": "Phantom Victoria Crown reroll"
+      },
+      "tip": {
+        "zh": "请从傀影肉鸽主菜单中 ｢探索｣ 按钮可见的状态开始。",
+        "en": "Please start from the Phantom roguelike main menu where the EXPLORE button is visible."
+      },
+      "category": "permanent_feature",
+      "build": "plain",
+      "check_task": "MiniGame@CursedRelic@Begin",
+      "spends_currency": false,
+      "fields": []
+    },
+    {
+      "value": "StrongholdProtocol@Farm@Begin",
+      "label": {
+        "zh": "卫戍协议",
+        "en": "Stronghold Protocol"
+      },
+      "tip": {
+        "zh": "刷角标（完整通关）：\n请使用卫戍默认主题 UI，在有 ｢极速模拟｣ 的活动主界面启动任务。已有存档时，请先手动放弃。\nMAA 会选择未达标的策略（不包含 ｢极速模拟｣ 无法使用的策略），并打完每一局。\n\n本模式最多可借用 30 名助战干员。\n建议先借齐商店优先名单中的干员，再借齐 VI 阶输出干员，名额允许时也尽量借齐 V 阶输出干员，可提高通过率。\n\n刷分（放生速通）：\n在活动主界面（有 ｢极速模拟｣ 处）开始任务\n需要使用卫戍默认主题 UI\n在有存档时需要先手动放弃\n不干预对局，快速过回合刷等级奖励",
+        "en": "Farm badges (full clear):\nUse the default Stronghold Protocol theme UI and start from the main event screen with the ｢Express Simulation｣ option (name TBD). Manually abandon any saved run first.\nMAA picks a strategy that still needs clears (excluding strategies unavailable in ｢Express Simulation｣) and plays each run to the end.\n\nYou can borrow up to 30 support units in this mode.\nFor a better chance of clearing, borrow everyone on the shop priority list first, then all tier VI damage dealers. Fill any remaining slots with tier V damage dealers.\n\nFarm score (idle rush):\nStart the task from the main event screen (where ｢Express Simulation｣ (name TBD) is located)\nThe default Stronghold Protocol theme UI must be used\nIf there is a saved game, you need to manually abandon it first\nLeaves the run alone and quickly clears rounds for level rewards"
+      },
+      "category": "permanent",
+      "build": "task",
+      "task_type": "StrongholdProtocol",
+      "spends_currency": false,
+      "fields": []
+    }
+  ]
+}

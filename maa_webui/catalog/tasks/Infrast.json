@@ -1,0 +1,621 @@
+{
+  "type": "Infrast",
+  "label": {
+    "zh": "基建换班",
+    "en": "Base"
+  },
+  "addable": true,
+  "defaults": {
+    "mode": 0,
+    "facility": [
+      "Mfg",
+      "Trade",
+      "Control",
+      "Power",
+      "Reception",
+      "Office",
+      "Recycle",
+      "Dorm",
+      "Processing",
+      "Training",
+      "AssistantChange"
+    ],
+    "drones": "Money",
+    "threshold": 0.3,
+    "replenish": true,
+    "dorm_notstationed_enabled": true,
+    "dorm_trust_enabled": true,
+    "reception_message_board": true,
+    "reception_clue_exchange": true,
+    "reception_send_clue": true,
+    "continue_training": false,
+    "fiammetta_recovery_enabled": false,
+    "fiammetta_targets": [
+      "清流",
+      "可露希尔",
+      "但书"
+    ],
+    "use_pinus_sylvestris": false,
+    "use_perception_information": false,
+    "use_worldly_plight": false,
+    "use_abyssal_hunter": false
+  },
+  "fields": [
+    {
+      "key": "mode",
+      "kind": "enum",
+      "label": {
+        "zh": "基建模式",
+        "en": "Base Mode"
+      },
+      "help": {
+        "zh": "使用队列轮换需提前在游戏中设置好队列\n｢自定义基建配置｣ 读取下方的排班文件。",
+        "en": "Please manually set up Operator queues in game before using One-click Rotation Mode\n｢Custom Base Mode｣ reads the schedule file below."
+      },
+      "tab": "general",
+      "default": 0,
+      "omit": "never",
+      "options": [
+        {
+          "value": 0,
+          "label": {
+            "zh": "常规模式",
+            "en": "Normal Mode"
+          }
+        },
+        {
+          "value": 20000,
+          "label": {
+            "zh": "队列轮换",
+            "en": "One-click Rotation Mode"
+          }
+        },
+        {
+          "value": 10000,
+          "label": {
+            "zh": "自定义基建配置",
+            "en": "Custom Base Mode"
+          }
+        }
+      ]
+    },
+    {
+      "key": "filename",
+      "kind": "string",
+      "label": {
+        "zh": "自定义基建配置文件",
+        "en": "Base Configuration"
+      },
+      "help": {
+        "zh": "排班 JSON 文件路径。相对路径相对于 maa-cli 配置目录下的 infrast 子目录。",
+        "en": "Path of the schedule JSON file. A relative path is resolved against the infrast folder in the maa-cli config directory."
+      },
+      "tab": "general",
+      "default": "",
+      "omit": "empty",
+      "show_if": {
+        "key": "mode",
+        "eq": 10000
+      }
+    },
+    {
+      "key": "plan_index",
+      "kind": "int",
+      "label": {
+        "zh": "基建计划",
+        "en": "Base Plan"
+      },
+      "help": {
+        "zh": "使用配置中的方案序号，从 0 开始。",
+        "en": "Index of the plan in the file, starting from 0."
+      },
+      "tab": "general",
+      "default": 0,
+      "omit": "default",
+      "min": 0,
+      "show_if": {
+        "key": "mode",
+        "eq": 10000
+      }
+    },
+    {
+      "key": "drones",
+      "kind": "enum",
+      "label": {
+        "zh": "无人机用途",
+        "en": "Drone Usage"
+      },
+      "tab": "general",
+      "default": "_NotUse",
+      "omit": "never",
+      "options": [
+        {
+          "value": "_NotUse",
+          "label": {
+            "zh": "不使用无人机",
+            "en": "Do not use Drones"
+          }
+        },
+        {
+          "value": "Money",
+          "label": {
+            "zh": "贸易站-龙门币",
+            "en": "LMD"
+          }
+        },
+        {
+          "value": "SyntheticJade",
+          "label": {
+            "zh": "贸易站-合成玉",
+            "en": "Orundums"
+          }
+        },
+        {
+          "value": "CombatRecord",
+          "label": {
+            "zh": "制造站-经验书",
+            "en": "Battle Records"
+          }
+        },
+        {
+          "value": "PureGold",
+          "label": {
+            "zh": "制造站-赤金",
+            "en": "Pure Gold"
+          }
+        },
+        {
+          "value": "OriginStone",
+          "label": {
+            "zh": "制造站-源石碎片",
+            "en": "Originium Shards"
+          }
+        },
+        {
+          "value": "Chip",
+          "label": {
+            "zh": "制造站-芯片组",
+            "en": "Chip Packs"
+          }
+        }
+      ],
+      "show_if": {
+        "key": "mode",
+        "ne": 10000
+      }
+    },
+    {
+      "key": "threshold",
+      "kind": "float",
+      "label": {
+        "zh": "基建工作心情阈值",
+        "en": "Morale Threshold"
+      },
+      "help": {
+        "zh": "取值 0–1，如 0.3 即 30%。\n若启用自定义换班，该字段仅针对 autofill 和使用干员编组的房间有效",
+        "en": "Range 0–1, e.g. 0.3 is 30%.\nIf custom shifts are enabled, this field is only valid for rooms with autofill and Operator groups"
+      },
+      "tab": "general",
+      "default": 0.3,
+      "omit": "never",
+      "min": 0,
+      "max": 1,
+      "step": 0.01,
+      "show_if": {
+        "key": "mode",
+        "ne": 20000
+      }
+    },
+    {
+      "key": "facility",
+      "kind": "ordered_multi",
+      "label": {
+        "zh": "换班设施",
+        "en": "Facilities"
+      },
+      "help": {
+        "zh": "｢常规模式｣ 下换班顺序由算法统一安排，此处仅选择需要换班的设施类别，列表顺序不生效。\n若需自定义换班顺序，请使用 ｢自定义基建配置｣。\n｢队列轮换｣ 与 ｢自定义基建配置｣ 按此顺序执行。",
+        "en": "In ｢Normal Mode｣, the shift order is planned automatically by the algorithm. This list only selects which facility types to process; the order here does not matter.\nTo customize the shift order, please use ｢Custom Base Mode｣.\n｢One-click Rotation Mode｣ and ｢Custom Base Mode｣ follow this order."
+      },
+      "tab": "general",
+      "default": [
+        "Mfg",
+        "Trade",
+        "Control",
+        "Power",
+        "Reception",
+        "Office",
+        "Recycle",
+        "Dorm",
+        "Processing",
+        "Training",
+        "AssistantChange"
+      ],
+      "omit": "never",
+      "options": [
+        {
+          "value": "Mfg",
+          "label": {
+            "zh": "制造站",
+            "en": "Factory"
+          }
+        },
+        {
+          "value": "Trade",
+          "label": {
+            "zh": "贸易站",
+            "en": "Trading Post"
+          }
+        },
+        {
+          "value": "Control",
+          "label": {
+            "zh": "控制中枢",
+            "en": "Control Center"
+          }
+        },
+        {
+          "value": "Power",
+          "label": {
+            "zh": "发电站",
+            "en": "Power Plant"
+          }
+        },
+        {
+          "value": "Reception",
+          "label": {
+            "zh": "会客室",
+            "en": "Reception Room"
+          }
+        },
+        {
+          "value": "Office",
+          "label": {
+            "zh": "办公室",
+            "en": "Office"
+          }
+        },
+        {
+          "value": "Recycle",
+          "label": {
+            "zh": "回收站",
+            "en": "Recycling Station (speculative translation, not yet released)"
+          }
+        },
+        {
+          "value": "Dorm",
+          "label": {
+            "zh": "宿舍",
+            "en": "Dormitory"
+          }
+        },
+        {
+          "value": "Processing",
+          "label": {
+            "zh": "加工站",
+            "en": "Workshop"
+          }
+        },
+        {
+          "value": "Training",
+          "label": {
+            "zh": "训练室",
+            "en": "Training Room"
+          }
+        },
+        {
+          "value": "AssistantChange",
+          "label": {
+            "zh": "副手换人",
+            "en": "Assistant change"
+          }
+        }
+      ]
+    },
+    {
+      "key": "dorm_trust_enabled",
+      "kind": "bool",
+      "label": {
+        "zh": "宿舍空余位置蹭信赖",
+        "en": "Trust farming in Dormitory"
+      },
+      "tab": "advanced",
+      "default": false,
+      "omit": "never",
+      "show_if": {
+        "key": "mode",
+        "ne": 20000
+      }
+    },
+    {
+      "key": "dorm_notstationed_enabled",
+      "kind": "bool",
+      "label": {
+        "zh": "不将已进驻的干员放入宿舍",
+        "en": "Do not put stationed Operators in Dormitory"
+      },
+      "help": {
+        "zh": "勾选则不会将艾丽妮等干员从训练室移除，但也会导致加工站干员不能进入宿舍。",
+        "en": "Checking this box will not remove Operators like Irene from the Training Room; this will also prevent Operators from the Workshop from entering the Dormitory."
+      },
+      "tab": "advanced",
+      "default": false,
+      "omit": "never",
+      "show_if": {
+        "key": "mode",
+        "ne": 20000
+      }
+    },
+    {
+      "key": "replenish",
+      "kind": "bool",
+      "label": {
+        "zh": "源石碎片自动补货",
+        "en": "Originium Shard auto replenishment"
+      },
+      "tab": "advanced",
+      "default": false,
+      "omit": "never"
+    },
+    {
+      "key": "reception_message_board",
+      "kind": "bool",
+      "label": {
+        "zh": "会客室信息板收取信用",
+        "en": "Credit collection from message board in Reception Room"
+      },
+      "tab": "advanced",
+      "default": true,
+      "omit": "never"
+    },
+    {
+      "key": "reception_clue_exchange",
+      "kind": "bool",
+      "label": {
+        "zh": "进行线索交流",
+        "en": "Conduct Clue Exchange"
+      },
+      "help": {
+        "zh": "若无法开启线索交流，换班时会把线索板上的所有线索都取下来；若能开启，则会使用一键放置。\n个人线索上限为 10 张（含已放入会客室的线索），且已放入会客室的线索不计入重复判断。\n提前放入过多线索可能导致到达上限却无法一键赠送或获取新线索，只能靠好友捞起来。",
+        "en": "If Clue Exchange cannot be started, all clues on the clue board will be taken off during shift change; otherwise, one-click placement will be used.\nThe personal clue limit is 10 (including clues already placed in the Reception Room), and placed clues do not count toward duplicate detection.\nPre-placing too many clues may fill the limit while they can neither be one-click sent nor replaced with new ones — only friends picking them up can help."
+      },
+      "tab": "advanced",
+      "default": true,
+      "omit": "never"
+    },
+    {
+      "key": "reception_send_clue",
+      "kind": "bool",
+      "label": {
+        "zh": "赠送线索",
+        "en": "Send Clues"
+      },
+      "tab": "advanced",
+      "default": true,
+      "omit": "never"
+    },
+    {
+      "key": "continue_training",
+      "kind": "bool",
+      "label": {
+        "zh": "训练完成后继续尝试专精当前技能",
+        "en": "After training is complete, try to continue mastering the current Skill"
+      },
+      "tab": "advanced",
+      "default": false,
+      "omit": "never"
+    },
+    {
+      "key": "fiammetta_recovery_enabled",
+      "kind": "bool",
+      "label": {
+        "zh": "启用菲亚梅塔心情恢复",
+        "en": "Enable Fiammetta morale recovery"
+      },
+      "help": {
+        "zh": "开启后，换班开始时会将恢复目标与满心情的菲亚梅塔放入宿舍互换心情，菲亚梅塔随后留在宿舍恢复心情。",
+        "en": "When enabled, the recovery target and a full-mood Fiammetta swap moods in a dormitory at the start of each shift, after which Fiammetta stays in the dormitory to recover."
+      },
+      "tab": "advanced",
+      "default": false,
+      "omit": "never",
+      "show_if": {
+        "key": "mode",
+        "eq": 0
+      }
+    },
+    {
+      "key": "fiammetta_targets",
+      "kind": "ordered_multi",
+      "label": {
+        "zh": "菲亚梅塔恢复目标",
+        "en": "Fiammetta recovery targets"
+      },
+      "help": {
+        "zh": "换班开始时会将名单中当前心情最低的干员与菲亚梅塔一同进驻宿舍互换心情；GUI 最多使用前 3 个。\n虽然理论上恢复巫恋和龙舌兰可以 007，但是自动换班情况下难以实现，因此不推荐选择恢复巫恋和龙舌兰",
+        "en": "At the start of the shift the target with the lowest morale swaps moods with Fiammetta; the GUI uses at most the first 3.\nAlthough recovering Shamare and Tequila can theoretically enable 007, it is difficult to achieve with automatic shift changes, so selecting Shamare or Tequila is not recommended."
+      },
+      "tab": "advanced",
+      "default": [
+        "清流",
+        "可露希尔",
+        "但书"
+      ],
+      "omit": "never",
+      "options": [
+        {
+          "value": "清流",
+          "label": {
+            "zh": "清流",
+            "en": "Purestream"
+          }
+        },
+        {
+          "value": "可露希尔",
+          "label": {
+            "zh": "可露希尔",
+            "en": "Closure"
+          }
+        },
+        {
+          "value": "但书",
+          "label": {
+            "zh": "但书",
+            "en": "Proviso"
+          }
+        },
+        {
+          "value": "巫恋",
+          "label": {
+            "zh": "巫恋",
+            "en": "Shamare"
+          }
+        },
+        {
+          "value": "龙舌兰",
+          "label": {
+            "zh": "龙舌兰",
+            "en": "Tequila"
+          }
+        },
+        {
+          "value": "歌蕾蒂娅",
+          "label": {
+            "zh": "歌蕾蒂娅",
+            "en": "Gladiia"
+          }
+        },
+        {
+          "value": "琴柳",
+          "label": {
+            "zh": "琴柳",
+            "en": "Saileach"
+          }
+        },
+        {
+          "value": "承曦格雷伊",
+          "label": {
+            "zh": "承曦格雷伊",
+            "en": "Greyy the Lightningbearer"
+          }
+        },
+        {
+          "value": "温蒂",
+          "label": {
+            "zh": "温蒂",
+            "en": "Weedy"
+          }
+        },
+        {
+          "value": "槐琥",
+          "label": {
+            "zh": "槐琥",
+            "en": "Waai Fu"
+          }
+        },
+        {
+          "value": "至简",
+          "label": {
+            "zh": "至简",
+            "en": "Minimalist"
+          }
+        },
+        {
+          "value": "旅骨",
+          "label": {
+            "zh": "旅骨",
+            "en": "旅骨 (Unreleased)"
+          }
+        }
+      ],
+      "show_if": {
+        "all": [
+          {
+            "key": "mode",
+            "eq": 0
+          },
+          {
+            "key": "fiammetta_recovery_enabled",
+            "eq": true
+          }
+        ]
+      }
+    },
+    {
+      "key": "use_pinus_sylvestris",
+      "kind": "bool",
+      "label": {
+        "zh": "使用红松骑士团跨设施组合",
+        "en": "Use Pinus Sylvestris cross-facility team"
+      },
+      "help": {
+        "zh": "必要干员：焰尾(精二)、薇薇安娜(精二)、野鬃(精二)/灰毫(精二)/远牙(精二)至少一个\n参与计算干员：砾",
+        "en": "Required operators: Flametail (E2), Viviana (E2), and at least one of Wild Mane (E2), Ashlock (E2), or Fartooth (E2)\nOperators included in calculation: Gravel"
+      },
+      "tab": "advanced",
+      "default": false,
+      "omit": "never",
+      "show_if": {
+        "key": "mode",
+        "eq": 0
+      }
+    },
+    {
+      "key": "use_perception_information",
+      "kind": "bool",
+      "label": {
+        "zh": "使用感知信息跨设施组合",
+        "en": "Use Perception Information cross-facility team"
+      },
+      "help": {
+        "zh": "必要干员：絮雨(精二)、迷迭香(精二)、黑键(精二)\n参与计算干员：夕、塑心、爱丽丝、车尔尼\n优先度高于人间烟火",
+        "en": "Required operators: Whisperain (E2), Rosmontis (E2), and Ebenholz (E2)\nOperators included in calculation: Dusk, Virtuosa, Iris, and Czerny\nHigher priority than Worldly Plight"
+      },
+      "tab": "advanced",
+      "default": false,
+      "omit": "never",
+      "show_if": {
+        "key": "mode",
+        "eq": 0
+      }
+    },
+    {
+      "key": "use_worldly_plight",
+      "kind": "bool",
+      "label": {
+        "zh": "使用人间烟火跨设施组合",
+        "en": "Use Worldly Plight cross-facility team"
+      },
+      "help": {
+        "zh": "必要干员：桑葚(精二)、乌有(精二)\n参与计算干员：重岳、令、夕",
+        "en": "Required operators: Mulberry (E2) and Stainless (E2)\nOperators included in calculation: Chongyue, Ling, and Dusk"
+      },
+      "tab": "advanced",
+      "default": false,
+      "omit": "never",
+      "show_if": {
+        "key": "mode",
+        "eq": 0
+      }
+    },
+    {
+      "key": "use_abyssal_hunter",
+      "kind": "bool",
+      "label": {
+        "zh": "使用深海猎人跨设施组合",
+        "en": "Use Abyssal Hunter cross-facility team"
+      },
+      "help": {
+        "zh": "必要干员：歌蕾蒂娅(精二)、乌尔比安、斯卡蒂、幽灵鲨、安哲拉\n因算法原因同时勾选红松骑士团时不会和红松骑士团同时参与排班",
+        "en": "Required operators: Gladiia (E2), Ulpianus, Skadi, Specter, and Andreana\nDue to algorithm limitations, when Pinus Sylvestris is also selected, the two teams will not participate in scheduling together."
+      },
+      "tab": "advanced",
+      "default": false,
+      "omit": "never",
+      "show_if": {
+        "key": "mode",
+        "eq": 0
+      }
+    }
+  ]
+}

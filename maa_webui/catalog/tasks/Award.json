@@ -1,0 +1,104 @@
+{
+  "type": "Award",
+  "label": {
+    "zh": "领取奖励",
+    "en": "Collect Rewards"
+  },
+  "addable": true,
+  "defaults": {
+    "award": true,
+    "mail": false,
+    "recruit": false,
+    "orundum": false,
+    "mining": false,
+    "specialaccess": false,
+    "signinevent": false
+  },
+  "fields": [
+    {
+      "key": "award",
+      "kind": "bool",
+      "label": {
+        "zh": "领取每日/每周任务奖励",
+        "en": "Collect daily/weekly mission rewards"
+      },
+      "tab": "general",
+      "default": true,
+      "omit": "never"
+    },
+    {
+      "key": "mail",
+      "kind": "bool",
+      "label": {
+        "zh": "领取所有邮件奖励",
+        "en": "Collect all mail rewards"
+      },
+      "tab": "general",
+      "default": false,
+      "omit": "never"
+    },
+    {
+      "key": "recruit",
+      "kind": "bool",
+      "label": {
+        "zh": "进行限定池赠送的每日免费单抽",
+        "en": "Conducting daily free single pull from the limited banner"
+      },
+      "help": {
+        "zh": "若不存在免费单抽，则不会抽取",
+        "en": "If there is no free single pull, it will be skipped"
+      },
+      "tab": "general",
+      "default": false,
+      "omit": "never"
+    },
+    {
+      "key": "orundum",
+      "kind": "bool",
+      "label": {
+        "zh": "领取幸运墙的每日合成玉奖励",
+        "en": "Collect daily Orundum reward from the Lucky Strips"
+      },
+      "tab": "general",
+      "default": false,
+      "omit": "never"
+    },
+    {
+      "key": "mining",
+      "kind": "bool",
+      "label": {
+        "zh": "领取限时开采许可的每日合成玉奖励",
+        "en": "Collect daily Orundum reward from the provisional mining permit"
+      },
+      "tab": "general",
+      "default": false,
+      "omit": "never"
+    },
+    {
+      "key": "specialaccess",
+      "kind": "bool",
+      "label": {
+        "zh": "领取周年赠送月卡奖励",
+        "en": "Collect Special Access rewards"
+      },
+      "tab": "general",
+      "default": false,
+      "omit": "never"
+    },
+    {
+      "key": "signinevent",
+      "kind": "bool",
+      "label": {
+        "zh": "领取限时签到活动奖励",
+        "en": "Collect Sign-In Event rewards"
+      },
+      "help": {
+        "zh": "仅支持常见横向版型；其他版型不支持，可能无法正常运作",
+        "en": "Only standard horizontal layouts are supported; other layouts are unsupported and may not work correctly"
+      },
+      "tab": "general",
+      "default": false,
+      "omit": "never"
+    }
+  ]
+}

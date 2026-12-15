@@ -1,0 +1,32 @@
+{
+  "type": "SwitchTheme",
+  "label": {
+    "zh": "更换主题",
+    "en": "Switch Theme"
+  },
+  "addable": true,
+  "defaults": {
+    "themes": []
+  },
+  "fields": [
+    {
+      "key": "themes",
+      "kind": "list",
+      "label": {
+        "zh": "主题名称",
+        "en": "Theme name"
+      },
+      "help": {
+        "zh": "填写游戏内主题列表中显示的主题名称。\n填写多个时每次运行随机选择一个，仅填写一个时固定切换。\n个别不常用字（如 凇、淞）识别可能出现形近偏差导致主题未找到，此时请通过 ｢问题反馈｣ 提交日志压缩包。\n为空时跳过本任务。",
+        "en": "Enter the theme name as shown in the in-game theme list.\nMultiple entries pick one at random each run; a single entry always switches to it.\nRarely used characters (e.g. 凇 vs. 淞) may be misrecognized as similar-looking ones and the theme is not found; submit the log archive via Issue Report in that case.\nThe task is skipped when the list is empty."
+      },
+      "tab": "general",
+      "default": [],
+      "omit": "never",
+      "placeholder": {
+        "zh": "主题名称",
+        "en": "Theme name"
+      }
+    }
+  ]
+}

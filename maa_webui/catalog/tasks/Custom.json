@@ -1,0 +1,43 @@
+{
+  "type": "Custom",
+  "label": {
+    "zh": "自定任务",
+    "en": "Custom Task"
+  },
+  "addable": true,
+  "defaults": {
+    "task_names": []
+  },
+  "fields": [
+    {
+      "key": "task_names",
+      "kind": "list",
+      "label": {
+        "zh": "任务名",
+        "en": "Task Name(s)"
+      },
+      "help": {
+        "zh": "执行列表中第一个匹配上的任务（及其后续 next 等）。若想执行多个任务，请添加多个自定任务。\n支持隐秘战线的拼接形式：MiniGame@SecretFront@Begin@Ending[A-E](@事件名)。",
+        "en": "Runs the first task in the list that matches (and its next tasks). To run several tasks, add several custom tasks.\nSupports the Hidden Front form MiniGame@SecretFront@Begin@Ending[A-E](@event)."
+      },
+      "tab": "general",
+      "default": [],
+      "omit": "never"
+    },
+    {
+      "key": "params",
+      "kind": "json",
+      "label": {
+        "zh": "任务附加参数",
+        "en": "Extra parameters"
+      },
+      "help": {
+        "zh": "目前由像素画、自动提升潜能与活动商店任务使用，例如 {\"event_shop\": {\"blacklist\": [\"家具\"]}}、{\"auto_raise_potential\": {\"use_normal_token\": true}}。",
+        "en": "Currently used by pixel paint, auto raise potential and the event shop, e.g. {\"event_shop\": {\"blacklist\": [\"Furniture\"]}} or {\"auto_raise_potential\": {\"use_normal_token\": true}}."
+      },
+      "tab": "advanced",
+      "default": null,
+      "omit": "empty"
+    }
+  ]
+}

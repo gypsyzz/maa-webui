@@ -1,0 +1,10 @@
+{
+  "type": "OperBox",
+  "label": {
+    "zh": "干员识别",
+    "en": "Operator"
+  },
+  "addable": true,
+  "defaults": {},
+  "fields": []
+}

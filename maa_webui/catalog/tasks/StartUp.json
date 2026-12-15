@@ -1,0 +1,109 @@
+{
+  "type": "StartUp",
+  "label": {
+    "zh": "开始唤醒",
+    "en": "Login"
+  },
+  "addable": true,
+  "defaults": {
+    "start_game_enabled": true
+  },
+  "fields": [
+    {
+      "key": "account_name",
+      "kind": "string",
+      "label": {
+        "zh": "账号切换",
+        "en": "Account Switch"
+      },
+      "help": {
+        "zh": "需要切换至的账号，留空以禁用。输入登录界面显示的账号中的一段即可，需在所有已登录账号中唯一；仅支持切换至已登录的账号。\n仅支持官服、B服、繁中服及韩服，不支持第三方登录方式。",
+        "en": "The account to switch to; leave empty to disable. Enter part of the account shown on the login screen, unique among the logged-in accounts; only accounts that are already logged in can be selected.\nOnly supports Official(CN), Bilibili, Traditional Chinese and YostarKR servers. Third-party login methods are not supported."
+      },
+      "tab": "general",
+      "default": "",
+      "omit": "empty"
+    },
+    {
+      "key": "start_game_enabled",
+      "kind": "bool",
+      "label": {
+        "zh": "是否启动客户端",
+        "en": "Launch Client on Start"
+      },
+      "help": {
+        "zh": "是否自动启动客户端。",
+        "en": "Whether to start the game client automatically."
+      },
+      "tab": "general",
+      "default": false,
+      "omit": "never"
+    },
+    {
+      "key": "client_type",
+      "kind": "enum",
+      "label": {
+        "zh": "客户端类型",
+        "en": "Client Type"
+      },
+      "help": {
+        "zh": "留空时由 maa-cli 按 ｢设置 - 游戏设置｣ 中的客户端类型自动填入；maa-cli 运行时总会用该设置覆盖此项。",
+        "en": "Leave empty: maa-cli fills it in from the client type under ｢Settings - Game Settings｣, and overrides this value with that setting when it runs."
+      },
+      "tab": "advanced",
+      "default": "",
+      "omit": "empty",
+      "options": [
+        {
+          "value": "",
+          "label": {
+            "zh": "使用设置中的客户端类型",
+            "en": "Use the client type from Settings"
+          }
+        },
+        {
+          "value": "Official",
+          "label": {
+            "zh": "官服",
+            "en": "Official (CN)"
+          }
+        },
+        {
+          "value": "Bilibili",
+          "label": {
+            "zh": "Bilibili服",
+            "en": "Bilibili"
+          }
+        },
+        {
+          "value": "txwy",
+          "label": {
+            "zh": "繁中服 (txwy)",
+            "en": "txwy"
+          }
+        },
+        {
+          "value": "YoStarEN",
+          "label": {
+            "zh": "国际服 (YostarEN)",
+            "en": "YostarEN"
+          }
+        },
+        {
+          "value": "YoStarJP",
+          "label": {
+            "zh": "日服 (YostarJP)",
+            "en": "YostarJP"
+          }
+        },
+        {
+          "value": "YoStarKR",
+          "label": {
+            "zh": "韩服 (YostarKR)",
+            "en": "YostarKR"
+          }
+        }
+      ]
+    }
+  ]
+}

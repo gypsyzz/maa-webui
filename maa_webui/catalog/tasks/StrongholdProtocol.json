@@ -1,0 +1,151 @@
+{
+  "type": "StrongholdProtocol",
+  "label": {
+    "zh": "卫戍协议",
+    "en": "Stronghold Protocol"
+  },
+  "addable": true,
+  "defaults": {
+    "mode": "badge",
+    "theme": "Regulation",
+    "target": 3,
+    "runs": 60,
+    "attempts": 0
+  },
+  "fields": [
+    {
+      "key": "theme",
+      "kind": "enum",
+      "label": {
+        "zh": "卫戍协议主题",
+        "en": "Stronghold Protocol Theme"
+      },
+      "tab": "general",
+      "default": "Regulation",
+      "omit": "never",
+      "options": [
+        {
+          "value": "Alliance",
+          "label": {
+            "zh": "盟约（活动未开放）",
+            "en": "Alliance (The event is not open)"
+          }
+        },
+        {
+          "value": "Regulation",
+          "label": {
+            "zh": "规程",
+            "en": "Regulation"
+          }
+        }
+      ],
+      "show_if": {
+        "key": "mode",
+        "eq": "badge"
+      }
+    },
+    {
+      "key": "mode",
+      "kind": "enum",
+      "label": {
+        "zh": "模式",
+        "en": "Mode"
+      },
+      "tab": "general",
+      "default": "badge",
+      "omit": "never",
+      "options": [
+        {
+          "value": "badge",
+          "label": {
+            "zh": "刷角标（完整通关）",
+            "en": "Farm badges (full clear)"
+          }
+        },
+        {
+          "value": "score",
+          "label": {
+            "zh": "刷分（放生速通）",
+            "en": "Farm score (idle rush)"
+          }
+        }
+      ]
+    },
+    {
+      "key": "target",
+      "kind": "enum",
+      "label": {
+        "zh": "角标目标",
+        "en": "Badge goal"
+      },
+      "help": {
+        "zh": "若确认所有策略都已达标，任务会提前结束。",
+        "en": "The task ends early once every strategy has reached the goal."
+      },
+      "tab": "general",
+      "default": 3,
+      "omit": "never",
+      "options": [
+        {
+          "value": 3,
+          "label": {
+            "zh": "金色角标（通关 3 次）",
+            "en": "Gold badge (3 clears)"
+          }
+        },
+        {
+          "value": 6,
+          "label": {
+            "zh": "彩色角标（通关 6 次）",
+            "en": "Colored badge (6 clears)"
+          }
+        }
+      ],
+      "show_if": {
+        "key": "mode",
+        "eq": "badge"
+      }
+    },
+    {
+      "key": "runs",
+      "kind": "int",
+      "label": {
+        "zh": "通关局数",
+        "en": "Clears"
+      },
+      "help": {
+        "zh": "本次任务的目标胜场数，达到后结束。",
+        "en": "Number of wins for this task; it ends when reached."
+      },
+      "tab": "general",
+      "default": 60,
+      "omit": "never",
+      "min": 1,
+      "max": 999,
+      "show_if": {
+        "key": "mode",
+        "eq": "badge"
+      }
+    },
+    {
+      "key": "attempts",
+      "kind": "int",
+      "label": {
+        "zh": "最多尝试局数",
+        "en": "Maximum attempts"
+      },
+      "help": {
+        "zh": "胜负均计入，0 表示不限。达到上限时任务正常结束。",
+        "en": "Counts wins and losses; 0 means unlimited. The task ends normally when reached."
+      },
+      "tab": "advanced",
+      "default": 0,
+      "omit": "never",
+      "min": 0,
+      "show_if": {
+        "key": "mode",
+        "eq": "badge"
+      }
+    }
+  ]
+}

@@ -1,0 +1,467 @@
+{
+  "type": "Fight",
+  "label": {
+    "zh": "理智作战",
+    "en": "Combat"
+  },
+  "addable": true,
+  "defaults": {
+    "stage": "",
+    "medicine": 0,
+    "medicine_expire_days": 0,
+    "stone": 0,
+    "times": 2147483647,
+    "series": 0,
+    "DrGrandet": false
+  },
+  "fields": [
+    {
+      "key": "medicine",
+      "kind": "int",
+      "label": {
+        "zh": "使用药剂",
+        "en": "Use Sanity Potion"
+      },
+      "help": {
+        "zh": "最大使用理智药数量，0 为不使用。",
+        "en": "Maximum number of Sanity Potions used; 0 uses none."
+      },
+      "tab": "general",
+      "default": 0,
+      "omit": "never",
+      "min": 0,
+      "max": 999
+    },
+    {
+      "key": "stone",
+      "kind": "int",
+      "label": {
+        "zh": "使用源石",
+        "en": "Use Originium"
+      },
+      "help": {
+        "zh": "最大使用源石数量，0 为不使用。",
+        "en": "Maximum number of Originite Prime used; 0 uses none."
+      },
+      "tab": "general",
+      "default": 0,
+      "omit": "never",
+      "min": 0,
+      "max": 999
+    },
+    {
+      "key": "times",
+      "kind": "int",
+      "label": {
+        "zh": "指定次数",
+        "en": "Perform Battles"
+      },
+      "help": {
+        "zh": "战斗次数，2147483647 为不限。",
+        "en": "Number of battles; 2147483647 means no limit."
+      },
+      "tab": "general",
+      "default": 2147483647,
+      "omit": "never",
+      "min": 0,
+      "max": 2147483647
+    },
+    {
+      "key": "drops",
+      "kind": "json",
+      "label": {
+        "zh": "指定材料",
+        "en": "Material"
+      },
+      "help": {
+        "zh": "指定掉落数量，key 为 item_id（见资源中的 item_index.json），value 为数量；任一达到即停止任务。留空为不指定。",
+        "en": "Target drop counts: key is the item_id (see item_index.json in the resource), value is the quantity; the task stops when any one is reached. Leave empty for none."
+      },
+      "tab": "general",
+      "default": null,
+      "omit": "empty",
+      "placeholder": {
+        "zh": "{\"30011\": 10}",
+        "en": "{\"30011\": 10}"
+      }
+    },
+    {
+      "key": "series",
+      "kind": "enum",
+      "label": {
+        "zh": "代理倍率",
+        "en": "Series"
+      },
+      "help": {
+        "zh": "• AUTO:\n自动识别关卡最大代理倍率, 保持最大代理倍率且使用理智药后理智不溢出\n\n• 数值 (1~10):\n按设定倍率执行代理\n若当前理智不足完成设定倍率 (如仅够 5 次但设为 6 倍), 则无法进入战斗\n或者\n战斗次数不足完成设定倍率 (如仅够 5 次但设为 6 倍), 也将无法进入战斗\n\n• 不切换:\n不调整游戏内代理倍率设定",
+        "en": "• AUTO:\nAutomatically identify the maximum proxy multiplier of the level, maintain the maximum proxy multiplier and do not overflow sanity after using sanity potion\n\n• Value (1~10):\nExecute proxy according to the set multiplier\nIf the current sanity is not enough to complete the set multiplier (such as only enough for 5 times but set to 6 times), you cannot enter the battle\nOr\nIf the number of battles is not enough to complete the set multiplier (such as only enough for 5 times but set to 6 times), you will not be able to enter the battle\n\n• Don't Switch:\nDo not adjust the proxy multiplier setting in the game"
+      },
+      "tab": "general",
+      "default": 1,
+      "omit": "never",
+      "options": [
+        {
+          "value": 0,
+          "label": {
+            "zh": "AUTO",
+            "en": "AUTO"
+          }
+        },
+        {
+          "value": 10,
+          "label": {
+            "zh": "10",
+            "en": "10"
+          }
+        },
+        {
+          "value": 9,
+          "label": {
+            "zh": "9",
+            "en": "9"
+          }
+        },
+        {
+          "value": 8,
+          "label": {
+            "zh": "8",
+            "en": "8"
+          }
+        },
+        {
+          "value": 7,
+          "label": {
+            "zh": "7",
+            "en": "7"
+          }
+        },
+        {
+          "value": 6,
+          "label": {
+            "zh": "6",
+            "en": "6"
+          }
+        },
+        {
+          "value": 5,
+          "label": {
+            "zh": "5",
+            "en": "5"
+          }
+        },
+        {
+          "value": 4,
+          "label": {
+            "zh": "4",
+            "en": "4"
+          }
+        },
+        {
+          "value": 3,
+          "label": {
+            "zh": "3",
+            "en": "3"
+          }
+        },
+        {
+          "value": 2,
+          "label": {
+            "zh": "2",
+            "en": "2"
+          }
+        },
+        {
+          "value": 1,
+          "label": {
+            "zh": "1",
+            "en": "1"
+          }
+        },
+        {
+          "value": -1,
+          "label": {
+            "zh": "不切换",
+            "en": "Don't Switch"
+          }
+        }
+      ]
+    },
+    {
+      "key": "stage",
+      "kind": "string",
+      "label": {
+        "zh": "关卡指定",
+        "en": "Stage"
+      },
+      "help": {
+        "zh": "留空为当前/上次关卡。\n支持大部分主线关卡名与原列表的关卡名（如 4-10、AP-5、H10-1-Hard）\n可在关卡结尾输入 ｢Normal/Hard｣ 切换难度：10-14 章对应标准/磨难，15 章及以后对应常规/险地\n可输入 ｢SSReopen-XX｣ 一次性代理 SS 复刻的普通关\n剿灭：Annihilation（当期）、Chernobog@Annihilation、LungmenOutskirts@Annihilation、LungmenDowntown@Annihilation。",
+        "en": "Empty means the current/last stage.\nSupport most main stage names + stage names from the original list (e.g. 4-10, AP-5, H10-1-Hard, etc.)\nAt the end of the stage, enter ｢Normal/Hard｣ to switch difficulty: Chapters 10-14 use Standard/Adverse, Chapters 15+ use Normal/Raid\nEnter ｢SSReopen-XX｣ once to clear all normal stages with Auto-Deploy in SS rerun events\nAnnihilation: Annihilation (current), Chernobog@Annihilation, LungmenOutskirts@Annihilation, LungmenDowntown@Annihilation."
+      },
+      "tab": "general",
+      "default": "",
+      "omit": "never",
+      "options": [
+        {
+          "value": "Annihilation",
+          "label": {
+            "zh": "当期剿灭",
+            "en": "Current Annihilation"
+          }
+        },
+        {
+          "value": "Chernobog@Annihilation",
+          "label": {
+            "zh": "切尔诺伯格",
+            "en": "Chernobog"
+          }
+        },
+        {
+          "value": "LungmenOutskirts@Annihilation",
+          "label": {
+            "zh": "龙门外环",
+            "en": "Lungmen Outskirts"
+          }
+        },
+        {
+          "value": "LungmenDowntown@Annihilation",
+          "label": {
+            "zh": "龙门市区",
+            "en": "Lungmen Downtown"
+          }
+        }
+      ],
+      "options_from": "stages",
+      "placeholder": {
+        "zh": "当前/上次",
+        "en": "Cur/Last"
+      }
+    },
+    {
+      "key": "DrGrandet",
+      "kind": "bool",
+      "label": {
+        "zh": "博朗台模式",
+        "en": "Dr. Grandet Mode"
+      },
+      "help": {
+        "zh": "在恢复理智确认界面等待，直到当前的 1 点理智恢复完成再立即确认。",
+        "en": "Wait on the sanity confirmation screen until the current sanity recovers to 1 point, then confirm immediately."
+      },
+      "tab": "advanced",
+      "default": false,
+      "omit": "default"
+    },
+    {
+      "key": "medicine_expire_days",
+      "kind": "int",
+      "label": {
+        "zh": "无限吃 N 天内过期的理智药",
+        "en": "Unlimited use of sanity potion expiring in <N days"
+      },
+      "help": {
+        "zh": "只吃游戏内显示不足 N 天的理智药，显示 ｢N 天｣ 及以上的不吃。\n0 为不使用临期理智药。",
+        "en": "Only uses medicine displayed as less than \"N days\" in-game; anything displayed as \"N days\" or more will not be used.\n0 uses no expiring potions."
+      },
+      "tab": "advanced",
+      "default": 0,
+      "omit": "never",
+      "min": 0,
+      "max": 30
+    },
+    {
+      "key": "server",
+      "kind": "enum",
+      "label": {
+        "zh": "服务器",
+        "en": "Server"
+      },
+      "help": {
+        "zh": "服务器，会影响掉落识别及上传。",
+        "en": "Server; affects drop recognition and upload."
+      },
+      "tab": "advanced",
+      "default": "CN",
+      "omit": "default",
+      "options": [
+        {
+          "value": "CN",
+          "label": {
+            "zh": "CN",
+            "en": "CN"
+          }
+        },
+        {
+          "value": "US",
+          "label": {
+            "zh": "US",
+            "en": "US"
+          }
+        },
+        {
+          "value": "JP",
+          "label": {
+            "zh": "JP",
+            "en": "JP"
+          }
+        },
+        {
+          "value": "KR",
+          "label": {
+            "zh": "KR",
+            "en": "KR"
+          }
+        }
+      ]
+    },
+    {
+      "key": "client_type",
+      "kind": "enum",
+      "label": {
+        "zh": "客户端类型",
+        "en": "Client Type"
+      },
+      "help": {
+        "zh": "用于游戏崩溃时重启并连回去继续刷。\n留空时由 maa-cli 按 ｢设置 - 游戏设置｣ 中的客户端类型自动填入；maa-cli 运行时总会用该设置覆盖此项。",
+        "en": "Used to restart the game and continue after a crash.\nLeave empty: maa-cli fills it in from the client type under ｢Settings - Game Settings｣, and overrides this value with that setting when it runs."
+      },
+      "tab": "advanced",
+      "default": "",
+      "omit": "empty",
+      "options": [
+        {
+          "value": "",
+          "label": {
+            "zh": "使用设置中的客户端类型",
+            "en": "Use the client type from Settings"
+          }
+        },
+        {
+          "value": "Official",
+          "label": {
+            "zh": "官服",
+            "en": "Official (CN)"
+          }
+        },
+        {
+          "value": "Bilibili",
+          "label": {
+            "zh": "Bilibili服",
+            "en": "Bilibili"
+          }
+        },
+        {
+          "value": "txwy",
+          "label": {
+            "zh": "繁中服 (txwy)",
+            "en": "txwy"
+          }
+        },
+        {
+          "value": "YoStarEN",
+          "label": {
+            "zh": "国际服 (YostarEN)",
+            "en": "YostarEN"
+          }
+        },
+        {
+          "value": "YoStarJP",
+          "label": {
+            "zh": "日服 (YostarJP)",
+            "en": "YostarJP"
+          }
+        },
+        {
+          "value": "YoStarKR",
+          "label": {
+            "zh": "韩服 (YostarKR)",
+            "en": "YostarKR"
+          }
+        }
+      ]
+    },
+    {
+      "key": "report_to_penguin",
+      "kind": "bool",
+      "label": {
+        "zh": "企鹅物流：掉落与公招数据上报",
+        "en": "Penguin Statistics: Report drop and recruitment data"
+      },
+      "help": {
+        "zh": "是否向企鹅物流汇报掉落数据。",
+        "en": "Whether to report drop data to Penguin Statistics."
+      },
+      "tab": "advanced",
+      "default": false,
+      "omit": "default"
+    },
+    {
+      "key": "penguin_id",
+      "kind": "string",
+      "label": {
+        "zh": "企鹅物流：汇报 ID（仅数字部分）",
+        "en": "Penguin Statistics: Report ID (Number part)"
+      },
+      "help": {
+        "zh": "企鹅数据汇报 ID，默认为空。仅在开启企鹅物流汇报时有效。",
+        "en": "Penguin Statistics report ID, empty by default. Only used when reporting to Penguin Statistics is on."
+      },
+      "tab": "advanced",
+      "default": "",
+      "omit": "empty",
+      "show_if": {
+        "key": "report_to_penguin",
+        "eq": true
+      }
+    },
+    {
+      "key": "report_to_yituliu",
+      "kind": "bool",
+      "label": {
+        "zh": "一图流：掉落与公招数据上报",
+        "en": "Yituliu: Report drop and recruitment data"
+      },
+      "help": {
+        "zh": "是否向一图流汇报掉落数据。",
+        "en": "Whether to report drop data to Yituliu."
+      },
+      "tab": "advanced",
+      "default": false,
+      "omit": "default"
+    },
+    {
+      "key": "yituliu_id",
+      "kind": "string",
+      "label": {
+        "zh": "一图流：汇报 ID",
+        "en": "Yituliu: report ID"
+      },
+      "help": {
+        "zh": "一图流汇报 ID，默认为空。仅在开启一图流汇报时有效。",
+        "en": "Yituliu report ID, empty by default. Only used when reporting to Yituliu is on."
+      },
+      "tab": "advanced",
+      "default": "",
+      "omit": "empty",
+      "show_if": {
+        "key": "report_to_yituliu",
+        "eq": true
+      }
+    },
+    {
+      "key": "expiring_medicine",
+      "kind": "int",
+      "label": {
+        "zh": "（已弃用）临期理智药",
+        "en": "(Deprecated) Expiring potions"
+      },
+      "help": {
+        "zh": "已弃用，自 v6.8.0 起请使用上方的 ｢无限吃 N 天内过期的理智药｣（medicine_expire_days）。",
+        "en": "Deprecated since v6.8.0; use medicine_expire_days (the option above) instead."
+      },
+      "tab": "advanced",
+      "default": 0,
+      "omit": "default",
+      "min": 0
+    }
+  ]
+}

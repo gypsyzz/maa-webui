@@ -1,0 +1,77 @@
+{
+  "type": "CloseDown",
+  "label": {
+    "zh": "退出 明日方舟",
+    "en": "Exit Arknights"
+  },
+  "addable": true,
+  "defaults": {},
+  "fields": [
+    {
+      "key": "client_type",
+      "kind": "enum",
+      "label": {
+        "zh": "客户端类型",
+        "en": "Client Type"
+      },
+      "help": {
+        "zh": "要关闭的客户端；为空时不执行。\n留空时由 maa-cli 按 ｢设置 - 游戏设置｣ 中的客户端类型自动填入；maa-cli 运行时总会用该设置覆盖此项。",
+        "en": "The client to close; nothing is done when it is empty.\nLeave empty: maa-cli fills it in from the client type under ｢Settings - Game Settings｣, and overrides this value with that setting when it runs."
+      },
+      "tab": "general",
+      "default": "",
+      "omit": "empty",
+      "options": [
+        {
+          "value": "",
+          "label": {
+            "zh": "使用设置中的客户端类型",
+            "en": "Use the client type from Settings"
+          }
+        },
+        {
+          "value": "Official",
+          "label": {
+            "zh": "官服",
+            "en": "Official (CN)"
+          }
+        },
+        {
+          "value": "Bilibili",
+          "label": {
+            "zh": "Bilibili服",
+            "en": "Bilibili"
+          }
+        },
+        {
+          "value": "txwy",
+          "label": {
+            "zh": "繁中服 (txwy)",
+            "en": "txwy"
+          }
+        },
+        {
+          "value": "YoStarEN",
+          "label": {
+            "zh": "国际服 (YostarEN)",
+            "en": "YostarEN"
+          }
+        },
+        {
+          "value": "YoStarJP",
+          "label": {
+            "zh": "日服 (YostarJP)",
+            "en": "YostarJP"
+          }
+        },
+        {
+          "value": "YoStarKR",
+          "label": {
+            "zh": "韩服 (YostarKR)",
+            "en": "YostarKR"
+          }
+        }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,45 @@
+{
+  "type": "ParadoxCopilot",
+  "label": {
+    "zh": "悖论模拟",
+    "en": "Paradox Simulation"
+  },
+  "addable": true,
+  "defaults": {},
+  "fields": [
+    {
+      "key": "filename",
+      "kind": "string",
+      "label": {
+        "zh": "作业文件",
+        "en": "Job file"
+      },
+      "help": {
+        "zh": "作业 JSON 文件路径，绝对、相对路径均可；相对路径相对于 maa-cli 配置目录下的 paradoxcopilot 子目录。\n与 ｢作业列表｣ 二选一。",
+        "en": "Path of the job JSON file, absolute or relative; a relative path is resolved against the paradoxcopilot folder in the maa-cli config directory.\nUse either this or the job list."
+      },
+      "tab": "general",
+      "default": "",
+      "omit": "empty"
+    },
+    {
+      "key": "list",
+      "kind": "json",
+      "label": {
+        "zh": "作业列表",
+        "en": "Job List"
+      },
+      "help": {
+        "zh": "作业列表，与 ｢作业文件｣ 二选一。元素可以是作业路径字符串，或 {\"id\": 标识, \"filename\": 路径}；建议使用绝对路径。",
+        "en": "Job list, used instead of the job file. Items are path strings or {\"id\": tag, \"filename\": path}; prefer absolute paths."
+      },
+      "tab": "general",
+      "default": null,
+      "omit": "empty",
+      "placeholder": {
+        "zh": "[\"/path/a.json\"]",
+        "en": "[\"/path/a.json\"]"
+      }
+    }
+  ]
+}

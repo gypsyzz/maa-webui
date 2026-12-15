@@ -1,0 +1,284 @@
+{
+  "type": "Mall",
+  "label": {
+    "zh": "信用收支",
+    "en": "Credit Store"
+  },
+  "addable": true,
+  "defaults": {
+    "visit_friends": true,
+    "credit_fight": false,
+    "formation_index": 0,
+    "shopping": true,
+    "buy_first": [
+      "招聘许可"
+    ],
+    "blacklist": [
+      "碳",
+      "家具",
+      "加急许可",
+      "讯使",
+      "嘉维尔",
+      "坚雷"
+    ],
+    "force_shopping_if_credit_full": false,
+    "only_buy_discount": false,
+    "reserve_max_credit": false
+  },
+  "fields": [
+    {
+      "key": "visit_friends",
+      "kind": "bool",
+      "label": {
+        "zh": "访问好友",
+        "en": "Visit Friends"
+      },
+      "tab": "general",
+      "default": true,
+      "omit": "never"
+    },
+    {
+      "key": "credit_fight",
+      "kind": "bool",
+      "label": {
+        "zh": "借助战打 OF-1 赚信用",
+        "en": "Combat with Support to earn Credits"
+      },
+      "help": {
+        "zh": "访问好友后借助战打一把 OF-1 赚 30 信用。\n关卡选择为 ｢当前/上次｣ 时此功能无效。\n别传 ｢火蓝之心｣ 关卡OF-1未解锁时请勿勾选。",
+        "en": "Combat with Support Unit in OF-1 after Visit Friends to earn 30 credits.\nThis function is invalid when the stage is selected as ｢Cur/Last｣.\nPlease do not check it when the stage OF-1 is not unlocked."
+      },
+      "tab": "general",
+      "default": false,
+      "omit": "never"
+    },
+    {
+      "key": "formation_index",
+      "kind": "enum",
+      "label": {
+        "zh": "使用编队",
+        "en": "Use formation"
+      },
+      "tab": "general",
+      "default": 0,
+      "omit": "never",
+      "options": [
+        {
+          "value": 0,
+          "label": {
+            "zh": "当前",
+            "en": "Current"
+          }
+        },
+        {
+          "value": 1,
+          "label": {
+            "zh": "1",
+            "en": "1"
+          }
+        },
+        {
+          "value": 2,
+          "label": {
+            "zh": "2",
+            "en": "2"
+          }
+        },
+        {
+          "value": 3,
+          "label": {
+            "zh": "3",
+            "en": "3"
+          }
+        },
+        {
+          "value": 4,
+          "label": {
+            "zh": "4",
+            "en": "4"
+          }
+        }
+      ],
+      "show_if": {
+        "key": "credit_fight",
+        "eq": true
+      }
+    },
+    {
+      "key": "shopping",
+      "kind": "bool",
+      "label": {
+        "zh": "信用交易所自动购物",
+        "en": "Credit shopping"
+      },
+      "tab": "general",
+      "default": true,
+      "omit": "never"
+    },
+    {
+      "key": "buy_first",
+      "kind": "list",
+      "label": {
+        "zh": "优先购买",
+        "en": "Whitelist"
+      },
+      "help": {
+        "zh": "商品名，子串即可，需与游戏客户端语言一致。",
+        "en": "Item names; a substring is enough. Must match the game client language."
+      },
+      "tab": "advanced",
+      "default": [],
+      "omit": "never",
+      "options": [
+        {
+          "value": "招聘许可",
+          "label": {
+            "zh": "招聘许可",
+            "en": "Recruitment Permit"
+          }
+        },
+        {
+          "value": "龙门币",
+          "label": {
+            "zh": "龙门币",
+            "en": "LMD"
+          }
+        },
+        {
+          "value": "碳",
+          "label": {
+            "zh": "碳",
+            "en": "Carbon"
+          }
+        },
+        {
+          "value": "家具",
+          "label": {
+            "zh": "家具",
+            "en": "Furniture Part"
+          }
+        },
+        {
+          "value": "加急许可",
+          "label": {
+            "zh": "加急许可",
+            "en": "Expedited Plan"
+          }
+        }
+      ],
+      "show_if": {
+        "key": "shopping",
+        "eq": true
+      }
+    },
+    {
+      "key": "blacklist",
+      "kind": "list",
+      "label": {
+        "zh": "黑名单",
+        "en": "Blacklist"
+      },
+      "help": {
+        "zh": "商品名，子串即可，需与游戏客户端语言一致。",
+        "en": "Item names; a substring is enough. Must match the game client language."
+      },
+      "tab": "advanced",
+      "default": [],
+      "omit": "never",
+      "options": [
+        {
+          "value": "招聘许可",
+          "label": {
+            "zh": "招聘许可",
+            "en": "Recruitment Permit"
+          }
+        },
+        {
+          "value": "龙门币",
+          "label": {
+            "zh": "龙门币",
+            "en": "LMD"
+          }
+        },
+        {
+          "value": "碳",
+          "label": {
+            "zh": "碳",
+            "en": "Carbon"
+          }
+        },
+        {
+          "value": "家具",
+          "label": {
+            "zh": "家具",
+            "en": "Furniture Part"
+          }
+        },
+        {
+          "value": "加急许可",
+          "label": {
+            "zh": "加急许可",
+            "en": "Expedited Plan"
+          }
+        }
+      ],
+      "show_if": {
+        "key": "shopping",
+        "eq": true
+      }
+    },
+    {
+      "key": "force_shopping_if_credit_full",
+      "kind": "bool",
+      "label": {
+        "zh": "信用溢出时无视黑名单",
+        "en": "Ignore blacklist if credits overflow"
+      },
+      "tab": "advanced",
+      "default": false,
+      "omit": "never",
+      "show_if": {
+        "key": "shopping",
+        "eq": true
+      }
+    },
+    {
+      "key": "only_buy_discount",
+      "kind": "bool",
+      "label": {
+        "zh": "只购买打折的信用商品",
+        "en": "Only purchase discounted credit items"
+      },
+      "help": {
+        "zh": "⚠ 注意：可能会导致信用点数溢出！仍然会购买未打折的白名单物品！",
+        "en": "⚠ Caution: Risk of credits overflow! Purchases of whitelisted items at regular prices will still occur!"
+      },
+      "tab": "advanced",
+      "default": false,
+      "omit": "never",
+      "show_if": {
+        "key": "shopping",
+        "eq": true
+      }
+    },
+    {
+      "key": "reserve_max_credit",
+      "kind": "bool",
+      "label": {
+        "zh": "信用点低于 300 时停止购买商品",
+        "en": "Stop purchasing items when credits below 300"
+      },
+      "help": {
+        "zh": "低于 300 信用点也仍然会购买白名单物品！",
+        "en": "Will still purchase whitelisted items even if credits are below 300!"
+      },
+      "tab": "advanced",
+      "default": false,
+      "omit": "never",
+      "show_if": {
+        "key": "shopping",
+        "eq": true
+      }
+    }
+  ]
+}

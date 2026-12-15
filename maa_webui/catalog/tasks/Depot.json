@@ -1,0 +1,10 @@
+{
+  "type": "Depot",
+  "label": {
+    "zh": "仓库识别",
+    "en": "Depot"
+  },
+  "addable": true,
+  "defaults": {},
+  "fields": []
+}
