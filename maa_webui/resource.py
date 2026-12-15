@@ -1,4 +1,4 @@
-"""Read-only views of the installed MAA resource: task names, stage codes and version.json.
+"""Read-only views of the installed MAA resource: task names and version.json.
 
 Scans are cached and redone only when a file or directory under the scanned trees changes (mtime/size signature).
 """
@@ -7,16 +7,12 @@ from __future__ import annotations
 
 import asyncio
 import os
-import re
 import threading
 from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
 from .util import read_json
-
-# Keys of tasks/Stages/*.json that are stage codes ("AD-8", "OF-F3", "AveMujica-3"), not navigation tasks ("AD-Open", "StageOF-F3").
-_STAGE_KEY_RE = re.compile(r"^(?!Stage)[A-Za-z0-9]+(?:-[A-Za-z0-9]+)*-[A-Za-z]?\d+$")
 
 
 def _tree_signature(roots: list[Path]) -> tuple[Any, ...]:
@@ -81,7 +77,6 @@ class ResourceIndex:
     def __init__(self, dirs: Callable[[], list[Path]]) -> None:
         self._dirs = dirs
         self._tasks = _Cached()
-        self._stages = _Cached()
         self._version = _Cached()
 
     # Task names ------------------------------------------------------------
@@ -108,50 +103,6 @@ class ResourceIndex:
 
     async def task_names(self) -> frozenset[str]:
         return await asyncio.to_thread(self.task_names_sync)
-
-    # Stages ------------------------------------------------------------------
-
-    def stages_sync(self) -> list[str]:
-        dirs = self._dirs()
-        stage_files = [directory / "stages.json" for directory in dirs]
-        stage_dirs = [directory / "tasks" / "Stages" for directory in dirs]
-
-        def build() -> list[str]:
-            codes: list[str] = []
-            seen: set[str] = set()
-
-            def add(code: Any) -> None:
-                if isinstance(code, str) and code and code not in seen:
-                    seen.add(code)
-                    codes.append(code)
-
-            for stage_dir in stage_dirs:
-                if not stage_dir.is_dir():
-                    continue
-                for path in sorted(stage_dir.glob("*.json")):
-                    try:
-                        doc = read_json(path)
-                    except (OSError, ValueError):
-                        continue
-                    if isinstance(doc, dict):
-                        for key in doc:
-                            if "@" not in key and _STAGE_KEY_RE.match(key):
-                                add(key)
-            for path in stage_files:
-                try:
-                    doc = read_json(path)
-                except (OSError, ValueError):
-                    continue
-                if isinstance(doc, list):
-                    for item in doc:
-                        if isinstance(item, dict):
-                            add(item.get("code"))
-            return codes
-
-        return self._stages.get(lambda: _file_signature(stage_files) + _tree_signature(stage_dirs), build)
-
-    async def stages(self) -> list[str]:
-        return await asyncio.to_thread(self.stages_sync)
 
     # version.json --------------------------------------------------------------
 

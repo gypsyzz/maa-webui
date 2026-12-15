@@ -18,6 +18,7 @@ class ConfigValidationTest(unittest.TestCase):
         self.assertEqual(len(config["timers"]["items"]), 8)
         self.assertEqual(config["connection"]["preset"], "ADB")
         self.assertEqual(config["static_options"], {"gpu_ocr": None})
+        self.assertEqual(config["ui"], {"lang": "zh", "hide_closed_stages": True})
 
     def test_unknown_top_level_key_rejected(self) -> None:
         with self.assertRaises(ValidationError) as ctx:
@@ -38,6 +39,7 @@ class ConfigValidationTest(unittest.TestCase):
             ({"timers": {"items": [{"enabled": "no", "time": "07:00"}] * 8}}, "timers.items.0.enabled"),
             ({"niuza": {"options": {"x": []}}}, "niuza.options.x"),
             ({"ui": {"lang": "fr"}}, "ui.lang"),
+            ({"ui": {"hide_closed_stages": "yes"}}, "ui.hide_closed_stages"),
             ({"connection": {"extra": 1}}, "connection.extra"),
             ({"version": 2}, "version"),
         ]
@@ -140,6 +142,14 @@ class StoreTest(TempDirMixin, unittest.TestCase):
         self.assertEqual([task["id"] for task in again.tasks], ids)
         self.assertEqual(again.config, default_config())
         self.assertEqual(json.loads(self.paths.config_json.read_text()), default_config())
+
+    def test_stored_ui_without_hide_closed_stages_loads(self) -> None:
+        stored = default_config()
+        stored["ui"] = {"lang": "en"}  # written before the stage option existed
+        write_json(self.paths.config_json, stored)
+        self.assertEqual(self.store.load(), [])
+        self.assertEqual(self.store.config["ui"], {"lang": "en", "hide_closed_stages": True})
+        self.assertEqual(json.loads(self.paths.config_json.read_text())["ui"], {"lang": "en", "hide_closed_stages": True})
 
     def test_legacy_cpu_ocr_dropped_on_load_and_written_back(self) -> None:
         # Older versions stored static_options.cpu_ocr; such a config must load with every other setting kept, not be set aside.

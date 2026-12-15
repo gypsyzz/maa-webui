@@ -4,18 +4,10 @@
 import {errorText, get, post} from "../api.js";
 import {clear, h, icon, iconButton, nextId} from "../dom.js";
 import {Form, fieldsOfTab} from "../form.js";
-import {L, bindText, onLangChange, t} from "../i18n.js";
+import {L, bindText, formatTime, onLangChange, t} from "../i18n.js";
 import {clone, isObject} from "../paths.js";
 import {catalog, config, runState, taskSchema} from "../store.js";
 import {confirmDialog, toast} from "../ui.js";
-
-export function formatTime(iso) {
-  if (!iso) return "";
-  const date = new Date(iso);
-  if (Number.isNaN(date.getTime())) return String(iso);
-  const pad = (number) => String(number).padStart(2, "0");
-  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())} ${pad(date.getHours())}:${pad(date.getMinutes())}`;
-}
 
 export class NiuzaView {
   constructor() {

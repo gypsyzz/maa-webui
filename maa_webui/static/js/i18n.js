@@ -37,6 +37,20 @@ export function L(value, fallback = "") {
   return value[current] || value[other()] || fallback;
 }
 
+// A time for display: local date and time to the minute, from an ISO string.
+export function formatTime(iso) {
+  if (!iso) return "";
+  const date = new Date(iso);
+  if (Number.isNaN(date.getTime())) return String(iso);
+  const pad = (number) => String(number).padStart(2, "0");
+  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())} ${pad(date.getHours())}:${pad(date.getMinutes())}`;
+}
+
+// Short weekday name in the current language; 1 is Monday, 7 is Sunday (1 January 2024 was a Monday).
+export function weekdayName(day) {
+  return new Intl.DateTimeFormat(current === "zh" ? "zh-CN" : "en", {weekday: "short", timeZone: "UTC"}).format(new Date(Date.UTC(2024, 0, day)));
+}
+
 export function setLang(next) {
   next = next === "en" ? "en" : "zh";
   if (next === current) return;

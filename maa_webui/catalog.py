@@ -1,4 +1,4 @@
-"""Loads the catalog directory (task schemas, 牛杂 entries, UI strings) and validates it against DESIGN section 6.
+"""Loads the catalog directory (task schemas, 牛杂 entries, UI strings, permanent stages) and validates it against DESIGN section 6.
 
 Invalid parts are dropped and reported in `problems` instead of failing, so a half-written catalog still serves.
 """
@@ -17,6 +17,7 @@ from .util import deep_copy, is_number, read_json
 FIELD_KEYS = ("key", "kind", "label", "help", "tab", "default", "omit", "options", "options_from", "min", "max", "step", "placeholder", "show_if")
 TASK_KEYS = ("type", "label", "addable", "defaults", "fields")
 ENTRY_KEYS = ("value", "label", "tip", "category", "build", "check_task", "task_type", "spends_currency", "fields")
+STAGE_KEYS = ("value", "label", "tip", "days", "hidden")
 
 
 @dataclass
@@ -25,6 +26,7 @@ class Catalog:
     order: list[str] = field(default_factory=list)
     minigames: dict[str, Any] = field(default_factory=lambda: {"categories": [], "event_shop_presets": [], "entries": []})
     i18n: dict[str, dict[str, str]] = field(default_factory=lambda: {"zh": {}, "en": {}})
+    stages: list[dict[str, Any]] = field(default_factory=list)
     problems: list[str] = field(default_factory=list)
 
     def task_defaults(self, task_type: str) -> dict[str, Any] | None:
@@ -265,6 +267,47 @@ def _load_i18n(directory: Path, problems: list[str]) -> dict[str, dict[str, str]
     return result
 
 
+def _load_stages(path: Path, problems: list[str]) -> list[dict[str, Any]]:
+    """stages.json (DESIGN 6.4): the permanent stages of the stage suggestions. Missing file: none."""
+    if not path.exists():
+        return []
+    try:
+        doc = read_json(path)
+    except (OSError, ValueError) as exc:
+        problems.append(f"stages.json: cannot read: {exc}")
+        return []
+    if not isinstance(doc, dict) or not isinstance(doc.get("permanent"), list):
+        problems.append("stages.json: must be an object with a 'permanent' list")
+        return []
+    stages: list[dict[str, Any]] = []
+    seen: set[str] = set()
+    for index, stage in enumerate(doc["permanent"]):
+        value = stage.get("value") if isinstance(stage, dict) else None
+        where = f"stages.json: permanent.{value if isinstance(value, str) and value else index}"
+        if not isinstance(stage, dict) or not isinstance(value, str) or not value or value in seen:
+            problems.append(f"{where}: needs a unique non-empty 'value' (dropped)")
+            continue
+        days = stage.get("days", [])
+        fatal = []
+        if not _is_i18n(stage.get("label")):
+            fatal.append("'label' must be {'zh': ..., 'en': ...}")
+        if "tip" in stage and not _is_i18n(stage["tip"]):
+            fatal.append("'tip' must be {'zh': ..., 'en': ...}")
+        if not isinstance(days, list) or not all(type(day) is int and 1 <= day <= 7 for day in days) or len(set(days)) != len(days):
+            fatal.append("'days' must be a list of distinct weekdays 1 (Monday) to 7 (Sunday)")
+        if not isinstance(stage.get("hidden", False), bool):
+            fatal.append("'hidden' must be true or false")
+        if fatal:
+            problems.append(f"{where}: {'; '.join(fatal)} (dropped)")
+            continue
+        for extra in stage:
+            if extra not in STAGE_KEYS:
+                problems.append(f"{where}: unknown key {extra!r}")
+        seen.add(value)
+        stages.append({**stage, "days": sorted(days), "hidden": stage.get("hidden", False)})
+    return stages
+
+
 def load_catalog(directory: Path) -> Catalog:
     """Load and validate a catalog directory. Missing parts are empty; problems are listed, never raised."""
     catalog = Catalog()
@@ -310,6 +353,7 @@ def load_catalog(directory: Path) -> Catalog:
         if entry["build"] == "task" and entry["task_type"] not in catalog.tasks:
             problems.append(f"minigames.json: entries.{entry['value']}: task_type {entry['task_type']!r} has no task schema")
     catalog.i18n = _load_i18n(directory / "i18n", problems)
+    catalog.stages = _load_stages(directory / "stages.json", problems)
     return catalog
 
 

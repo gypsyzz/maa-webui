@@ -322,6 +322,30 @@ class TaskSchemaTests(unittest.TestCase):
         self.assertEqual(stage.get("options_from"), "stages")
 
 
+class StageListTests(unittest.TestCase):
+    """stages.json: the GUI's permanent stages (StageManager.AddPermanentStages), open weekdays 1 (Monday) to 7."""
+
+    def test_permanent_stages(self) -> None:
+        doc = load(CATALOG / "stages.json")
+        self.assertEqual(set(doc), {"permanent"})
+        stages = doc["permanent"]
+        shown = [stage["value"] for stage in stages if not stage.get("hidden")]
+        self.assertEqual(shown, ["1-7", "R8-11", "12-17-HARD", "CE-6", "AP-5", "CA-5", "LS-6", "SK-5", "PR-A-1", "PR-A-2", "PR-B-1", "PR-B-2", "PR-C-1", "PR-C-2", "PR-D-1", "PR-D-2"])
+        self.assertEqual(len({stage["value"] for stage in stages}), len(stages))
+        for stage in stages:
+            with self.subTest(stage=stage.get("value")):
+                self.assertLessEqual(set(stage), {"value", "label", "tip", "days", "hidden"})
+                self.assertTrue(is_i18n(stage["label"]))
+                if "tip" in stage:
+                    self.assertTrue(is_i18n(stage["tip"]))
+                days = stage["days"]
+                self.assertTrue(all(is_int(day) and 1 <= day <= 7 for day in days) and days == sorted(set(days)))
+                self.assertIsInstance(stage.get("hidden", False), bool)
+        fight = load(TASKS_DIR / "Fight.json")
+        annihilation = next(field for field in fight["fields"] if field["key"] == "stage")["options"]
+        self.assertFalse({option["value"] for option in annihilation} & {stage["value"] for stage in stages}, "Annihilation stays a static option of Fight.stage")
+
+
 class MinigameTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls) -> None:

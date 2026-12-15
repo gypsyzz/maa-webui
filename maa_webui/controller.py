@@ -14,6 +14,7 @@ from .runner import Runner
 from .scheduler import Scheduler
 from .screenshot import Screenshots
 from .settings import Settings
+from .stages import StageSource
 from .store import Store
 from .updates import MaaInfo, update_argv
 from .util import ApiError, ValidationError
@@ -28,7 +29,10 @@ class Controller:
         self.runner = Runner(self.paths.logs_dir, ring_size=settings.ring_size, stop_timeout=settings.stop_timeout)
         self.store = Store(self.paths, lambda task_type: self.catalog.get_sync().task_defaults(task_type))
         self.maa = MaaInfo(settings, self.resource)
-        self.niuza = Niuza(ActivitySource(settings.activity_url, self.paths.activity_json, settings.activity_ttl, settings.activity_retry), self.resource)
+        # One activity file and cache for the 牛杂 list and the Fight stage suggestions.
+        self.activity = ActivitySource(settings.activity_url, self.paths.activity_json, settings.activity_ttl, settings.activity_retry)
+        self.niuza = Niuza(self.activity, self.resource)
+        self.stages = StageSource(self.catalog, self.activity, self.resource, self.maa, lambda: self.store.config["client_type"])
         self.adb = Adb(settings)
         self.screenshots = Screenshots(self.adb)
         self.scheduler = Scheduler(self.store, self.runner, self.start_queue, self.paths.state_json, interval=settings.scheduler_interval)

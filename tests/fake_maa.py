@@ -7,6 +7,7 @@ Environment:
   FAKE_MAA_HOLD    seconds to keep running after the tasks (default 0)
   FAKE_MAA_MODE    `normal`, `ignore-term` (SIGTERM is ignored, so only SIGKILL ends it) or `fail` (exit code 1)
   FAKE_MAA_RECORD  file to append one JSON line per call to: argv, the MAA_* environment and the rendered files
+  FAKE_MAA_CORE_VERSION  MaaCore version printed by `version` (default v0.0.0-fake)
 """
 
 from __future__ import annotations
@@ -64,7 +65,7 @@ def main() -> int:
 
     if args[:1] == ["version"]:
         print("maa-cli v0.0.0-fake")
-        print("MaaCore v0.0.0-fake")
+        print(f"MaaCore {os.environ.get('FAKE_MAA_CORE_VERSION', 'v0.0.0-fake')}")
         return 0
     if args[:1] in (["hot-update"], ["update"]) or args[:2] == ["self", "update"]:
         line("INFO", f"fake {' '.join(args)}: checking")

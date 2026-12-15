@@ -1,0 +1,138 @@
+{
+  "Official": {
+    "sideStoryStage": {
+      "SSReopen": {
+        "MinimumRequired": "v6.14.0",
+        "Activity": {
+          "Tip": "SideStory「雪山降临1101」复刻",
+          "StageName": "雪山降临1101",
+          "UtcStartTime": "2026/11/22 04:00:00",
+          "UtcExpireTime": "2026/12/02 03:59:59",
+          "TimeZone": 8
+        },
+        "Stages": [
+          {
+            "Display": "SSReopen-OS",
+            "Value": "SSReopen-OS",
+            "Drop": "代理1~9关"
+          },
+          {
+            "Display": "OS-9",
+            "Value": "OS-9",
+            "Drop": "31053"
+          },
+          {
+            "Display": "OS-8",
+            "Value": "OS-8",
+            "Drop": "30103"
+          },
+          {
+            "Display": "OS-7",
+            "Value": "OS-7",
+            "Drop": "30023"
+          },
+          {
+            "Display": "OS-4",
+            "Value": "OS-4",
+            "Drop": "搓玉效率0.69"
+          }
+        ]
+      },
+      "DS": {
+        "MinimumRequired": "v6.21.1",
+        "Activity": {
+          "Tip": "SideStory ｢星星不愿入睡｣",
+          "StageName": "星星不愿入睡",
+          "UtcStartTime": "2026/12/02 12:00:00",
+          "UtcExpireTime": "2026/12/16 03:59:59",
+          "TimeZone": 8
+        },
+        "Stages": [
+          {
+            "Display": "DS-8",
+            "Value": "DS-8",
+            "Drop": "31093"
+          },
+          {
+            "Display": "DS-7",
+            "Value": "DS-7",
+            "Drop": "31013"
+          },
+          {
+            "Display": "DS-6",
+            "Value": "DS-6",
+            "Drop": "30053"
+          }
+        ]
+      }
+    },
+    "resourceCollection": {
+      "Tip": "资源收集",
+      "UtcStartTime": "2026/09/29 16:00:00",
+      "UtcExpireTime": "2026/10/20 03:59:59",
+      "TimeZone": 8,
+      "IsResourceCollection": true
+    }
+  },
+  "YoStarEN": {
+    "sideStoryStage": {
+      "CF": {
+        "MinimumRequired": "v6.0.1",
+        "Activity": {
+          "Tip": "A Flurry to the Flame - Rerun",
+          "StageName": "CF",
+          "UtcStartTime": "2026/11/30 08:00:00",
+          "UtcExpireTime": "2026/12/10 03:59:59",
+          "TimeZone": -7
+        },
+        "Stages": [
+          {
+            "Display": "SSReopen-CF",
+            "Value": "SSReopen-CF",
+            "Drop": "Rerun Auto Deploy 1~8",
+            "MinimumRequired": "v6.10.5"
+          },
+          {
+            "Display": "CF-8",
+            "Value": "CF-8",
+            "Drop": "Most efficient stage"
+          }
+        ]
+      },
+      "TD": {
+        "MinimumRequired": "v6.22.1-beta.1",
+        "Activity": {
+          "Tip": "Thunder in the Azure Dream",
+          "StageName": "Thunder in the Azure Dream",
+          "UtcStartTime": "2026/11/16 08:00:00",
+          "UtcExpireTime": "2026/11/30 03:59:59",
+          "TimeZone": -7
+        },
+        "Stages": [
+          {
+            "Display": "TD-6",
+            "Value": "TD-6",
+            "Drop": "Fastest clearing time"
+          },
+          {
+            "Display": "TD-7",
+            "Value": "TD-7",
+            "Drop": "Same drop rate"
+          },
+          {
+            "Display": "TD-8",
+            "Value": "TD-8",
+            "Drop": "Any of them is fine"
+          }
+        ]
+      }
+    },
+    "resourceCollection": {
+      "Tip": "SUPPLIES & CHIPS EVERYDAY ACCESS",
+      "UtcStartTime": "2026/12/10 10:00:00",
+      "UtcExpireTime": "2026/12/24 03:59:59",
+      "TimeZone": -7,
+      "IsResourceCollection": true
+    }
+  }
+}

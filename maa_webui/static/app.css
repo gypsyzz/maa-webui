@@ -815,7 +815,9 @@ textarea.input {
 }
 
 .field > .help,
-.field > .field-error {
+.field > .field-error,
+.field > .field-note,
+.field > .field-extra {
   grid-column: 2;
 }
 
@@ -860,7 +862,9 @@ textarea.input {
   .field > .field-label,
   .field > .field-control,
   .field > .help,
-  .field > .field-error {
+  .field > .field-error,
+  .field > .field-note,
+  .field > .field-extra {
     grid-column: 1;
   }
 
@@ -898,6 +902,18 @@ details.help[open] .help-preview {
   margin: 0;
   font-size: 12px;
   color: var(--danger);
+}
+
+/* A warning under a field that never blocks (the stage that will not work today). */
+.field-note {
+  margin: 0;
+  font-size: 12px;
+  color: var(--warn);
+  overflow-wrap: anywhere;
+}
+
+.field-extra {
+  justify-self: start;
 }
 
 .checks {

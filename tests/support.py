@@ -36,7 +36,7 @@ def i18n(zh: str, en: str) -> dict[str, str]:
 
 
 def make_catalog(root: Path) -> Path:
-    """A catalog with a few task types and one 牛杂 entry per build kind."""
+    """A catalog with a few task types, one 牛杂 entry per build kind and two permanent stages."""
     tasks = root / "tasks"
     write_json(tasks / "StartUp.json", {"type": "StartUp", "label": i18n("开始唤醒", "Start Up"), "addable": True, "defaults": {"start_game_enabled": True}, "fields": [{"key": "start_game_enabled", "kind": "bool", "label": i18n("启动游戏", "Start game"), "default": False}]})
     write_json(
@@ -94,6 +94,7 @@ def make_catalog(root: Path) -> Path:
             ],
         },
     )
+    write_json(root / "stages.json", {"permanent": [{"value": "1-7", "label": i18n("1-7", "1-7"), "days": []}, {"value": "CE-6", "label": i18n("龙门币-6/5", "CE-6"), "days": [2, 4, 6, 7]}]})
     write_json(root / "i18n" / "zh.json", {"page.farm": "一键长草", "page.niuza": "牛杂"})
     write_json(root / "i18n" / "en.json", {"page.farm": "Farming", "page.niuza": "Mini games"})
     return root
@@ -101,8 +102,8 @@ def make_catalog(root: Path) -> Path:
 
 def make_resource(root: Path) -> Path:
     write_json(root / "tasks" / "tasks.json", {"SS@Store@Begin": {}, "Store@Begin": {}, "MiniGame@SecretFront@Begin": {}, "MiniGame@AutoRaisePotential@Begin": {}, "MiniGame@PF@Begin": {}})
-    write_json(root / "tasks" / "Stages" / "AB.json", {"AB-8": {}, "AB-Open": {}, "AB-8@SideStoryStage": {}, "StageAB-F3": {}, "AB-F3": {}, "ABChapterToAB": {}})
-    write_json(root / "stages.json", [{"code": "1-7", "stageId": "main_01-07"}, {"code": "CE-6"}, {"code": "1-7"}, {"code": "AB-8"}])
+    # Navigation tasks of the open event in tests/stage_activity.json: DS-7 and DS-8, not DS-6.
+    write_json(root / "tasks" / "Stages" / "DS.json", {"DS-7": {}, "DS-8": {}, "DS-7@SideStoryStage": {}, "DS-8@SideStoryStage": {}, "DS-OpenOpt": {}, "DS-Open": {}})
     write_json(root / "version.json", {"activity": {"name": "Test Event", "time": 0}, "last_updated": "2026-01-02 03:04:05.000"})
     return root
 

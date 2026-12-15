@@ -35,6 +35,29 @@ class CatalogLoaderTest(TempDirMixin, unittest.TestCase):
         self.assertIsNone(catalog.task_defaults("Copilot"))
         self.assertEqual(len(catalog.minigames["entries"]), 6)
         self.assertFalse(catalog.entry("GreenTicket@Store@Begin")["spends_currency"] is None)
+        self.assertEqual([stage["value"] for stage in catalog.stages], ["1-7", "CE-6"])
+
+    def test_bad_stages_dropped_and_reported(self) -> None:
+        root = make_catalog(self.tmp / "catalog")
+        label = {"zh": "x", "en": "x"}
+        stages = [
+            {"value": "CE-6", "label": label, "days": [7, 2]},
+            {"value": "CE-6", "label": label, "days": []},
+            {"value": "AP-5", "label": label, "days": [0, 8]},
+            {"value": "SK-5", "label": {"zh": "x"}},
+            {"value": "LS-6", "label": label, "hidden": "yes"},
+            {"value": "1-7", "label": label, "colour": "red"},
+            "PR-A-1",
+        ]
+        write_json(root / "stages.json", {"permanent": stages})
+        catalog = load_catalog(root)
+        problems = "\n".join(catalog.problems)
+        self.assertEqual([(stage["value"], stage["days"], stage["hidden"]) for stage in catalog.stages], [("CE-6", [2, 7], False), ("1-7", [], False)])
+        for text in ("permanent.CE-6: needs a unique", "permanent.AP-5: 'days'", "permanent.SK-5: 'label'", "permanent.LS-6: 'hidden'", "permanent.1-7: unknown key 'colour'", "permanent.6: needs a unique"):
+            self.assertIn(text, problems)
+        write_json(root / "stages.json", ["CE-6"])
+        self.assertEqual(load_catalog(root).stages, [])
+        self.assertIn("stages.json: must be an object with a 'permanent' list", load_catalog(root).problems)
 
     def test_invalid_parts_dropped_and_reported(self) -> None:
         root = make_catalog(self.tmp / "catalog")
@@ -126,18 +149,16 @@ class CliTypesTest(TempDirMixin, unittest.TestCase):
 
 
 class ResourceTest(TempDirMixin, unittest.TestCase):
-    def test_stages_and_overlay(self) -> None:
+    def test_task_names_and_overlay(self) -> None:
         self.make_tmp()
         base = make_resource(self.tmp / "maa" / "resource")
         settings = Settings(resource_dir=base)
         index = ResourceIndex(settings.resource_dirs)
-        self.assertEqual(index.stages_sync(), ["AB-8", "AB-F3", "1-7", "CE-6"])
+        self.assertIn("DS-8", index.task_names_sync())  # stage navigation tasks under tasks/Stages count too
         overlay = self.tmp / "maa" / "MaaResource" / "resource"
-        write_json(overlay / "stages.json", [{"code": "ZZ-1"}])
         write_json(overlay / "version.json", {"activity": {"name": "Newer"}, "last_updated": "2026-02-01 00:00:00.000"})
         write_json(overlay / "tasks" / "hotfix" / "x.json", {"Hotfix@Task": {}})
         self.assertEqual(settings.resource_dirs(), [base, overlay])
-        self.assertEqual(index.stages_sync()[-1], "ZZ-1")
         self.assertEqual(index.version_sync()["activity"], "Newer")
         self.assertIn("Hotfix@Task", index.task_names_sync())
         self.assertIn("SS@Store@Begin", index.task_names_sync())

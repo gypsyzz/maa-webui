@@ -33,7 +33,7 @@ def default_config() -> dict[str, Any]:
         "post_action": "none",
         "timers": {"force": False, "items": [{"enabled": False, "time": f"{index * 3:02d}:00"} for index in range(TIMER_COUNT)]},
         "niuza": {"selected": "SS@Store@Begin", "startup_first": False, "options": {}},
-        "ui": {"lang": "zh"},
+        "ui": {"lang": "zh", "hide_closed_stages": True},
     }
 
 
@@ -75,7 +75,7 @@ _SECTIONS: dict[str, tuple[str, ...]] = {
     "static_options": ("gpu_ocr",),
     "timers": ("force", "items"),
     "niuza": ("selected", "startup_first", "options"),
-    "ui": ("lang",),
+    "ui": ("lang", "hide_closed_stages"),
 }
 _TOP_KEYS: tuple[str, ...] = ("version", "connection", "instance_options", "static_options", "client_type", "post_action", "timers", "niuza", "ui")
 # Keys that older versions stored. A stored config loses them on load instead of failing validation; the API still rejects them.
@@ -127,6 +127,7 @@ def validate_config(config: Any) -> dict[str, Any]:
         _obj(value, f"niuza.options.{key}")
 
     _enum(config["ui"]["lang"], "ui.lang", UI_LANGS)
+    _bool(config["ui"]["hide_closed_stages"], "ui.hide_closed_stages")
     return config
 
 

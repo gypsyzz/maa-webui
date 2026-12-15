@@ -3,13 +3,12 @@
 
 import {errorText, get, post} from "../api.js";
 import {clear, h, icon, nextId} from "../dom.js";
-import {bindText, onLangChange, setLang, t} from "../i18n.js";
+import {bindText, formatTime, onLangChange, setLang, t} from "../i18n.js";
 import {LogView} from "../log.js";
 import {getPath} from "../paths.js";
 import {configPatch} from "../schema.js";
 import {catalog, config, runState} from "../store.js";
 import {toast} from "../ui.js";
-import {formatTime} from "./niuza.js";
 
 const PRESETS = ["ADB", "PlayCover", "MuMuPro", "Waydroid"];
 const TOUCH_MODES = ["ADB", "MiniTouch", "MaaTouch", "MacPlayTools", "MaaFwAdb"];

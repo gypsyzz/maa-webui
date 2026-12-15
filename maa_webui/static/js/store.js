@@ -114,21 +114,32 @@ export function taskSchema(type) {
   return catalog.tasks[type] || null;
 }
 
-const optionCache = new Map();
+const optionCache = new Map(); // source -> {time, promise}
+// `stale` (source): a cached source was dropped; forms showing it fetch it again.
+export const optionEvents = new Emitter();
+// Sources that change with the clock are fetched again when a form asks for them after this many ms. `stages`: what
+// is open changes at 04:00 server time and when an event starts or ends (and it is dropped when client_type changes).
+const OPTION_MAX_AGE = {stages: 5 * 60 * 1000};
 
-// Dynamic option sources (`options_from`), fetched once per page and shared.
+// Dynamic option sources (`options_from`): the whole response, shared by the page.
+export function optionsDoc(source) {
+  const cached = optionCache.get(source);
+  const maxAge = OPTION_MAX_AGE[source];
+  if (cached && !(maxAge && Date.now() - cached.time > maxAge)) return cached.promise;
+  const entry = {time: Date.now(), promise: null};
+  entry.promise = get(`/api/options/${encodeURIComponent(source)}`)
+    .then((doc) => (doc && typeof doc === "object" ? doc : {}))
+    .catch((error) => {
+      if (optionCache.get(source) === entry) optionCache.delete(source);
+      console.warn(`options ${source}: ${errorText(error)}`);
+      return {};
+    });
+  optionCache.set(source, entry);
+  return entry.promise;
+}
+
 export function optionsFrom(source) {
-  if (!optionCache.has(source)) {
-    const promise = get(`/api/options/${encodeURIComponent(source)}`)
-      .then((doc) => (Array.isArray(doc && doc.options) ? doc.options : []))
-      .catch((error) => {
-        optionCache.delete(source);
-        console.warn(`options ${source}: ${errorText(error)}`);
-        return [];
-      });
-    optionCache.set(source, promise);
-  }
-  return optionCache.get(source);
+  return optionsDoc(source).then((doc) => (Array.isArray(doc.options) ? doc.options : []));
 }
 
 // Queue --------------------------------------------------------------------------------------------------------------
@@ -282,6 +293,13 @@ class ConfigStore extends Emitter {
 }
 
 export const config = new ConfigStore();
+
+// The stage suggestions follow the client type (server time zone and event list).
+config.on("saved", (sent) => {
+  if (!sent || !Object.prototype.hasOwnProperty.call(sent, "client_type")) return;
+  optionCache.delete("stages");
+  optionEvents.emit("stale", "stages");
+});
 
 // Run state ------------------------------------------------------------------------------------------------------------
 

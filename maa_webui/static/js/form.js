@@ -4,10 +4,11 @@
 
 import {append, h, icon, nextId} from "./dom.js";
 import {makeSortable, moveItem} from "./drag.js";
-import {L, t} from "./i18n.js";
+import {L, formatTime, lang, t, weekdayName} from "./i18n.js";
 import {jsonEqual} from "./paths.js";
 import {enumIndex, fieldMap, fieldValue, fieldVisible, formatFieldText, orderedRows, orderedValue, parseFieldText, toggleMulti, writeField} from "./schema.js";
-import {optionsFrom} from "./store.js";
+import {stageNote, visibleStages} from "./stages.js";
+import {config, optionEvents, optionsDoc, optionsFrom} from "./store.js";
 
 const HELP_INLINE_MAX = 90;
 
@@ -44,6 +45,86 @@ function datalistFor(field) {
   for (const option of field.options || []) add(option.value, optionLabel(option));
   if (field.options_from) optionsFrom(field.options_from).then((options) => options.forEach((option) => add(option.value, typeof option.label === "string" ? option.label : L(option.label))));
   return list;
+}
+
+function daysText(days) {
+  return (days || []).map(weekdayName).join(lang() === "zh" ? "、" : ", ");
+}
+
+function reasonText(reason, minimum) {
+  return t(`stages.reason.${reason}`, {version: minimum || ""});
+}
+
+// The text next to a suggested stage code: event name, or the permanent stage's label (its tip when the label is
+// only the code), plus when it opens if it is not open now.
+function stageText(entry) {
+  if (entry.kind === "event") {
+    if (entry.usable === false) return [entry.event, t("stages.unusable", {reason: reasonText(entry.reason, entry.minimum_required)})].filter(Boolean).join(" · ");
+    return entry.open ? entry.event : [entry.event, t("stages.opens_at", {time: formatTime(entry.start)})].filter(Boolean).join(" · ");
+  }
+  const label = L(entry.label, entry.value);
+  const base = label !== entry.value ? label : L(entry.tip);
+  return entry.open ? base : [base, t("stages.open_days", {days: daysText(entry.days)})].filter(Boolean).join(" · ");
+}
+
+function noteText(value, note) {
+  if (note.kind === "closed_today") return t("stages.note.closed_today", {stage: value, days: daysText(note.days)});
+  if (note.kind === "not_started") return t("stages.note.not_started", {stage: value, time: formatTime(note.start)});
+  if (note.kind === "unusable") return t("stages.note.unusable", {stage: value, reason: reasonText(note.reason, note.minimum)});
+  return t("stages.note.event_ended", {stage: value});
+}
+
+// `options_from: stages` (DESIGN 6.4): suggestions that follow ui.hide_closed_stages, the checkbox that switches it
+// (a UI setting in config.json, never a task param), and a note when the value will not work today. The note is a
+// warning only. The source is fetched again (when stale, see store.js) whenever the input gets focus, and at once
+// when the client type changes, since the form stays open while another view is shown. Returns the datalist for the
+// input plus the note and checkbox rows that go under it.
+function stageControls(field, input) {
+  const list = h("datalist", {id: nextId("dl")});
+  const note = h("p", {class: "field-note", hidden: true, attrs: {"aria-live": "polite"}});
+  const boxId = nextId("hide");
+  const box = h("input", {type: "checkbox", id: boxId, checked: !(config.doc.ui && config.doc.ui.hide_closed_stages === false)});
+  const toggle = h("label", {class: "check check-small field-extra", htmlFor: boxId}, box, h("span", {i18n: "stages.hide_closed"}));
+  let doc = null;
+  const renderList = () => {
+    const seen = new Set();
+    const options = [];
+    const add = (value, text) => {
+      if (seen.has(value)) return;
+      seen.add(value);
+      const option = h("option", {value});
+      if (text && text !== value) option.textContent = text;
+      options.push(option);
+    };
+    for (const entry of visibleStages(doc, box.checked)) add(entry.value, stageText(entry));
+    for (const option of field.options || []) add(rawText(option.value), optionLabel(option));
+    list.replaceChildren(...options);
+  };
+  const renderNote = () => {
+    const found = stageNote(doc, input.value);
+    note.hidden = !found;
+    note.textContent = found ? noteText(input.value, found) : "";
+  };
+  box.addEventListener("change", () => {
+    config.patch({ui: {hide_closed_stages: box.checked}});
+    renderList();
+  });
+  input.addEventListener("input", renderNote);
+  const refresh = () =>
+    optionsDoc(field.options_from).then((loaded) => {
+      if (loaded === doc) return;
+      doc = loaded;
+      renderList();
+      renderNote();
+    });
+  input.addEventListener("focus", refresh);
+  const off = optionEvents.on("stale", (source) => {
+    if (!list.isConnected) off(); // this form is gone
+    else if (source === field.options_from) refresh();
+  });
+  renderList();
+  refresh();
+  return {list, note, toggle};
 }
 
 export class Form {
@@ -140,9 +221,15 @@ export class Form {
         const input = h("input", {type: "text", id, class: "input", value: formatFieldText(field, this.value(field)), autocomplete: "off", spellcheck: false});
         const placeholder = L(field.placeholder);
         if (placeholder) input.placeholder = placeholder;
+        input.addEventListener("input", () => this.write(field, input.value));
+        if (field.options_from === "stages") {
+          const stages = stageControls(field, input);
+          input.setAttribute("list", stages.list.id);
+          add(this.labelFor(id, label, field), h("div", {class: "field-control"}, input, stages.list), stages.note, stages.toggle, help);
+          return row;
+        }
         const list = datalistFor(field);
         if (list) input.setAttribute("list", list.id);
-        input.addEventListener("input", () => this.write(field, input.value));
         add(this.labelFor(id, label, field), h("div", {class: "field-control"}, input, list), help);
         return row;
       }

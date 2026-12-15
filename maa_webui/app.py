@@ -98,7 +98,7 @@ def create_app(settings: Settings | None = None) -> Starlette:
         return JSONResponse(await controller.catalog_api())
 
     async def api_options(request: Request) -> Response:
-        return JSONResponse(await get_options(request.path_params["source"], controller.resource))
+        return JSONResponse(await get_options(request.path_params["source"], controller.stages))
 
     # Queue -------------------------------------------------------------------
 

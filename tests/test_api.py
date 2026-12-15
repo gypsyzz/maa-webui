@@ -5,10 +5,11 @@ import os
 import time
 import unittest
 import warnings
+from datetime import UTC, datetime
 from typing import Any
 from unittest import mock
 
-from support import TempDirMixin
+from support import TESTS_DIR, TempDirMixin, write_json
 
 with warnings.catch_warnings():
     warnings.simplefilter("ignore")  # starlette suggests httpx2 for the test client; httpx works
@@ -227,8 +228,9 @@ class ConfigQueueApiTest(ApiTestCase):
         self.assertEqual(set(catalog), {"tasks", "order", "minigames", "i18n", "cli_types", "problems"})
         self.assertIn("Fight", catalog["tasks"])
         self.assertEqual(catalog["cli_types"][0], "StartUp")
-        options = self.client.get("/api/options/stages").json()["options"]
-        self.assertEqual(options[0], {"value": "AB-8", "label": "AB-8"})
+        # No activity file (the URL is unreachable, nothing cached): permanent stages only.
+        stages = self.client.get("/api/options/stages").json()
+        self.assertEqual(([entry["value"] for entry in stages["options"]], stages["source"], stages["activity"]), (["1-7", "CE-6"], "none", False))
         self.assertEqual(self.client.get("/api/options/nope").status_code, 404)
         versions = self.client.get("/api/versions").json()
         self.assertEqual((versions["maa_cli"], versions["maa_core"]), ("v0.0.0-fake", "v0.0.0-fake"))
@@ -256,6 +258,25 @@ class ConfigQueueApiTest(ApiTestCase):
         with mock.patch.dict(os.environ, {"FAKE_ADB_MODE": "booting"}):
             result = self.post("/api/connection/test").json()
             self.assertEqual((result["ok"], result["steps"][-1]["detail"]), (False, "sys.boot_completed=(empty)"))
+
+
+class StageOptionsApiTest(ApiTestCase):
+    def test_stage_options_follow_client_type(self) -> None:
+        controller = self.client.app.state.controller
+        controller.stages.clock = lambda: datetime(2026, 12, 15, 14, 30, tzinfo=UTC)  # 22:30 in China: game day Tuesday 2026-12-15
+        data = json.loads((TESTS_DIR / "stage_activity.json").read_text(encoding="utf-8"))
+        write_json(controller.paths.activity_json, {"fetched_at": datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%SZ"), "url": self.settings.activity_url, "data": data})
+        with mock.patch.dict(os.environ, {"FAKE_MAA_CORE_VERSION": "v6.22.0"}):
+            doc = self.client.get("/api/options/stages").json()
+        self.assertEqual((doc["source"], doc["game_day"], doc["weekday"], doc["activity"]), ("cache", "2026-12-15", 2, True))
+        entries = {entry["value"]: entry for entry in doc["options"]}
+        self.assertEqual(list(entries), ["DS-8", "DS-7", "DS-6", "1-7", "CE-6"])
+        self.assertEqual([(entries[value]["open"], entries[value]["usable"], entries[value]["reason"]) for value in ("DS-8", "DS-6")], [(True, True, ""), (True, False, "not_in_resource")])  # DS-6 has no task in the fake resource
+        self.assertEqual((entries["CE-6"]["kind"], entries["CE-6"]["open"], entries["CE-6"]["days"]), ("permanent", True, [2, 4, 6, 7]))
+        config = self.client.get("/api/config").json()
+        self.put("/api/config", {"config": {"client_type": "YoStarEN"}, "rev": config["rev"]})
+        doc = self.client.get("/api/options/stages").json()
+        self.assertEqual(([entry["value"] for entry in doc["options"]], doc["game_day"]), (["1-7", "CE-6"], "2026-12-15"))  # the EN events ended on 2026-12-10
 
 
 class RunApiTest(ApiTestCase):

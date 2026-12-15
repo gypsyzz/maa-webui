@@ -13,7 +13,7 @@ data/                         MAA_WEBUI_DATA, git-ignored
     profiles/default.json     rendered from config.json before every run
     tasks/run.json            rendered per run
   state/                      MAA_STATE_DIR of the child process (MaaCore debug logs)
-  cache/activity.json         cached StageActivityV2.json
+  cache/activity.json         cached StageActivityV2.json (牛杂 list and Fight stage suggestions)
   logs/YYYY-MM-DD.log         run output
   bin/maa                     maa-cli, only when the install script downloaded it
 ```
@@ -47,7 +47,7 @@ Read by the app; `scripts/run.sh` loads them from `local.env`.
   "post_action": "none",
   "timers": {"force": false, "items": [{"enabled": false, "time": "07:00"}]},
   "niuza": {"selected": "SS@Store@Begin", "startup_first": false, "options": {}},
-  "ui": {"lang": "zh"}
+  "ui": {"lang": "zh", "hide_closed_stages": true}
 }
 ```
 
@@ -58,6 +58,8 @@ Read by the app; `scripts/run.sh` loads them from `local.env`.
 - `post_action`: `none` or `exit_game`.
 - `timers.items`: always exactly 8 entries; `time` is `HH:MM`, host local time.
 - `niuza.options`: last-used options per entry, keyed by entry `value`.
+- `ui.hide_closed_stages`: the GUI's 下拉框中隐藏当日不开放关卡, shown under the Fight stage field (6.4). A UI setting, never a task param.
+- A stored config that lacks a key of this version gets the default (and is written back).
 - Validation is strict: unknown top-level keys are rejected, wrong types are rejected with the field path in the error.
 
 ## 4. `queue.json`
@@ -137,7 +139,7 @@ Field:
 | `default` | yes | value shown when the key is absent from `params` |
 | `omit` | no | when to drop the key on save: `never` (default), `empty` (empty string, empty list, `null`), `default` (equal to `default`). The renderer drops the same keys from stored params (section 5) |
 | `options` | for `enum`, `multi`, `ordered_multi` | `[{"value": …, "label": {"zh": …, "en": …}}]`; on `string` / `list` kinds they are suggestions |
-| `options_from` | no | name of a dynamic option source (`GET /api/options/<name>`), suggestions for `string` / `list` kinds. Defined sources: `stages` |
+| `options_from` | no | name of a dynamic option source (`GET /api/options/<name>`), suggestions for `string` / `list` kinds. Defined sources: `stages` (6.4), which also adds a checkbox and a note under a `string` field |
 | `min`, `max`, `step` | no | for `int` / `float` |
 | `placeholder` | no | `{"zh": …, "en": …}` |
 | `show_if` | no | condition on other fields of the same task |
@@ -196,6 +198,20 @@ Kinds:
 
 Flat `{"key": "text"}` objects with identical key sets, for everything that is not a schema label (page names, buttons, messages).
 
+### 6.4 Stages: `maa_webui/catalog/stages.json` and `options_from: stages`
+
+```json
+{"permanent": [{"value": "CE-6", "label": {"zh": "龙门币-6/5", "en": "CE-6"}, "tip": {"zh": "CE-6: 龙门币", "en": "CE-6: LMD"}, "days": [2, 4, 6, 7]}]}
+```
+
+- `permanent`: the GUI's permanent stages (StageManager), in its order, with its labels. `days`: open weekdays, 1 (Monday) to 7 (Sunday); empty means every day. `hidden: true` entries are never suggested but count as known stages for the note (the GUI's OF-1, OF-F3). The Annihilation entries stay the stage field's static `options`.
+- The stage source lists, in order: the stages of the activity file's `sideStoryStage` groups for the client type (Bilibili reads the Official block), then the permanent stages. Nothing else from the resource is listed; other stages are typed by hand.
+- Game day: the client type's server time (Official, Bilibili, txwy UTC+8; YoStarJP, YoStarKR UTC+9; YoStarEN UTC-7), with the day changing at 04:00.
+- A permanent stage is open when `days` is empty, when `resourceCollection` is running, or on its weekdays. An event stage is open between its activity's start and expiry; events that ended are left out, events that have not started are listed as not open.
+- As in the GUI, an event stage without a parsable `MinimumRequired` (its own or its group's) is left out. An event stage is not usable when `MinimumRequired` is above the installed MaaCore (`maa version`; not checked when the version is unknown), or when the resource has no navigation task for it (`<code>` under `resource/tasks/`, `XX-OpenOpt` for `SSReopen-XX`). Without any activity data the list is the permanent stages only.
+- Front end: the stage field's suggestions are the entries that are open and usable while `ui.hide_closed_stages` is on, all entries (not open ones marked with their weekdays or start time, unusable ones with the reason) while it is off. Its checkbox sits under the field. A note under the field warns, without blocking anything, when the value is a permanent stage closed today (codes like `CE-5` follow their series), an event stage that has not started or is not usable, or another code matching `^[A-Za-z]{2}-\d{1,2}$` that is not a stage of the open event (only when activity data is available).
+- The front end fetches the source again when a form needs it more than five minutes after the last fetch, and after `client_type` is saved. Opening a Fight task can therefore trigger the activity download (the same cached file and TTL as 牛杂).
+
 ## 7. 牛杂 one-off tasks
 
 `value` is the entry value, `opts` its options. All shapes match what the desktop GUI sends to MaaCore.
@@ -220,7 +236,7 @@ JSON in, JSON out. Errors: `{"error": "message", "field": "optional.path"}` with
 | `GET /api/log?after=<seq>` | | `{"boot": "", "lines": [{"seq": 1, "ts": iso, "level": "info|warn|error|debug", "text": ""}], "last_seq": 1}` |
 | `GET /api/log/stream` | | server-sent events: first `hello` (`{"boot": "", "last_seq": 0}`), then `line` (one log line object, `id` = `seq`) and `state` (the `run` object) |
 | `GET /api/catalog` | | `{"tasks": {"<Type>": schema}, "order": [...], "minigames": {...}, "i18n": {"zh": {...}, "en": {...}}, "cli_types": ["StartUp", …]}` |
-| `GET /api/options/<source>` | | `{"options": [{"value": "", "label": ""}]}` |
+| `GET /api/options/<source>` | | `{"options": [...]}`, 404 for an unknown source. `stages` (6.4): `{"options": [event or permanent entry], "game_day": "YYYY-MM-DD", "weekday": 1-7, "resource_collection": bool, "activity": bool, "fetched_at": iso or null, "source": "remote|cache|none"}`; event entry `{"value", "label": {zh, en}, "kind": "event", "open": bool, "usable": bool, "reason": "|core_too_old|no_resource|not_in_resource", "event": "", "start": iso or null, "expire": iso, "minimum_required": ""}`, permanent entry `{"value", "label", "tip"?, "kind": "permanent", "open": bool, "days": [...], "hidden"?: true}` |
 | `GET /api/queue` | | `{"tasks": [...], "rev": "hash"}` |
 | `PUT /api/queue` | `{"tasks": [...], "rev": "hash"}` | new `{"tasks", "rev"}`; 409 when `rev` is stale |
 | `POST /api/queue/import` | `{"text": "<maa-cli task JSON>", "mode": "append|replace"}` | new `{"tasks", "rev"}` |

@@ -20,7 +20,7 @@ from .util import ValidationError, atomic_write_json, deep_copy, get_path, has_p
 log = logging.getLogger("maa_webui.niuza")
 
 Fetcher = Callable[[str], Awaitable[Any]]
-_MIN_TIME = datetime.min.replace(tzinfo=UTC)
+MIN_TIME = datetime.min.replace(tzinfo=UTC)
 
 
 async def http_fetch(url: str) -> Any:
@@ -30,7 +30,7 @@ async def http_fetch(url: str) -> Any:
         return response.json()
 
 
-def _utc_iso(dt: datetime | None) -> str | None:
+def utc_iso(dt: datetime | None) -> str | None:
     if dt is None:
         return None
     return dt.astimezone(UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
@@ -82,7 +82,7 @@ class ActivitySource:
                             raise ValueError("the activity file is not a JSON object")
                         self._data, self._fetched_at, self._last_failure = data, now, None
                         try:
-                            await asyncio.to_thread(atomic_write_json, self.cache_path, {"fetched_at": _utc_iso(now), "url": self.url, "data": data})
+                            await asyncio.to_thread(atomic_write_json, self.cache_path, {"fetched_at": utc_iso(now), "url": self.url, "data": data})
                         except OSError as exc:
                             log.warning("cannot write activity cache: %s", exc)
                         return data, now, "remote", ""
@@ -101,18 +101,27 @@ class ActivitySource:
 def _parse_time(token: dict[str, Any], key: str, tz_hours: int) -> datetime:
     text = token.get(key)
     if not isinstance(text, str) or not text:
-        return _MIN_TIME
+        return MIN_TIME
     try:
         local = datetime.strptime(text, "%Y/%m/%d %H:%M:%S")
     except ValueError:
-        return _MIN_TIME
+        return MIN_TIME
     return (local - timedelta(hours=tz_hours)).replace(tzinfo=UTC)
+
+
+def activity_times(token: dict[str, Any]) -> tuple[datetime, datetime] | None:
+    """UtcStartTime / UtcExpireTime of an activity token in UTC (the GUI's ParseDateTime: local time minus `TimeZone` hours). A missing or bad time is MIN_TIME; None when `TimeZone` is not a number."""
+    try:
+        tz_hours = int(token.get("TimeZone") or 0)
+    except (TypeError, ValueError):
+        return None
+    return _parse_time(token, "UtcStartTime", tz_hours), _parse_time(token, "UtcExpireTime", tz_hours)
 
 
 def parse_activity_entry(token: Any) -> dict[str, Any] | None:
     """Mirror of the GUI's ParseMiniGameEntry: a string or an object with Display/DisplayKey/Value/Tip/UtcStartTime/UtcExpireTime/TimeZone."""
     if isinstance(token, str):
-        return {"value": token, "display": token, "tip": None, "start": _MIN_TIME, "expire": _MIN_TIME, "minimum_required": None}
+        return {"value": token, "display": token, "tip": None, "start": MIN_TIME, "expire": MIN_TIME, "minimum_required": None}
     if not isinstance(token, dict):
         return None
     display = token.get("Display")
@@ -129,9 +138,8 @@ def parse_activity_entry(token: Any) -> dict[str, Any] | None:
         final = str(token)
     if not value:
         value = final
-    try:
-        tz_hours = int(token.get("TimeZone") or 0)
-    except (TypeError, ValueError):
+    times = activity_times(token)
+    if times is None:
         return None
     tip = token.get("Tip")
     minimum = token.get("MinimumRequired")
@@ -139,8 +147,8 @@ def parse_activity_entry(token: Any) -> dict[str, Any] | None:
         "value": value,
         "display": final,
         "tip": str(tip) if tip else None,
-        "start": _parse_time(token, "UtcStartTime", tz_hours),
-        "expire": _parse_time(token, "UtcExpireTime", tz_hours),
+        "start": times[0],
+        "expire": times[1],
         "minimum_required": str(minimum) if minimum else None,
     }
 
@@ -150,12 +158,16 @@ def activity_client_key(client_type: str) -> str:
     return "Official" if client_type == "Bilibili" else client_type
 
 
+def activity_block(data: Any, client_type: str) -> dict[str, Any] | None:
+    """The client type's block of the activity file, or None."""
+    block = data.get(activity_client_key(client_type)) if isinstance(data, dict) else None
+    return block if isinstance(block, dict) else None
+
+
 def open_activity_entries(data: dict[str, Any] | None, client_type: str, now: datetime) -> list[dict[str, Any]]:
     """Entries of the client's `miniGame` block that are open now (start < now < expire), as catalog-style entries."""
-    if not isinstance(data, dict):
-        return []
-    block = data.get(activity_client_key(client_type))
-    if not isinstance(block, dict) or block.get("miniGame") is None:
+    block = activity_block(data, client_type)
+    if block is None or block.get("miniGame") is None:
         return []
     token = block["miniGame"]
     tokens = token if isinstance(token, list) else [token]
@@ -172,8 +184,8 @@ def open_activity_entries(data: dict[str, Any] | None, client_type: str, now: da
             "check_task": parsed["value"],
             "spends_currency": False,
             "fields": [],
-            "start": _utc_iso(parsed["start"]) if parsed["start"] > _MIN_TIME else None,
-            "expire": _utc_iso(parsed["expire"]),
+            "start": utc_iso(parsed["start"]) if parsed["start"] > MIN_TIME else None,
+            "expire": utc_iso(parsed["expire"]),
             "minimum_required": parsed["minimum_required"],
         }
         if parsed["tip"]:
@@ -290,7 +302,7 @@ class Niuza:
         except Exception:
             log.exception("cannot scan the resource tasks")
             names = frozenset()
-        result: dict[str, Any] = {"entries": annotate(entries, names, cli_types), "fetched_at": _utc_iso(fetched_at), "source": source}
+        result: dict[str, Any] = {"entries": annotate(entries, names, cli_types), "fetched_at": utc_iso(fetched_at), "source": source}
         if error:
             result["error"] = error
         return result
