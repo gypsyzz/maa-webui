@@ -1,0 +1,440 @@
+// 一键长草: task list (left), settings of the selected task (middle). The log and screenshot panels on the
+// right are shared and owned by main.js.
+
+import {errorText, post} from "../api.js";
+import {append, clear, h, icon, iconButton, nextId} from "../dom.js";
+import {makeSortable, moveItem} from "../drag.js";
+import {Form, fieldsOfTab} from "../form.js";
+import {L, bindText, onLangChange, t} from "../i18n.js";
+import {clone, isObject} from "../paths.js";
+import {catalog, config, queue, runState, taskSchema} from "../store.js";
+import {confirmDialog, openDialog, promptDialog, toast} from "../ui.js";
+
+export function taskLabel(task) {
+  if (task.name) return task.name;
+  const schema = taskSchema(task.type);
+  return schema ? L(schema.label, task.type) : task.type;
+}
+
+function newTaskId() {
+  const alphabet = "abcdefghijklmnopqrstuvwxyz0123456789";
+  const taken = new Set(queue.tasks.map((task) => task.id));
+  for (;;) {
+    const bytes = crypto.getRandomValues(new Uint8Array(6));
+    const id = [...bytes].map((byte) => alphabet[byte % alphabet.length]).join("");
+    if (!taken.has(id)) return id;
+  }
+}
+
+export class FarmView {
+  constructor() {
+    this.selectedId = null;
+    this.tab = "general";
+    this.startupFirst = false;
+
+    this.list = h("ul", {class: "task-list", i18nLabel: "farm.task_list"});
+    makeSortable(this.list, {item: ".task-row", handle: ".grip", onMove: (from, to, how) => this.moveTask(from, to, how.keyboard ? ".grip" : null)});
+
+    const tools = h(
+      "div",
+      {class: "task-tools"},
+      iconButton("plus", "btn.add_task", () => this.addTask(), {class: "tool-add"}),
+      (this.upButton = iconButton("up", "btn.move_up", () => this.moveSelected(-1))),
+      (this.downButton = iconButton("down", "btn.move_down", () => this.moveSelected(1))),
+      (this.renameButton = iconButton("pencil", "btn.rename", () => this.renameSelected())),
+      (this.duplicateButton = iconButton("copy", "btn.duplicate", () => this.duplicateSelected())),
+      (this.deleteButton = iconButton("trash", "btn.delete", () => this.deleteSelected())),
+      h("span", {class: "spacer"}),
+      iconButton("import", "btn.import", () => this.importTasks()),
+    );
+    const selectors = h(
+      "div",
+      {class: "segmented segmented-buttons"},
+      h("button", {type: "button", class: "seg", i18n: "btn.select_all", on: {click: () => this.setAll(() => true)}}),
+      h("button", {type: "button", class: "seg", i18n: "btn.clear", on: {click: () => this.setAll(() => false)}}),
+      h("button", {type: "button", class: "seg", i18n: "btn.invert", on: {click: () => this.setAll((task) => !task.enabled)}}),
+    );
+
+    this.postAction = h("select", {class: "input", id: nextId("post")});
+    this.postAction.addEventListener("change", () => config.patch({post_action: this.postAction.value}));
+    const postRow = h("div", {class: "post-action"}, h("label", {htmlFor: this.postAction.id, i18n: "post_action.label"}), this.postAction);
+
+    this.startButton = h("button", {type: "button", class: "btn btn-start", on: {click: () => this.startOrStop()}});
+
+    const left = h("section", {class: "col col-tasks"}, h("div", {class: "panel task-panel"}, h("div", {class: "task-scroll"}, this.list), tools, selectors), postRow, this.startButton);
+
+    // Middle: settings of the selected task.
+    this.headTitle = h("h2", {class: "panel-title"});
+    this.headType = h("span", {class: "muted type-tag"});
+    this.tabButtons = {};
+    const tabs = h("div", {class: "segmented", attrs: {role: "tablist"}});
+    for (const tab of ["general", "advanced", "json"]) {
+      const button = h("button", {type: "button", class: "seg", id: `farm-tab-${tab}`, attrs: {role: "tab", "aria-controls": "farm-settings-body"}, i18n: `tab.${tab}`, on: {click: () => this.setTab(tab)}});
+      this.tabButtons[tab] = button;
+      tabs.append(button);
+    }
+    tabs.addEventListener("keydown", (event) => {
+      const order = ["general", "advanced", "json"];
+      const index = order.indexOf(this.tab);
+      if (event.key === "ArrowRight" || event.key === "ArrowLeft") {
+        event.preventDefault();
+        const next = order[(index + (event.key === "ArrowRight" ? 1 : order.length - 1)) % order.length];
+        this.setTab(next);
+        this.tabButtons[next].focus();
+      }
+    });
+    this.body = h("div", {class: "settings-body", id: "farm-settings-body", attrs: {role: "tabpanel"}});
+
+    this.startupBox = h("input", {type: "checkbox", id: nextId("startup")});
+    this.startupBox.addEventListener("change", () => (this.startupFirst = this.startupBox.checked));
+    this.runOnceButton = h("button", {type: "button", class: "btn", on: {click: () => this.runOnce()}}, icon("play", 14), h("span", {i18n: "btn.run_once"}));
+    const runOnce = h("div", {class: "run-once"}, h("label", {class: "check", htmlFor: this.startupBox.id}, this.startupBox, h("span", {i18n: "farm.startup_first"})), h("span", {class: "spacer"}), this.runOnceButton);
+
+    this.middle = h("section", {class: "col col-settings"}, h("div", {class: "panel settings-panel"}, h("div", {class: "panel-head"}, this.headTitle, this.headType), tabs, this.body, runOnce));
+
+    this.el = h("section", {class: "view view-farm", dataset: {view: "farm"}}, left, this.middle);
+
+    queue.on("reload", () => this.renderAll());
+    config.on("reload", () => this.renderPostAction());
+    runState.on("run", () => this.renderRun());
+    onLangChange(() => this.renderAll());
+    this.renderAll();
+  }
+
+  renderAll() {
+    if (!queue.find(this.selectedId)) this.selectedId = queue.tasks.length ? queue.tasks[0].id : null;
+    this.renderList();
+    this.renderSettings();
+    this.renderPostAction();
+    this.renderRun();
+  }
+
+  // Left column -----------------------------------------------------------------------------------------------------
+
+  renderList(focus) {
+    clear(this.list);
+    queue.tasks.forEach((task, index) => this.list.append(this.taskRow(task, index)));
+    if (!queue.tasks.length) this.list.append(h("li", {class: "empty", i18n: "farm.no_tasks"}));
+    const index = queue.tasks.findIndex((task) => task.id === this.selectedId);
+    this.upButton.disabled = index <= 0;
+    this.downButton.disabled = index < 0 || index >= queue.tasks.length - 1;
+    for (const button of [this.renameButton, this.duplicateButton, this.deleteButton]) button.disabled = index < 0;
+    if (focus) this.list.querySelector(`.task-row[data-id="${CSS.escape(focus.id)}"] ${focus.selector}`)?.focus();
+  }
+
+  taskRow(task, index) {
+    const selected = task.id === this.selectedId;
+    const label = taskLabel(task);
+    const box = h("input", {type: "checkbox", checked: task.enabled, attrs: {"aria-label": label}});
+    box.addEventListener("change", () => {
+      task.enabled = box.checked;
+      box.closest(".task-row")?.classList.toggle("off", !box.checked);
+      queue.changed();
+    });
+    const name = h("button", {type: "button", class: "task-name", text: label, title: task.name ? `${label} (${task.type})` : label, attrs: {"aria-pressed": String(selected)}});
+    name.addEventListener("click", () => this.select(task.id));
+    name.addEventListener("keydown", (event) => {
+      if (event.altKey && (event.key === "ArrowUp" || event.key === "ArrowDown")) {
+        event.preventDefault();
+        this.select(task.id, false);
+        this.moveSelected(event.key === "ArrowUp" ? -1 : 1, ".task-name");
+      }
+    });
+    // Same action as the name button, so keyboard users get one stop per row for it.
+    const gear = h("button", {type: "button", class: ["icon-btn", "gear", selected && "active"], tabIndex: -1, i18nLabel: "farm.task_settings", i18nTitle: "farm.task_settings", attrs: {"aria-pressed": String(selected)}, on: {click: () => this.select(task.id)}}, icon("gear", 16));
+    const grip = h("button", {type: "button", class: "grip", i18nLabel: "btn.drag", i18nTitle: "btn.drag"}, icon("grip", 14));
+    const unknown = catalog.cli_types.length && !catalog.cli_types.includes(task.type);
+    const warn = unknown ? h("span", {class: "warn-mark", title: t("msg.needs_newer_cli")}, icon("warn", 14)) : null;
+    return h("li", {class: ["task-row", selected && "selected", !task.enabled && "off"], dataset: {id: task.id, index: String(index)}}, grip, box, name, warn, gear);
+  }
+
+  select(id, render = true) {
+    if (this.selectedId === id) return;
+    this.selectedId = id;
+    if (render) {
+      this.renderList({id, selector: ".task-name"});
+      this.renderSettings();
+    }
+  }
+
+  moveTask(from, to, focusSelector) {
+    moveItem(queue.tasks, from, to);
+    queue.changed();
+    const task = queue.tasks[to];
+    this.renderList(focusSelector ? {id: task.id, selector: focusSelector} : null);
+  }
+
+  moveSelected(delta, focusSelector) {
+    const index = queue.tasks.findIndex((task) => task.id === this.selectedId);
+    const to = index + delta;
+    if (index < 0 || to < 0 || to >= queue.tasks.length) return;
+    this.moveTask(index, to, focusSelector || null);
+    if (!focusSelector) (delta < 0 ? this.upButton : this.downButton).focus();
+  }
+
+  setAll(rule) {
+    for (const task of queue.tasks) task.enabled = rule(task);
+    queue.changed();
+    this.renderList();
+  }
+
+  async addTask() {
+    const types = catalog.order.filter((type) => catalog.tasks[type] && catalog.tasks[type].addable);
+    const list = h("div", {class: "picker"});
+    let chosen = null;
+    const dialogDone = () => list.closest("dialog")?.close();
+    for (const type of types) {
+      const schema = catalog.tasks[type];
+      const known = !catalog.cli_types.length || catalog.cli_types.includes(type);
+      const button = h("button", {type: "button", class: "picker-item", disabled: !known}, h("span", {class: "picker-label", text: L(schema.label, type)}), h("span", {class: "muted", text: type}));
+      if (!known) button.append(h("span", {class: "picker-note", i18n: "msg.needs_newer_cli"}));
+      button.addEventListener("click", () => {
+        chosen = type;
+        dialogDone();
+      });
+      list.append(button);
+    }
+    await openDialog({titleKey: "farm.add_task_title", body: list, buttons: [{key: "btn.cancel", value: null}]});
+    if (!chosen) return;
+    const task = {id: newTaskId(), type: chosen, name: "", enabled: true, params: clone(catalog.tasks[chosen].defaults || {})};
+    queue.tasks.push(task);
+    queue.changed();
+    this.selectedId = task.id;
+    this.renderList({id: task.id, selector: ".task-name"});
+    this.renderSettings();
+  }
+
+  selectedTask() {
+    return queue.find(this.selectedId);
+  }
+
+  async renameSelected() {
+    const task = this.selectedTask();
+    if (!task) return;
+    const schema = taskSchema(task.type);
+    const value = await promptDialog({titleKey: "farm.rename_title", labelKey: "farm.rename_prompt", value: task.name, placeholder: schema ? L(schema.label, task.type) : task.type});
+    if (value === null) return;
+    const live = queue.find(task.id);
+    if (!live) return;
+    live.name = value.trim();
+    queue.changed();
+    this.renderList({id: live.id, selector: ".task-name"});
+    this.renderHead();
+  }
+
+  duplicateSelected() {
+    const index = queue.tasks.findIndex((task) => task.id === this.selectedId);
+    if (index < 0) return;
+    const copy = {...clone(queue.tasks[index]), id: newTaskId()};
+    queue.tasks.splice(index + 1, 0, copy);
+    queue.changed();
+    this.selectedId = copy.id;
+    this.renderList({id: copy.id, selector: ".task-name"});
+    this.renderSettings();
+  }
+
+  async deleteSelected() {
+    const task = this.selectedTask();
+    if (!task) return;
+    const ok = await confirmDialog({titleKey: "farm.delete_title", message: t("farm.delete_confirm", {name: taskLabel(task)}), okKey: "btn.delete", danger: true});
+    if (!ok) return;
+    const index = queue.tasks.findIndex((item) => item.id === task.id);
+    if (index < 0) return;
+    queue.tasks.splice(index, 1);
+    queue.changed();
+    const next = queue.tasks[Math.min(index, queue.tasks.length - 1)];
+    this.selectedId = next ? next.id : null;
+    this.renderList(next ? {id: next.id, selector: ".task-name"} : null);
+    this.renderSettings();
+  }
+
+  async importTasks() {
+    const area = h("textarea", {class: "input mono", rows: 12, spellcheck: false, i18nPlaceholder: "import.placeholder"});
+    const name = nextId("mode");
+    const append = h("input", {type: "radio", name, value: "append", checked: true});
+    const replace = h("input", {type: "radio", name, value: "replace"});
+    const error = h("p", {class: "field-error", hidden: true, attrs: {role: "alert"}});
+    const body = h(
+      "div",
+      {class: "import-form"},
+      h("p", {class: "help", i18n: "import.help"}),
+      area,
+      h("div", {class: "radio-row"}, h("label", {class: "check"}, append, h("span", {i18n: "import.append"})), h("label", {class: "check"}, replace, h("span", {i18n: "import.replace"}))),
+      error,
+    );
+    const result = await openDialog({
+      titleKey: "import.title",
+      body,
+      wide: true,
+      initialFocus: area,
+      buttons: [
+        {key: "btn.cancel", value: null},
+        {
+          key: "btn.import",
+          primary: true,
+          action: async () => {
+            error.hidden = true;
+            if (!(await queue.flush())) return false;
+            try {
+              return await post("/api/queue/import", {text: area.value, mode: replace.checked ? "replace" : "append"});
+            } catch (failure) {
+              error.textContent = errorText(failure);
+              error.hidden = false;
+              return false;
+            }
+          },
+        },
+      ],
+    });
+    if (!result) return;
+    const before = new Set(queue.tasks.map((task) => task.id));
+    queue.replace(result);
+    const added = queue.tasks.filter((task) => !before.has(task.id));
+    if (added.length) {
+      this.selectedId = added[0].id;
+      this.renderAll();
+    }
+    const warnings = Array.isArray(result.warnings) ? result.warnings : [];
+    if (warnings.length) toast([t("import.done_warnings", {count: added.length}), ...warnings], "warn", 0);
+    else toast(t("import.done", {count: added.length}), "info");
+  }
+
+  // Middle column ---------------------------------------------------------------------------------------------------
+
+  setTab(tab) {
+    if (this.tab === tab) return;
+    this.tab = tab;
+    this.renderSettings();
+  }
+
+  renderHead() {
+    const task = this.selectedTask();
+    this.headType.textContent = task ? task.type : "";
+    if (!task) {
+      bindText(this.headTitle, "farm.no_selection");
+      return;
+    }
+    delete this.headTitle.dataset.i18n;
+    this.headTitle.textContent = taskLabel(task);
+  }
+
+  renderSettings() {
+    this.renderHead();
+    for (const [tab, button] of Object.entries(this.tabButtons)) {
+      const active = tab === this.tab;
+      button.classList.toggle("active", active);
+      button.setAttribute("aria-selected", String(active));
+      button.tabIndex = active ? 0 : -1;
+    }
+    this.body.setAttribute("aria-labelledby", `farm-tab-${this.tab}`);
+    clear(this.body);
+    const task = this.selectedTask();
+    if (!task) {
+      this.body.append(h("p", {class: "empty", i18n: "farm.no_selection_help"}));
+      this.renderRun();
+      return;
+    }
+    if (!isObject(task.params)) task.params = {};
+    if (this.tab === "json") {
+      this.body.append(this.jsonEditor(task));
+    } else {
+      const schema = taskSchema(task.type);
+      const allFields = schema ? schema.fields : [];
+      const fields = fieldsOfTab(allFields, this.tab);
+      if (!schema) this.body.append(h("p", {class: "empty", text: t("farm.no_schema", {type: task.type})}));
+      else if (!fields.length) this.body.append(h("p", {class: "empty", i18n: allFields.length ? "farm.no_fields_tab" : "farm.no_fields"}));
+      else {
+        const form = new Form({fields, allFields, getParams: () => queue.find(task.id)?.params || {}, onChange: () => queue.changed(), idPrefix: `task-${task.id}`});
+        this.body.append(form.el);
+      }
+    }
+    this.renderRun();
+  }
+
+  jsonEditor(task) {
+    const area = h("textarea", {class: "input mono json-editor", spellcheck: false, value: JSON.stringify(task.params, null, 2), attrs: {"aria-label": "params"}});
+    const status = h("p", {class: "json-status"});
+    const setStatus = (key, vars, ok) => {
+      bindText(status, key, vars);
+      status.classList.toggle("bad", !ok);
+    };
+    setStatus("json.hint", null, true);
+    area.addEventListener("input", () => {
+      let value;
+      try {
+        value = JSON.parse(area.value);
+      } catch (error) {
+        setStatus("json.invalid", {detail: error.message}, false);
+        area.setAttribute("aria-invalid", "true");
+        return;
+      }
+      if (!isObject(value)) {
+        setStatus("json.not_object", null, false);
+        area.setAttribute("aria-invalid", "true");
+        return;
+      }
+      area.setAttribute("aria-invalid", "false");
+      const live = queue.find(task.id);
+      if (!live) return;
+      live.params = value;
+      queue.changed();
+      setStatus("json.applied", null, true);
+    });
+    return h("div", {class: "json-tab"}, area, status);
+  }
+
+  renderPostAction() {
+    const current = config.doc.post_action || "none";
+    clear(this.postAction);
+    for (const value of ["none", "exit_game"]) this.postAction.append(h("option", {value, i18n: `post_action.${value}`}));
+    this.postAction.value = current;
+  }
+
+  // Runs --------------------------------------------------------------------------------------------------------------
+
+  renderRun() {
+    const run = runState.run;
+    const idle = run.state === "idle";
+    clear(this.startButton);
+    if (idle) {
+      append(this.startButton, [h("span", {i18n: "btn.link_start"})]);
+    } else {
+      append(this.startButton, [h("span", {i18n: run.state === "stopping" ? "state.stopping" : "btn.stop"})]);
+    }
+    this.startButton.classList.toggle("is-stop", !idle);
+    this.startButton.disabled = run.state === "stopping";
+    this.runOnceButton.disabled = !idle || !this.selectedTask();
+  }
+
+  async startOrStop() {
+    if (!runState.idle) {
+      await runState.stop();
+      return;
+    }
+    this.startButton.disabled = true;
+    try {
+      const saved = await Promise.all([queue.flush(), config.flush()]);
+      if (!saved.every(Boolean)) return;
+      runState.fromResponse(await post("/api/run", {kind: "queue"}));
+    } catch (error) {
+      toast(errorText(error), "error");
+    } finally {
+      this.renderRun();
+    }
+  }
+
+  async runOnce() {
+    const task = this.selectedTask();
+    if (!task || !runState.idle) return;
+    this.runOnceButton.disabled = true;
+    try {
+      const saved = await Promise.all([queue.flush(), config.flush()]);
+      if (!saved.every(Boolean)) return;
+      runState.fromResponse(await post("/api/run", {kind: "task", id: task.id, startup_first: this.startupFirst}));
+    } catch (error) {
+      toast(errorText(error), "error");
+    } finally {
+      this.renderRun();
+    }
+  }
+}

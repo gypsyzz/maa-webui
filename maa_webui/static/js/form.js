@@ -1,0 +1,258 @@
+// Generic form renderer over the field format of DESIGN 6.1. It writes only the keys its fields name (through
+// schema.writeField, which applies `omit`) and never touches other keys of the params object. `show_if` is
+// re-evaluated after every change. Labels follow the current language (L falls back to the other one, then the key).
+
+import {append, h, icon, nextId} from "./dom.js";
+import {makeSortable, moveItem} from "./drag.js";
+import {L, t} from "./i18n.js";
+import {jsonEqual} from "./paths.js";
+import {enumIndex, fieldMap, fieldValue, fieldVisible, formatFieldText, orderedRows, orderedValue, parseFieldText, toggleMulti, writeField} from "./schema.js";
+import {optionsFrom} from "./store.js";
+
+const HELP_INLINE_MAX = 90;
+
+function helpElement(field) {
+  const text = L(field.help);
+  if (!text) return null;
+  if (!text.includes("\n") && text.length <= HELP_INLINE_MAX) return h("p", {class: "help", text});
+  // Long help: a one-line preview that opens into the full text (line breaks kept).
+  const preview = text.replace(/\s*\n\s*/g, " ").trim();
+  return h("details", {class: "help"}, h("summary", {}, h("span", {class: "help-preview", text: preview})), h("div", {class: "help-more", text}));
+}
+
+function optionLabel(option) {
+  return L(option.label, typeof option.value === "string" ? option.value : JSON.stringify(option.value));
+}
+
+function rawText(value) {
+  return typeof value === "string" ? value : JSON.stringify(value);
+}
+
+// Suggestions for string / list kinds: static `options` plus the dynamic `options_from` source.
+function datalistFor(field) {
+  if (!field.options && !field.options_from) return null;
+  const list = h("datalist", {id: nextId("dl")});
+  const seen = new Set();
+  const add = (value, label) => {
+    const text = rawText(value);
+    if (seen.has(text)) return;
+    seen.add(text);
+    const option = h("option", {value: text});
+    if (label && label !== text) option.textContent = label;
+    list.append(option);
+  };
+  for (const option of field.options || []) add(option.value, optionLabel(option));
+  if (field.options_from) optionsFrom(field.options_from).then((options) => options.forEach((option) => add(option.value, typeof option.label === "string" ? option.label : L(option.label))));
+  return list;
+}
+
+export class Form {
+  // fields: the fields to show; allFields: every field of the same form (for show_if); getParams(): the live object.
+  constructor({fields, allFields, getParams, onChange, idPrefix = "f"}) {
+    this.fields = fields;
+    this.byKey = fieldMap(allFields || fields);
+    this.getParams = getParams;
+    this.onChange = onChange;
+    this.idPrefix = idPrefix;
+    this.rows = [];
+    this.el = h("div", {class: "form"});
+    for (const field of fields) {
+      const row = this.renderField(field);
+      this.rows.push({field, row});
+      this.el.append(row);
+    }
+    this.refreshVisibility();
+  }
+
+  refreshVisibility() {
+    const params = this.getParams();
+    for (const {field, row} of this.rows) row.hidden = !fieldVisible(field, params, this.byKey);
+  }
+
+  write(field, value) {
+    writeField(this.getParams(), field, value);
+    this.refreshVisibility();
+    this.onChange(field);
+  }
+
+  value(field) {
+    return fieldValue(field, this.getParams());
+  }
+
+  renderField(field) {
+    const id = nextId(this.idPrefix);
+    const label = L(field.label, field.key);
+    const help = helpElement(field);
+    const error = h("p", {class: "field-error", hidden: true, attrs: {"aria-live": "polite"}});
+    const showError = (result) => {
+      error.hidden = result.ok;
+      error.textContent = result.ok ? "" : t(result.error, result.vars);
+    };
+    const row = h("div", {class: ["field", `field-${field.kind}`], dataset: {key: field.key}});
+    const add = (...nodes) => append(row, nodes); // skips the null help / datalist
+
+    switch (field.kind) {
+      case "bool": {
+        const input = h("input", {type: "checkbox", id, checked: this.value(field) === true});
+        input.addEventListener("change", () => this.write(field, input.checked));
+        add(h("label", {class: "check", htmlFor: id, title: field.key}, input, h("span", {text: label})), help);
+        return row;
+      }
+      case "enum": {
+        const select = h("select", {id, class: "input"});
+        const current = this.value(field);
+        const index = enumIndex(field, current);
+        if (index < 0) select.append(h("option", {value: "custom", text: t("form.current_value", {value: rawText(current)})}));
+        (field.options || []).forEach((option, optionIndex) => select.append(h("option", {value: String(optionIndex), text: optionLabel(option)})));
+        select.value = index < 0 ? "custom" : String(index);
+        select.addEventListener("change", () => {
+          if (select.value === "custom") return;
+          // Option values keep their JSON type (number, boolean or string).
+          this.write(field, field.options[Number(select.value)].value);
+        });
+        add(this.labelFor(id, label, field), h("div", {class: "field-control"}, select), help);
+        return row;
+      }
+      case "int":
+      case "float": {
+        const input = h("input", {type: "number", id, class: "input input-number", value: formatFieldText(field, this.value(field)), inputMode: field.kind === "int" ? "numeric" : "decimal"});
+        if (typeof field.min === "number") input.min = String(field.min);
+        if (typeof field.max === "number") input.max = String(field.max);
+        input.step = typeof field.step === "number" ? String(field.step) : field.kind === "int" ? "1" : "any";
+        const placeholder = L(field.placeholder);
+        if (placeholder) input.placeholder = placeholder;
+        const commit = (final) => {
+          const result = parseFieldText(field, input.value);
+          input.setAttribute("aria-invalid", String(!result.ok));
+          if (result.ok) {
+            showError(result);
+            this.write(field, result.value);
+          } else if (final) {
+            showError(result);
+          }
+        };
+        input.addEventListener("input", () => commit(false));
+        input.addEventListener("change", () => commit(true));
+        add(this.labelFor(id, label, field), h("div", {class: "field-control"}, input), error, help);
+        return row;
+      }
+      case "string": {
+        const input = h("input", {type: "text", id, class: "input", value: formatFieldText(field, this.value(field)), autocomplete: "off", spellcheck: false});
+        const placeholder = L(field.placeholder);
+        if (placeholder) input.placeholder = placeholder;
+        const list = datalistFor(field);
+        if (list) input.setAttribute("list", list.id);
+        input.addEventListener("input", () => this.write(field, input.value));
+        add(this.labelFor(id, label, field), h("div", {class: "field-control"}, input, list), help);
+        return row;
+      }
+      case "text":
+      case "list":
+      case "int_list":
+      case "json": {
+        const area = h("textarea", {id, class: ["input", field.kind === "json" && "mono"], rows: field.kind === "json" ? 4 : 3, value: formatFieldText(field, this.value(field)), spellcheck: false});
+        const placeholder = L(field.placeholder) || (field.kind === "list" || field.kind === "int_list" ? t("form.one_per_line") : "");
+        if (placeholder) area.placeholder = placeholder;
+        const commit = (final) => {
+          const result = parseFieldText(field, area.value);
+          area.setAttribute("aria-invalid", String(!result.ok));
+          if (result.ok) {
+            showError(result);
+            this.write(field, result.value);
+          } else if (final || field.kind === "json") {
+            showError(result);
+          }
+        };
+        area.addEventListener("input", () => commit(false));
+        area.addEventListener("change", () => commit(true));
+        const control = h("div", {class: "field-control"}, area);
+        if (field.kind === "list" && (field.options || field.options_from)) control.append(this.listAdder(field, area));
+        add(this.labelFor(id, label, field), control, error, help);
+        return row;
+      }
+      case "multi": {
+        const group = h("div", {class: "checks"});
+        (field.options || []).forEach((option) => {
+          const chosen = this.value(field);
+          const box = h("input", {type: "checkbox", checked: Array.isArray(chosen) && chosen.some((value) => jsonEqual(value, option.value))});
+          box.addEventListener("change", () => this.write(field, toggleMulti(field, this.value(field), option.value, box.checked)));
+          group.append(h("label", {class: "check"}, box, h("span", {text: optionLabel(option)})));
+        });
+        add(h("div", {class: "field-label", id: `${id}-label`, text: label, title: field.key}), h("div", {class: "field-control", attrs: {role: "group", "aria-labelledby": `${id}-label`}}, group), help);
+        return row;
+      }
+      case "ordered_multi": {
+        add(h("div", {class: "field-label", id: `${id}-label`, text: label, title: field.key}), h("div", {class: "field-control", attrs: {role: "group", "aria-labelledby": `${id}-label`}}, this.orderedList(field)), help);
+        return row;
+      }
+      default: {
+        add(this.labelFor(id, label, field), h("p", {class: "help", text: `${field.kind}?`}));
+        return row;
+      }
+    }
+  }
+
+  labelFor(id, text, field) {
+    return h("label", {class: "field-label", htmlFor: id, title: field.key, text});
+  }
+
+  // For `list` kinds with suggestions: pick one from a datalist and append it as a new line.
+  listAdder(field, area) {
+    const list = datalistFor(field);
+    const input = h("input", {type: "text", class: "input", autocomplete: "off", i18nPlaceholder: "form.pick_suggestion"});
+    input.setAttribute("list", list.id);
+    const add = () => {
+      const value = input.value.trim();
+      if (!value) return;
+      area.value = area.value.replace(/\s*$/, "") + (area.value.trim() ? "\n" : "") + value;
+      input.value = "";
+      area.dispatchEvent(new Event("input"));
+      area.dispatchEvent(new Event("change"));
+    };
+    input.addEventListener("keydown", (event) => {
+      if (event.key === "Enter") {
+        event.preventDefault();
+        add();
+      }
+    });
+    return h("div", {class: "list-adder"}, input, list, h("button", {type: "button", class: "btn btn-small", i18n: "btn.add", on: {click: add}}));
+  }
+
+  orderedList(field) {
+    const list = h("ol", {class: "ordered"});
+    let rows = orderedRows(field, this.value(field));
+    const commit = () => this.write(field, orderedValue(rows));
+    const render = (focusIndex = -1, focusSelector = ".grip") => {
+      list.replaceChildren();
+      rows.forEach((entry, index) => {
+        const box = h("input", {type: "checkbox", checked: entry.checked});
+        box.addEventListener("change", () => {
+          entry.checked = box.checked;
+          commit();
+        });
+        const text = entry.label ? L(entry.label) : rawText(entry.value);
+        const up = h("button", {type: "button", class: "icon-btn", i18nLabel: "btn.move_up", i18nTitle: "btn.move_up", disabled: index === 0}, icon("up", 14));
+        const down = h("button", {type: "button", class: "icon-btn", i18nLabel: "btn.move_down", i18nTitle: "btn.move_down", disabled: index === rows.length - 1}, icon("down", 14));
+        up.addEventListener("click", () => move(index, index - 1, ".icon-btn:first-of-type"));
+        down.addEventListener("click", () => move(index, index + 1, ".icon-btn:last-of-type"));
+        const grip = h("button", {type: "button", class: "grip", i18nLabel: "btn.drag", i18nTitle: "btn.drag"}, icon("grip", 14));
+        list.append(h("li", {class: ["ordered-row", !entry.checked && "off"]}, grip, h("label", {class: "check"}, box, h("span", {text})), h("span", {class: "spacer"}), up, down));
+      });
+      if (focusIndex >= 0 && list.children[focusIndex]) list.children[focusIndex].querySelector(focusSelector)?.focus();
+    };
+    const move = (from, to, focusSelector) => {
+      if (to < 0 || to >= rows.length) return;
+      rows = moveItem(rows, from, to);
+      render(to, focusSelector);
+      commit();
+    };
+    makeSortable(list, {item: ".ordered-row", handle: ".grip", onMove: (from, to) => move(from, to, ".grip")});
+    render();
+    return list;
+  }
+}
+
+// Fields of one tab (`general` is the default tab).
+export function fieldsOfTab(fields, tab) {
+  return (fields || []).filter((field) => (field.tab || "general") === tab);
+}

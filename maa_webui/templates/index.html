@@ -1,0 +1,32 @@
+<!DOCTYPE html>
+<html lang="{{ 'zh-CN' if lang == 'zh' else 'en' }}">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<meta name="referrer" content="no-referrer">
+<title>MAA WebUI</title>
+<link rel="icon" href="/static/icon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="/static/app.css">
+<script type="module" src="/static/js/main.js"></script>
+</head>
+<body data-lang="{{ lang }}" data-initial-view="{{ initial_view }}">
+<header class="topbar">
+  <div class="brand"><img src="/static/icon.svg" alt="" width="20" height="20"><span>MAA WebUI</span></div>
+  <nav class="tabs" id="tabs">
+    <a class="tab" href="/" data-view="farm" data-i18n="nav.farm">{{ '一键长草' if lang == 'zh' else 'Farming' }}</a>
+    <a class="tab" href="/niuza" data-view="niuza" data-i18n="nav.niuza">{{ '牛杂' if lang == 'zh' else 'Useful Tasks' }}</a>
+    <a class="tab" href="/settings" data-view="settings" data-i18n="nav.settings">{{ '设置' if lang == 'zh' else 'Settings' }}</a>
+  </nav>
+  <div class="topbar-status">
+    <span class="save-state" id="save-state" role="status" hidden></span>
+    <div class="run-badge" id="run-badge" role="status" aria-live="polite" data-state="idle"></div>
+  </div>
+</header>
+<main class="app" id="app" data-view="{{ initial_view }}">
+  <p class="boot-message" id="boot-message">{{ '正在加载……' if lang == 'zh' else 'Loading…' }}</p>
+</main>
+<div class="toasts" id="toasts" aria-live="polite"></div>
+<noscript><p class="boot-message">{{ '此页面需要 JavaScript。' if lang == 'zh' else 'This page needs JavaScript.' }}</p></noscript>
+</body>
+</html>

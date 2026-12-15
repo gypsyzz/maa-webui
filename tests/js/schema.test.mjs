@@ -1,0 +1,240 @@
+// Field logic of the form renderer: show_if, omit, parsing, multi/ordered_multi values, the params <-> form round trip,
+// and partial config merges. Uses the shipped catalog where it matters.
+// Run with: node --test tests/js/
+
+import assert from "node:assert/strict";
+import {readFileSync} from "node:fs";
+import test from "node:test";
+
+import {
+  applyFormValues,
+  conditionTrue,
+  configPatch,
+  enumIndex,
+  fieldMap,
+  fieldValue,
+  fieldVisible,
+  formatFieldText,
+  formValues,
+  isOmitted,
+  mergeConfig,
+  orderedRows,
+  orderedValue,
+  parseFieldText,
+  toggleMulti,
+  writeField,
+} from "../../maa_webui/static/js/schema.js";
+
+const CATALOG = new URL("../../maa_webui/catalog/", import.meta.url);
+const loadTask = (name) => JSON.parse(readFileSync(new URL(`tasks/${name}.json`, CATALOG), "utf8"));
+
+const label = (text) => ({zh: text, en: text});
+
+test("show_if: eq / ne / in / all / any, absent keys use the field default", () => {
+  const fields = [
+    {key: "mode", kind: "enum", label: label("m"), default: 0, options: [{value: 0, label: label("0")}, {value: 1, label: label("1")}]},
+    {key: "theme", kind: "string", label: label("t"), default: "Phantom"},
+    {key: "flag", kind: "bool", label: label("f"), default: false},
+  ];
+  const byKey = fieldMap(fields);
+  assert.equal(conditionTrue({key: "mode", eq: 0}, {}, byKey), true);
+  assert.equal(conditionTrue({key: "mode", eq: 1}, {}, byKey), false);
+  assert.equal(conditionTrue({key: "mode", eq: 1}, {mode: 1}, byKey), true);
+  assert.equal(conditionTrue({key: "theme", ne: "BlackFlow"}, {}, byKey), true);
+  assert.equal(conditionTrue({key: "theme", ne: "BlackFlow"}, {theme: "BlackFlow"}, byKey), false);
+  assert.equal(conditionTrue({key: "mode", in: [1, 2]}, {mode: 2}, byKey), true);
+  assert.equal(conditionTrue({key: "mode", in: [1, 2]}, {}, byKey), false);
+  assert.equal(conditionTrue({all: [{key: "mode", eq: 1}, {key: "theme", ne: "BlackFlow"}]}, {mode: 1}, byKey), true);
+  assert.equal(conditionTrue({all: [{key: "mode", eq: 1}, {key: "theme", ne: "BlackFlow"}]}, {mode: 1, theme: "BlackFlow"}, byKey), false);
+  assert.equal(conditionTrue({any: [{key: "mode", eq: 1}, {key: "flag", eq: true}]}, {flag: true}, byKey), true);
+  assert.equal(conditionTrue({any: [{key: "mode", eq: 1}, {key: "flag", eq: true}]}, {}, byKey), false);
+  // true is not 1.
+  assert.equal(conditionTrue({key: "flag", eq: 1}, {flag: true}, byKey), false);
+  // Unknown key compares as null.
+  assert.equal(conditionTrue({key: "nope", eq: null}, {}, byKey), true);
+  // Malformed conditions do not hide anything.
+  assert.equal(conditionTrue(null, {}, byKey), true);
+  assert.equal(conditionTrue({key: 3, eq: 1}, {}, byKey), true);
+});
+
+test("show_if on the shipped Roguelike schema: investment_with_more_score needs mode 1 and a theme other than BlackFlow", () => {
+  const schema = loadTask("Roguelike");
+  const byKey = fieldMap(schema.fields);
+  const field = byKey.get("investment_with_more_score");
+  assert.ok(field && field.show_if);
+  const params = structuredClone(schema.defaults);
+  params.mode = 0;
+  assert.equal(fieldVisible(field, params, byKey), false);
+  params.mode = 1;
+  assert.equal(fieldVisible(field, params, byKey), params.theme !== "BlackFlow");
+  params.theme = "BlackFlow";
+  assert.equal(fieldVisible(field, params, byKey), false);
+  // Every show_if in the catalog refers to fields of the same form and evaluates without throwing.
+  for (const item of schema.fields) fieldVisible(item, schema.defaults, byKey);
+});
+
+test("omit: never keeps, empty drops '' [] null, default drops a value equal to the default", () => {
+  const never = {key: "a", kind: "string", default: "", omit: "never"};
+  const empty = {key: "b", kind: "list", default: ["x"], omit: "empty"};
+  const byDefault = {key: "c.d", kind: "int", default: 3, omit: "default"};
+  const implicit = {key: "e", kind: "string", default: ""};
+  assert.equal(isOmitted(never, ""), false);
+  assert.equal(isOmitted(implicit, ""), false);
+  assert.equal(isOmitted(empty, []), true);
+  assert.equal(isOmitted(empty, ""), true);
+  assert.equal(isOmitted(empty, null), true);
+  assert.equal(isOmitted(empty, ["x"]), false);
+  assert.equal(isOmitted(byDefault, 3), true);
+  assert.equal(isOmitted(byDefault, 4), false);
+  assert.equal(isOmitted({key: "f", kind: "bool", default: false, omit: "default"}, 0), false);
+
+  const params = {a: "1", b: ["y"], c: {d: 4, other: 1}, unknown: {deep: [1]}};
+  writeField(params, never, "");
+  writeField(params, empty, []);
+  writeField(params, byDefault, 3);
+  assert.deepEqual(params, {a: "", c: {other: 1}, unknown: {deep: [1]}});
+  writeField(params, byDefault, 5);
+  assert.deepEqual(params.c, {other: 1, d: 5});
+});
+
+test("writeField copies values, so later edits of the form value do not leak into params", () => {
+  const field = {key: "list", kind: "list", default: []};
+  const value = ["a"];
+  const params = writeField({}, field, value);
+  value.push("b");
+  assert.deepEqual(params.list, ["a"]);
+});
+
+test("round trip: params -> form -> params keeps field values and unknown keys", () => {
+  const schema = loadTask("Recruit");
+  const params = {
+    ...structuredClone(schema.defaults),
+    recruitment_time: {3: 300, 4: 540, 5: 540, 6: 540, 7: 99},
+    some_new_maacore_option: {nested: [1, 2, {x: true}]},
+    times: 4,
+  };
+  const values = formValues(schema.fields, params);
+  assert.equal(values["recruitment_time.3"], 300);
+  // A field absent from params shows its default.
+  assert.equal(values.expedite_times, schema.fields.find((f) => f.key === "expedite_times").default);
+  const back = applyFormValues(params, schema.fields, values);
+  assert.deepEqual(back.some_new_maacore_option, params.some_new_maacore_option);
+  assert.equal(back.recruitment_time[7], 99);
+  assert.equal(back.recruitment_time[3], 300);
+  for (const field of schema.fields) {
+    const omitted = field.omit === "empty" || field.omit === "default";
+    if (!omitted) assert.deepEqual(fieldValue(field, back), values[field.key], field.key);
+  }
+  // Applying again is stable, and the input object was not changed.
+  assert.deepEqual(applyFormValues(back, schema.fields, formValues(schema.fields, back)), back);
+  assert.equal(params.recruitment_time[3], 300);
+  assert.ok("some_new_maacore_option" in params);
+});
+
+test("round trip over every shipped schema: defaults survive params -> form -> params", () => {
+  const order = JSON.parse(readFileSync(new URL("tasks/_order.json", CATALOG), "utf8"));
+  for (const name of order) {
+    const schema = loadTask(name);
+    const params = {...structuredClone(schema.defaults), __unknown__: {kept: true}};
+    const back = applyFormValues(params, schema.fields, formValues(schema.fields, params));
+    assert.deepEqual(back.__unknown__, {kept: true}, name);
+    for (const field of schema.fields) {
+      if (Object.prototype.hasOwnProperty.call(values(params, field), "v")) {
+        const stored = values(params, field).v;
+        if (!isOmitted(field, stored)) assert.deepEqual(fieldValue(field, back), stored, `${name}.${field.key}`);
+      }
+    }
+  }
+  function values(params, field) {
+    const parts = field.key.split(".");
+    let current = params;
+    for (const part of parts) {
+      if (current === null || typeof current !== "object" || !(part in current)) return {};
+      current = current[part];
+    }
+    return {v: current};
+  }
+});
+
+test("parseFieldText: int, float, list, int_list, json, with ranges", () => {
+  const int = {key: "n", kind: "int", default: 0, min: 0, max: 10};
+  assert.deepEqual(parseFieldText(int, " 7 "), {ok: true, value: 7});
+  assert.equal(parseFieldText(int, "7.5").ok, false);
+  assert.equal(parseFieldText(int, "").ok, false);
+  assert.equal(parseFieldText(int, "abc").ok, false);
+  assert.deepEqual(parseFieldText(int, "11"), {ok: false, error: "form.err_max", vars: {max: 10}});
+  assert.deepEqual(parseFieldText(int, "-1"), {ok: false, error: "form.err_min", vars: {min: 0}});
+  assert.deepEqual(parseFieldText({key: "f", kind: "float", default: 0}, "0.25"), {ok: true, value: 0.25});
+  assert.equal(parseFieldText({key: "f", kind: "float", default: 0}, "x").ok, false);
+  assert.deepEqual(parseFieldText({key: "l", kind: "list", default: []}, " a \n\n b\r\nc "), {ok: true, value: ["a", "b", "c"]});
+  assert.deepEqual(parseFieldText({key: "l", kind: "list", default: []}, ""), {ok: true, value: []});
+  assert.deepEqual(parseFieldText({key: "i", kind: "int_list", default: []}, "3\n 4 \n"), {ok: true, value: [3, 4]});
+  assert.deepEqual(parseFieldText({key: "i", kind: "int_list", default: []}, "3\nx"), {ok: false, error: "form.err_int_line", vars: {line: 2}});
+  assert.deepEqual(parseFieldText({key: "j", kind: "json", default: null}, ""), {ok: true, value: null});
+  assert.deepEqual(parseFieldText({key: "j", kind: "json", default: null}, '{"30011": 10}'), {ok: true, value: {30011: 10}});
+  assert.equal(parseFieldText({key: "j", kind: "json", default: null}, "{bad").ok, false);
+  assert.deepEqual(parseFieldText({key: "s", kind: "string", default: ""}, " keep spaces "), {ok: true, value: " keep spaces "});
+});
+
+test("formatFieldText is the inverse of parseFieldText for well-formed values", () => {
+  const cases = [
+    [{key: "n", kind: "int", default: 0}, 42],
+    [{key: "f", kind: "float", default: 0}, 0.3],
+    [{key: "l", kind: "list", default: []}, ["招聘许可", "龙门币"]],
+    [{key: "i", kind: "int_list", default: []}, [1, 2, 3]],
+    [{key: "j", kind: "json", default: null}, {a: [1, {b: null}]}],
+    [{key: "j", kind: "json", default: null}, null],
+    [{key: "s", kind: "text", default: ""}, "line 1\nline 2"],
+  ];
+  for (const [field, value] of cases) {
+    assert.deepEqual(parseFieldText(field, formatFieldText(field, value)), {ok: true, value}, field.kind);
+  }
+});
+
+test("multi keeps option order and unknown values; enum values keep their type", () => {
+  const field = {key: "select", kind: "multi", default: [], options: [3, 4, 5, 6].map((value) => ({value, label: label(String(value))}))};
+  assert.deepEqual(toggleMulti(field, [6, 4], 3, true), [3, 4, 6]);
+  assert.deepEqual(toggleMulti(field, [6, 4, 99], 4, false), [6, 99]);
+  assert.deepEqual(toggleMulti(field, null, 5, true), [5]);
+
+  const series = {key: "series", kind: "enum", default: 1, options: [{value: 0, label: label("AUTO")}, {value: "0", label: label("zero")}, {value: true, label: label("yes")}, {value: -1, label: label("-1")}]};
+  assert.equal(enumIndex(series, 0), 0);
+  assert.equal(enumIndex(series, "0"), 1);
+  assert.equal(enumIndex(series, true), 2);
+  assert.equal(enumIndex(series, 1), -1);
+});
+
+test("ordered_multi: stored order first, then the rest; unknown values kept", () => {
+  const field = {key: "facility", kind: "ordered_multi", default: [], options: ["Mfg", "Trade", "Power"].map((value) => ({value, label: label(value)}))};
+  const rows = orderedRows(field, ["Power", "Custom", "Mfg"]);
+  assert.deepEqual(rows.map((row) => [row.value, row.checked]), [["Power", true], ["Custom", true], ["Mfg", true], ["Trade", false]]);
+  assert.equal(rows[1].label, null);
+  rows[3].checked = true;
+  [rows[0], rows[3]] = [rows[3], rows[0]];
+  assert.deepEqual(orderedValue(rows), ["Trade", "Custom", "Mfg", "Power"]);
+});
+
+test("mergeConfig: sections merge key by key, niuza.options per entry, lists replaced", () => {
+  const base = {
+    connection: {preset: "ADB", address: "a", adb_path: "adb", config: ""},
+    timers: {force: false, items: [{enabled: false, time: "01:00"}, {enabled: false, time: "02:00"}]},
+    niuza: {selected: "A", startup_first: false, options: {A: {x: 1}, B: {y: 2}}},
+    client_type: "Official",
+  };
+  const merged = mergeConfig(base, {
+    connection: {address: "b"},
+    timers: {items: [{enabled: true, time: "03:00"}]},
+    niuza: {options: {A: {x: 9}, B: null}},
+    client_type: "YoStarEN",
+  });
+  assert.deepEqual(merged.connection, {preset: "ADB", address: "b", adb_path: "adb", config: ""});
+  assert.deepEqual(merged.timers, {force: false, items: [{enabled: true, time: "03:00"}]});
+  assert.deepEqual(merged.niuza.options, {A: {x: 9}});
+  assert.equal(merged.client_type, "YoStarEN");
+  assert.equal(base.connection.address, "a");
+
+  // A pending patch keeps null deletions so they can still be sent.
+  const pending = mergeConfig({niuza: {options: {B: null}}}, {niuza: {options: {C: {}}}}, true);
+  assert.deepEqual(pending, {niuza: {options: {B: null, C: {}}}});
+  assert.deepEqual(configPatch("instance_options.touch_mode", "ADB"), {instance_options: {touch_mode: "ADB"}});
+});

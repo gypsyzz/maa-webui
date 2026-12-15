@@ -1,0 +1,331 @@
+// Client-side state: catalog, queue, config, run state. Edits change the local model at once and are saved
+// automatically (debounced) with the document's `rev`. Saves run one at a time; edits made while a save is in
+// flight are kept and go out with the next save, so a slow save never overwrites newer edits. A 409 reloads the
+// document from the server and tells the user the change was not applied.
+
+import {errorText, get, post, put} from "./api.js";
+import {t} from "./i18n.js";
+import {clone, jsonEqual} from "./paths.js";
+import {mergeConfig} from "./schema.js";
+import {setSaveState, toast} from "./ui.js";
+
+class Emitter {
+  constructor() {
+    this.listeners = new Map();
+  }
+
+  on(event, listener) {
+    if (!this.listeners.has(event)) this.listeners.set(event, new Set());
+    this.listeners.get(event).add(listener);
+    return () => this.listeners.get(event).delete(listener);
+  }
+
+  emit(event, ...args) {
+    for (const listener of this.listeners.get(event) || []) {
+      try {
+        listener(...args);
+      } catch (error) {
+        console.error(error);
+      }
+    }
+  }
+}
+
+const RETRY_MS = 5000;
+
+// Serializes saves of one document. `step()` performs one save and returns true on success.
+class Saver {
+  constructor(name, step, delay = 450) {
+    this.name = name;
+    this.step = step;
+    this.delay = delay;
+    this.dirty = false;
+    this.timer = null;
+    this.chain = Promise.resolve(true);
+    this.failedOnce = false;
+  }
+
+  touch() {
+    this.dirty = true;
+    setSaveState(this.name, "pending");
+    clearTimeout(this.timer);
+    this.timer = setTimeout(() => this.flush(), this.delay);
+  }
+
+  retryLater() {
+    this.dirty = true;
+    clearTimeout(this.timer);
+    this.timer = setTimeout(() => this.flush(), RETRY_MS);
+  }
+
+  async saveStep() {
+    if (!this.dirty) return true;
+    this.dirty = false;
+    setSaveState(this.name, "saving");
+    let ok = false;
+    try {
+      ok = await this.step();
+    } catch (error) {
+      console.error(error);
+      ok = false;
+    }
+    if (this.dirty && ok) setSaveState(this.name, "pending");
+    else setSaveState(this.name, ok ? "saved" : "failed");
+    return ok;
+  }
+
+  // Save now (after any save in flight). Resolves true when nothing is left unsaved.
+  flush() {
+    clearTimeout(this.timer);
+    this.timer = null;
+    this.chain = this.chain.then(() => this.saveStep(), () => this.saveStep());
+    return this.chain;
+  }
+
+  // Save, then run `fn` with no other save of this document in between.
+  exclusive(fn) {
+    clearTimeout(this.timer);
+    this.timer = null;
+    const run = this.chain.then(async () => {
+      const ok = await this.saveStep();
+      return fn(ok);
+    });
+    this.chain = run.then(() => true, () => true);
+    return run;
+  }
+
+  networkFailure(error) {
+    this.retryLater();
+    if (!this.failedOnce) toast(`${t("msg.save_failed")}: ${errorText(error)}`, "error");
+    this.failedOnce = true;
+  }
+}
+
+// Catalog ----------------------------------------------------------------------------------------------------------
+
+export const catalog = {tasks: {}, order: [], minigames: {categories: [], event_shop_presets: [], entries: []}, i18n: {zh: {}, en: {}}, cli_types: [], problems: []};
+
+export async function loadCatalog() {
+  Object.assign(catalog, await get("/api/catalog"));
+  return catalog;
+}
+
+export function taskSchema(type) {
+  return catalog.tasks[type] || null;
+}
+
+const optionCache = new Map();
+
+// Dynamic option sources (`options_from`), fetched once per page and shared.
+export function optionsFrom(source) {
+  if (!optionCache.has(source)) {
+    const promise = get(`/api/options/${encodeURIComponent(source)}`)
+      .then((doc) => (Array.isArray(doc && doc.options) ? doc.options : []))
+      .catch((error) => {
+        optionCache.delete(source);
+        console.warn(`options ${source}: ${errorText(error)}`);
+        return [];
+      });
+    optionCache.set(source, promise);
+  }
+  return optionCache.get(source);
+}
+
+// Queue --------------------------------------------------------------------------------------------------------------
+
+class QueueStore extends Emitter {
+  constructor() {
+    super();
+    this.tasks = [];
+    this.rev = "";
+    this.saver = new Saver("queue", () => this.save());
+  }
+
+  set(doc) {
+    this.tasks = Array.isArray(doc.tasks) ? doc.tasks : [];
+    this.rev = doc.rev || "";
+  }
+
+  async load() {
+    this.set(await get("/api/queue"));
+    this.emit("reload");
+  }
+
+  find(id) {
+    return this.tasks.find((task) => task.id === id) || null;
+  }
+
+  // Call after changing this.tasks in place.
+  changed() {
+    this.saver.touch();
+    this.emit("change");
+  }
+
+  flush() {
+    return this.saver.flush();
+  }
+
+  async save() {
+    const snapshot = clone(this.tasks);
+    try {
+      const doc = await put("/api/queue", {tasks: snapshot, rev: this.rev});
+      this.rev = doc.rev;
+      this.saver.failedOnce = false;
+      if (!this.saver.dirty && !jsonEqual(doc.tasks, this.tasks)) {
+        this.tasks = doc.tasks;
+        this.emit("reload");
+      }
+      return true;
+    } catch (error) {
+      if (error.status === 0 || error.status >= 500) {
+        this.saver.networkFailure(error);
+        return false;
+      }
+      toast(error.status === 409 ? t("msg.conflict_reloaded") : `${t("msg.save_failed")}: ${errorText(error)}`, error.status === 409 ? "warn" : "error");
+      this.saver.dirty = false;
+      await this.load().catch(() => {});
+      return false;
+    }
+  }
+
+  // After the server changed the queue itself (import): take its document.
+  replace(doc) {
+    this.set(doc);
+    this.saver.dirty = false;
+    this.emit("reload");
+  }
+}
+
+export const queue = new QueueStore();
+
+// Config -------------------------------------------------------------------------------------------------------------
+
+class ConfigStore extends Emitter {
+  constructor() {
+    super();
+    this.doc = {};
+    this.rev = "";
+    this.pending = {};
+    this.saver = new Saver("config", () => this.save());
+  }
+
+  async load() {
+    const doc = await get("/api/config");
+    this.doc = doc.config;
+    this.rev = doc.rev;
+    this.pending = {};
+    this.emit("reload");
+  }
+
+  // Apply a partial update locally and queue it for saving.
+  patch(partial) {
+    this.doc = mergeConfig(this.doc, partial);
+    this.pending = mergeConfig(this.pending, partial, true);
+    this.saver.touch();
+    this.emit("change", partial);
+  }
+
+  flush() {
+    return this.saver.flush();
+  }
+
+  async save() {
+    const sending = this.pending;
+    this.pending = {};
+    if (!Object.keys(sending).length) return true;
+    try {
+      const doc = await put("/api/config", {config: sending, rev: this.rev});
+      this.rev = doc.rev;
+      this.saver.failedOnce = false;
+      const next = mergeConfig(doc.config, this.pending);
+      const changed = !jsonEqual(next, this.doc);
+      this.doc = next;
+      if (changed) this.emit("reload");
+      this.emit("saved", sending);
+      return true;
+    } catch (error) {
+      if (error.status === 0 || error.status >= 500) {
+        this.pending = mergeConfig(sending, this.pending, true);
+        this.saver.networkFailure(error);
+        return false;
+      }
+      toast(error.status === 409 ? t("msg.conflict_reloaded") : `${t("msg.save_failed")}: ${errorText(error)}`, error.status === 409 ? "warn" : "error");
+      this.saver.dirty = false;
+      await this.load().catch(() => {});
+      this.emit("failed", error);
+      return false;
+    }
+  }
+
+  // Take the server's current document (after a run changed config.niuza), keeping edits not yet sent.
+  async refresh() {
+    const doc = await get("/api/config");
+    this.rev = doc.rev;
+    const next = mergeConfig(doc.config, this.pending);
+    if (!jsonEqual(next, this.doc)) {
+      this.doc = next;
+      this.emit("reload");
+    }
+  }
+
+  // Save pending edits, then run `fn` (which may change the config on the server), then pick up the new rev,
+  // all before any other config save goes out.
+  exclusive(fn) {
+    return this.saver.exclusive(async (ok) => {
+      try {
+        return await fn(ok);
+      } finally {
+        await this.refresh().catch(() => {});
+      }
+    });
+  }
+}
+
+export const config = new ConfigStore();
+
+// Run state ------------------------------------------------------------------------------------------------------------
+
+class RunStore extends Emitter {
+  constructor() {
+    super();
+    this.run = {state: "idle", kind: null, label: "", started_at: null, ended_at: null, exit_code: null};
+    this.nextTimer = null;
+    this.boot = null;
+    this.streamConnected = false;
+  }
+
+  get idle() {
+    return this.run.state === "idle";
+  }
+
+  // The run object of a POST response. While the event stream is connected it already delivers every state
+  // change in order, and a response can arrive after a newer event (a stop that ends at once), so it is ignored.
+  fromResponse(run) {
+    if (!this.streamConnected) this.setRun(run);
+  }
+
+  setRun(run) {
+    if (!run || typeof run.state !== "string") return;
+    const previous = this.run;
+    this.run = run;
+    this.emit("run", run, previous);
+  }
+
+  async refresh() {
+    const doc = await get("/api/state");
+    if (doc.boot) this.boot = doc.boot;
+    this.nextTimer = doc.next_timer || null;
+    if (!this.streamConnected) this.setRun(doc.run);
+    this.emit("state", doc);
+  }
+
+  async stop() {
+    try {
+      this.fromResponse(await post("/api/stop"));
+    } catch (error) {
+      toast(errorText(error), "error");
+    }
+  }
+}
+
+export const runState = new RunStore();

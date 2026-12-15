@@ -1,0 +1,86 @@
+// Entry point: load the catalog, config and queue, build the three views and the shared log, start the router.
+
+import {errorText} from "./api.js";
+import {initBadge} from "./badge.js";
+import {h} from "./dom.js";
+import {applyI18n, initI18n, onLangChange, t} from "./i18n.js";
+import {LogStore, LogView} from "./log.js";
+import {Router} from "./router.js";
+import {ShotPanel} from "./shot.js";
+import {catalog, config, loadCatalog, queue, runState} from "./store.js";
+import {FarmView} from "./views/farm.js";
+import {NiuzaView} from "./views/niuza.js";
+import {SettingsView} from "./views/settings.js";
+
+const TITLES = {farm: "nav.farm", niuza: "nav.niuza", settings: "nav.settings"};
+
+function bootError(error) {
+  const message = document.getElementById("boot-message");
+  if (!message) return;
+  message.replaceChildren(h("strong", {text: "MAA WebUI: "}), h("span", {text: errorText(error)}), " ", h("button", {type: "button", class: "btn", text: "Reload", on: {click: () => location.reload()}}));
+  message.classList.add("error-text");
+}
+
+async function boot() {
+  const app = document.getElementById("app");
+  const lang = document.body.dataset.lang === "en" ? "en" : "zh";
+  try {
+    await loadCatalog();
+  } catch (error) {
+    bootError(error);
+    return;
+  }
+  initI18n(catalog.i18n, lang);
+  applyI18n(document);
+  try {
+    await Promise.all([queue.load(), config.load(), runState.refresh().catch(() => {})]);
+  } catch (error) {
+    bootError(error);
+    return;
+  }
+
+  const logStore = new LogStore((run) => runState.setRun(run));
+  logStore.statusListeners.add((connected) => {
+    runState.streamConnected = connected;
+    // Catch up on anything missed while the stream was down.
+    if (!connected) runState.refresh().catch(() => {});
+  });
+  const mainLog = new LogView(logStore);
+  const shot = new ShotPanel();
+  const side = h("aside", {class: "side"}, mainLog.el, shot.el);
+
+  const farm = new FarmView();
+  const niuza = new NiuzaView();
+  const settings = new SettingsView(logStore);
+  const views = {farm, niuza, settings};
+
+  app.replaceChildren(farm.el, niuza.el, settings.el, side);
+  initBadge(document.getElementById("run-badge"), () => niuza.entries);
+
+  const router = new Router(document.getElementById("tabs"), (view, previous) => {
+    if (previous && previous !== "settings") mainLog.saveScroll();
+    app.dataset.view = view;
+    for (const [name, instance] of Object.entries(views)) instance.el.classList.toggle("active", name === view);
+    if (view !== "settings") mainLog.restoreScroll();
+    shot.setActive(view === "farm");
+    if (views[view].onShow) views[view].onShow();
+    document.title = `${t(TITLES[view])} · MAA WebUI`;
+  });
+  router.start(document.body.dataset.initialView);
+  onLangChange(() => (document.title = `${t(TITLES[router.current])} · MAA WebUI`));
+
+  logStore.connect();
+  // next_timer moves on by itself; the run state itself arrives over the event stream.
+  setInterval(() => runState.refresh().catch(() => {}), 60000);
+  // Send pending edits right away when the page goes away (the requests use keepalive).
+  const flushAll = () => {
+    if (queue.saver.dirty) queue.flush();
+    if (config.saver.dirty) config.flush();
+  };
+  document.addEventListener("visibilitychange", () => {
+    if (document.visibilityState === "hidden") flushAll();
+  });
+  window.addEventListener("pagehide", flushAll);
+}
+
+boot();
