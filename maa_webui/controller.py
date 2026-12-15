@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import asyncio
+from collections.abc import Callable
+from datetime import UTC, datetime
 from typing import Any
 
 from . import render
@@ -18,6 +20,7 @@ from .stages import StageSource
 from .store import Store
 from .updates import MaaInfo, update_argvs
 from .util import ApiError, ValidationError
+from .weekdays import NothingScheduled, QueuePlan, plan_queue, task_label
 
 
 class Controller:
@@ -35,7 +38,9 @@ class Controller:
         self.stages = StageSource(self.catalog, self.activity, self.resource, self.maa, lambda: self.store.config["client_type"])
         self.adb = Adb(settings)
         self.screenshots = Screenshots(self.adb)
-        self.scheduler = Scheduler(self.store, self.runner, self.start_queue, self.paths.state_json, interval=settings.scheduler_interval, start_update=self.start_auto_update)
+        # The clock that decides the game day of a queue run (the tasks' `weekdays`); tests replace it.
+        self.clock: Callable[[], datetime] = lambda: datetime.now(UTC)
+        self.scheduler = Scheduler(self.store, self.runner, self.start_queue, self.paths.state_json, interval=settings.scheduler_interval, start_update=self.start_auto_update, plan_queue=self.queue_plan)
         self.store.on_config_change.append(self.scheduler.config_changed)
         self.runner.on_finished.append(self._run_finished)
 
@@ -72,7 +77,7 @@ class Controller:
             raise ApiError(503, f"maa-cli not found ({self.settings.maa_bin}); set MAA_WEBUI_MAA_BIN or run scripts/install.sh")
         return str(found)
 
-    async def _start_maa_run(self, kind: str, label: str, config: dict[str, Any], run_doc: dict[str, Any]) -> dict[str, Any]:
+    async def _start_maa_run(self, kind: str, label: str, config: dict[str, Any], run_doc: dict[str, Any], note: str | None = None) -> dict[str, Any]:
         maa = self._maa()
         self.runner.reserve(kind, label)
         try:
@@ -80,19 +85,28 @@ class Controller:
         except OSError as exc:
             self.runner.release(f"cannot write the maa-cli files: {exc}")
             raise ApiError(500, f"cannot write the maa-cli files: {exc}") from exc
-        names = ", ".join(task.get("name") or task["type"] for task in run_doc["tasks"])
+        if note:
+            self.runner.log(note)
+        names = ", ".join(task_label(task) for task in run_doc["tasks"])
         self.runner.log(f"run ({kind}): {names}")
         await self.runner.launch(render.run_argv(maa), env=self.settings.child_env(), cwd=self.paths.data)
         return self.runner.run_obj()
 
+    def queue_plan(self) -> QueuePlan:
+        """Which enabled tasks a queue run starting now would run (game day of the client type, DESIGN section 5)."""
+        return plan_queue(self.store.tasks, self.store.config["client_type"], self.clock())
+
     async def start_queue(self, trigger: str = "api") -> dict[str, Any]:
         config = self.store.config
-        tasks = self.store.tasks
-        if not any(task["enabled"] for task in tasks):
+        # The game day is taken once, here: a run that goes on past 04:00 keeps the tasks it started with.
+        plan = plan_queue(self.store.tasks, config["client_type"], self.clock())
+        if not plan.run and not plan.skipped:
             raise ApiError(400, "no task is enabled")
-        run_doc = render.render_queue(config, tasks, (await self.catalog.get()).fields_by_type())
-        label = ", ".join(task.get("name") or task["type"] for task in tasks if task["enabled"])
-        return await self._start_maa_run("queue", label, config, run_doc)
+        if not plan.run:
+            raise NothingScheduled(plan)
+        run_doc = render.render_queue(config, plan.run, (await self.catalog.get()).fields_by_type())
+        label = ", ".join(task_label(task) for task in plan.run)
+        return await self._start_maa_run("queue", label, config, run_doc, plan.skipped_line())
 
     async def start_task(self, task_id: Any, startup_first: Any) -> dict[str, Any]:
         if not isinstance(task_id, str) or not task_id:
@@ -104,7 +118,7 @@ class Controller:
             raise ApiError(404, f"no task with id {task_id!r}", "id")
         config = self.store.config
         run_doc = render.render_single(config, task, startup_first, (await self.catalog.get()).fields_by_type())
-        return await self._start_maa_run("task", task["name"] or task["type"], config, run_doc)
+        return await self._start_maa_run("task", task_label(task), config, run_doc)
 
     async def start_niuza(self, value: Any, options: Any, startup_first: Any) -> dict[str, Any]:
         if not isinstance(value, str) or not value:

@@ -87,7 +87,7 @@ def startup_entry() -> dict[str, Any]:
 
 
 def render_queue(config: dict[str, Any], tasks: list[dict[str, Any]], fields: FieldMap | None = None) -> dict[str, Any]:
-    """tasks/run.json for a queue run: enabled tasks in order, plus CloseDown for `post_action: exit_game`."""
+    """tasks/run.json for a queue run: the enabled ones of `tasks` (the caller passes those scheduled for the game day) in order, plus CloseDown for `post_action: exit_game`. `weekdays` is never sent."""
     entries = [task_entry(task, fields) for task in tasks if task.get("enabled")]
     if config["post_action"] == "exit_game" and not (entries and entries[-1]["type"] == "CloseDown"):
         entries.append({"type": "CloseDown", "params": {}})

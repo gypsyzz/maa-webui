@@ -75,7 +75,12 @@ class QueueValidationTest(unittest.TestCase):
         tasks = validate_tasks([{"type": "Fight"}, {"id": "abc", "type": "Mall", "enabled": False}])
         self.assertEqual(tasks[1]["id"], "abc")
         self.assertRegex(tasks[0]["id"], r"^[a-z0-9]{6}$")
-        self.assertEqual(tasks[0], {"id": tasks[0]["id"], "type": "Fight", "name": "", "enabled": True, "params": {}})
+        self.assertEqual(tasks[0], {"id": tasks[0]["id"], "type": "Fight", "name": "", "enabled": True, "weekdays": [1, 2, 3, 4, 5, 6, 7], "params": {}})
+
+    def test_weekdays_sorted_without_duplicates_and_empty_allowed(self) -> None:
+        tasks = validate_tasks([{"type": "Fight", "weekdays": [7, 1, 3, 1]}, {"type": "Mall", "weekdays": []}])
+        self.assertEqual([task["weekdays"] for task in tasks], [[1, 3, 7], []])
+        self.assertEqual(list(tasks[0]), ["id", "type", "name", "enabled", "weekdays", "params"])
 
     def test_errors_carry_paths(self) -> None:
         cases = [
@@ -85,6 +90,14 @@ class QueueValidationTest(unittest.TestCase):
             ([{"type": "Fight", "id": "a"}, {"type": "Fight", "id": "a"}], "tasks.1.id"),
             ([{"type": "Fight", "extra": 1}], "tasks.0.extra"),
             ([{"name": "x"}], "tasks.0.type"),
+            ([{"type": "Fight", "weekdays": [0]}], "tasks.0.weekdays.0"),
+            ([{"type": "Fight", "weekdays": [1, 8]}], "tasks.0.weekdays.1"),
+            ([{"type": "Fight", "weekdays": ["1"]}], "tasks.0.weekdays.0"),
+            ([{"type": "Fight", "weekdays": [True]}], "tasks.0.weekdays.0"),
+            ([{"type": "Fight", "weekdays": [1.0]}], "tasks.0.weekdays.0"),
+            ([{"type": "Fight", "weekdays": "1-7"}], "tasks.0.weekdays"),
+            ([{"type": "Fight", "weekdays": None}], "tasks.0.weekdays"),
+            ([{"type": "Fight", "weekdays": {"1": True}}], "tasks.0.weekdays"),
         ]
         for tasks, field in cases:
             with self.subTest(field=field), self.assertRaises(ValidationError) as ctx:
@@ -136,6 +149,7 @@ class StoreTest(TempDirMixin, unittest.TestCase):
         self.assertEqual([task["enabled"] for task in tasks], [True] * 6 + [False] * 2)
         self.assertEqual(tasks[1]["params"], {"stage": "", "medicine": 0})
         self.assertEqual(len({task["id"] for task in tasks}), 8)
+        self.assertEqual({tuple(task["weekdays"]) for task in tasks}, {(1, 2, 3, 4, 5, 6, 7)})
         stored = json.loads(self.paths.queue_json.read_text())
         self.assertEqual(stored, {"version": 1, "tasks": tasks})
         self.assertEqual(json.loads(self.paths.config_json.read_text()), default_config())
@@ -152,6 +166,19 @@ class StoreTest(TempDirMixin, unittest.TestCase):
         self.assertEqual([task["id"] for task in again.tasks], ids)
         self.assertEqual(again.config, default_config())
         self.assertEqual(json.loads(self.paths.config_json.read_text()), default_config())
+
+    def test_stored_queue_without_weekdays_loads_with_every_day(self) -> None:
+        # Written before the weekday schedule existed: it loads with all seven days, keeps everything else and is not set aside.
+        old = [
+            {"id": "wake01", "type": "StartUp", "name": "", "enabled": True, "params": {"start_game_enabled": True}},
+            {"id": "farm01", "type": "Fight", "name": "CE", "enabled": False, "params": {"stage": "CE-6", "future_key": [1, 2]}},
+        ]
+        write_json(self.paths.queue_json, {"version": 1, "tasks": old})
+        self.assertEqual(self.store.load(), [])
+        expected = [{**task, "weekdays": [1, 2, 3, 4, 5, 6, 7]} for task in old]
+        self.assertEqual(self.store.tasks, expected)
+        self.assertEqual(json.loads(self.paths.queue_json.read_text()), {"version": 1, "tasks": expected})
+        self.assertFalse(any(path.name.startswith("queue.json.invalid-") for path in self.paths.data.iterdir()))
 
     def test_stored_config_without_updates_loads_with_defaults(self) -> None:
         stored = default_config()
@@ -228,9 +255,11 @@ class StoreTest(TempDirMixin, unittest.TestCase):
         self.store.load()
         rev = self.store.queue_rev
         tasks = self.store.tasks[:2]
+        tasks[1]["weekdays"] = [6, 7]
         tasks.append({"type": "Mall", "name": "shop"})
         doc = asyncio.run(self.store.set_tasks(tasks, rev))
         self.assertEqual(len(doc["tasks"]), 3)
+        self.assertEqual([task["weekdays"] for task in doc["tasks"]], [[1, 2, 3, 4, 5, 6, 7], [6, 7], [1, 2, 3, 4, 5, 6, 7]])
         self.assertEqual(doc["tasks"][0]["id"], tasks[0]["id"])
         with self.assertRaises(ApiError) as ctx:
             asyncio.run(self.store.set_tasks(tasks, rev))
@@ -238,6 +267,7 @@ class StoreTest(TempDirMixin, unittest.TestCase):
         imported, _ = parse_task_file('{"tasks": [{"type": "Award"}]}')
         doc = asyncio.run(self.store.import_tasks(imported, "append"))
         self.assertEqual([task["type"] for task in doc["tasks"]], ["StartUp", "Fight", "Mall", "Award"])
+        self.assertEqual((doc["tasks"][1]["weekdays"], doc["tasks"][3]["weekdays"]), ([6, 7], [1, 2, 3, 4, 5, 6, 7]))
         doc = asyncio.run(self.store.import_tasks(imported, "replace"))
         self.assertEqual([task["type"] for task in doc["tasks"]], ["Award"])
         self.assertFalse(any(path.suffix == ".tmp" for path in self.paths.data.iterdir()))

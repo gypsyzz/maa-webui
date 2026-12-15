@@ -5,10 +5,13 @@ import {errorText, post} from "../api.js";
 import {append, clear, h, icon, iconButton, nextId} from "../dom.js";
 import {makeSortable, moveItem} from "../drag.js";
 import {Form, fieldsOfTab} from "../form.js";
-import {L, bindText, onLangChange, t} from "../i18n.js";
+import {L, bindText, onLangChange, t, weekdayName} from "../i18n.js";
 import {clone, isObject} from "../paths.js";
 import {catalog, config, queue, runState, taskSchema} from "../store.js";
 import {confirmDialog, openDialog, promptDialog, toast} from "../ui.js";
+import {WEEKDAYS, setWeekday, taskWeekdays} from "../weekdays.js";
+
+const TABS = ["general", "advanced", "weekdays"];
 
 export function taskLabel(task) {
   if (task.name) return task.name;
@@ -68,17 +71,16 @@ export class FarmView {
     this.headType = h("span", {class: "muted type-tag"});
     this.tabButtons = {};
     const tabs = h("div", {class: "segmented", attrs: {role: "tablist"}});
-    for (const tab of ["general", "advanced", "json"]) {
+    for (const tab of TABS) {
       const button = h("button", {type: "button", class: "seg", id: `farm-tab-${tab}`, attrs: {role: "tab", "aria-controls": "farm-settings-body"}, i18n: `tab.${tab}`, on: {click: () => this.setTab(tab)}});
       this.tabButtons[tab] = button;
       tabs.append(button);
     }
     tabs.addEventListener("keydown", (event) => {
-      const order = ["general", "advanced", "json"];
-      const index = order.indexOf(this.tab);
+      const index = TABS.indexOf(this.tab);
       if (event.key === "ArrowRight" || event.key === "ArrowLeft") {
         event.preventDefault();
-        const next = order[(index + (event.key === "ArrowRight" ? 1 : order.length - 1)) % order.length];
+        const next = TABS[(index + (event.key === "ArrowRight" ? 1 : TABS.length - 1)) % TABS.length];
         this.setTab(next);
         this.tabButtons[next].focus();
       }
@@ -196,7 +198,7 @@ export class FarmView {
     }
     await openDialog({titleKey: "farm.add_task_title", body: list, buttons: [{key: "btn.cancel", value: null}]});
     if (!chosen) return;
-    const task = {id: newTaskId(), type: chosen, name: "", enabled: true, params: clone(catalog.tasks[chosen].defaults || {})};
+    const task = {id: newTaskId(), type: chosen, name: "", enabled: true, weekdays: WEEKDAYS.slice(), params: clone(catalog.tasks[chosen].defaults || {})};
     queue.tasks.push(task);
     queue.changed();
     this.selectedId = task.id;
@@ -335,8 +337,8 @@ export class FarmView {
       return;
     }
     if (!isObject(task.params)) task.params = {};
-    if (this.tab === "json") {
-      this.body.append(this.jsonEditor(task));
+    if (this.tab === "weekdays") {
+      this.body.append(this.weekdayEditor(task));
     } else {
       const schema = taskSchema(task.type);
       const allFields = schema ? schema.fields : [];
@@ -351,36 +353,24 @@ export class FarmView {
     this.renderRun();
   }
 
-  jsonEditor(task) {
-    const area = h("textarea", {class: "input mono json-editor", spellcheck: false, value: JSON.stringify(task.params, null, 2), attrs: {"aria-label": "params"}});
-    const status = h("p", {class: "json-status"});
-    const setStatus = (key, vars, ok) => {
-      bindText(status, key, vars);
-      status.classList.toggle("bad", !ok);
-    };
-    setStatus("json.hint", null, true);
-    area.addEventListener("input", () => {
-      let value;
-      try {
-        value = JSON.parse(area.value);
-      } catch (error) {
-        setStatus("json.invalid", {detail: error.message}, false);
-        area.setAttribute("aria-invalid", "true");
-        return;
-      }
-      if (!isObject(value)) {
-        setStatus("json.not_object", null, false);
-        area.setAttribute("aria-invalid", "true");
-        return;
-      }
-      area.setAttribute("aria-invalid", "false");
-      const live = queue.find(task.id);
-      if (!live) return;
-      live.params = value;
-      queue.changed();
-      setStatus("json.applied", null, true);
-    });
-    return h("div", {class: "json-tab"}, area, status);
+  // 周计划 (the GUI's 启用周计划, for every task): the game days on which Link Start! and timers run this task. All
+  // seven ticked is the default; Run Once ignores the days.
+  weekdayEditor(task) {
+    const days = taskWeekdays(task);
+    const note = h("p", {class: "field-note", i18n: "weekdays.none", hidden: days.length > 0, attrs: {"aria-live": "polite"}});
+    const boxes = h("div", {class: "checks", i18nLabel: "tab.weekdays", attrs: {role: "group"}});
+    for (const day of WEEKDAYS) {
+      const box = h("input", {type: "checkbox", id: nextId(`task-${task.id}-day${day}`), checked: days.includes(day)});
+      box.addEventListener("change", () => {
+        const live = queue.find(task.id);
+        if (!live) return;
+        live.weekdays = setWeekday(taskWeekdays(live), day, box.checked);
+        note.hidden = live.weekdays.length > 0;
+        queue.changed();
+      });
+      boxes.append(h("label", {class: "check", htmlFor: box.id}, box, h("span", {text: weekdayName(day)})));
+    }
+    return h("div", {class: "form"}, boxes, h("p", {class: "help", i18n: "weekdays.help"}), note);
   }
 
   renderPostAction() {
@@ -417,7 +407,10 @@ export class FarmView {
       if (!saved.every(Boolean)) return;
       runState.fromResponse(await post("/api/run", {kind: "queue"}));
     } catch (error) {
-      toast(errorText(error), "error");
+      // Enabled tasks, but none on today's game day (DESIGN section 8): say so in the page's language.
+      const weekday = error.field === "weekdays" && error.body ? error.body.weekday : null;
+      if (WEEKDAYS.includes(weekday)) toast(t("farm.nothing_today", {day: weekdayName(weekday)}), "warn");
+      else toast(errorText(error), "error");
     } finally {
       this.renderRun();
     }

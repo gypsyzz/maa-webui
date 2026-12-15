@@ -384,6 +384,75 @@ class RunApiTest(ApiTestCase):
         self.assertEqual(self.post("/api/run", {"kind": "niuza", "value": "Nope"}).status_code, 404)
 
 
+WEEK = [1, 2, 3, 4, 5, 6, 7]
+WEDNESDAY = datetime(2026, 12, 15, 20, 30, tzinfo=UTC)  # 04:30 on Wednesday 2026-12-16 in China (client type Official)
+
+
+class WeekdaysApiTest(ApiTestCase):
+    def runs(self) -> list[dict[str, Any]]:
+        return [record["run"] for record in self.records() if "run" in record]
+
+    def test_queue_weekdays_default_and_validation(self) -> None:
+        doc = self.client.get("/api/queue").json()
+        self.assertEqual({tuple(task["weekdays"]) for task in doc["tasks"]}, {tuple(WEEK)})
+        tasks = doc["tasks"]
+        tasks[0]["weekdays"] = [7, 1, 1]
+        tasks[1]["weekdays"] = []
+        del tasks[2]["weekdays"]
+        saved = self.put("/api/queue", {"tasks": tasks, "rev": doc["rev"]}).json()
+        self.assertEqual([task["weekdays"] for task in saved["tasks"][:3]], [[1, 7], [], WEEK])
+        for value, field in (([0], "tasks.0.weekdays.0"), ([1, 8], "tasks.0.weekdays.1"), (["2"], "tasks.0.weekdays.0"), ([True], "tasks.0.weekdays.0"), ("1,2", "tasks.0.weekdays"), (None, "tasks.0.weekdays")):
+            with self.subTest(value=value):
+                response = self.put("/api/queue", {"tasks": [dict(tasks[0], weekdays=value)], "rev": saved["rev"]})
+                self.assertEqual((response.status_code, response.json()["field"]), (400, field))
+        self.assertEqual(self.client.get("/api/queue").json()["rev"], saved["rev"])
+
+    def test_queue_run_skips_tasks_not_scheduled_today(self) -> None:
+        self.client.app.state.controller.clock = lambda: WEDNESDAY
+        doc = self.client.get("/api/queue").json()
+        tasks = doc["tasks"]  # StartUp, Fight, Recruit, Infrast, Mall, Award, Roguelike (off), Reclamation (off)
+        tasks[1]["weekdays"] = [6, 7]
+        tasks[2]["name"] = "Hire"
+        tasks[2]["weekdays"] = []
+        tasks[6]["weekdays"] = [1]  # disabled: not mentioned
+        self.put("/api/queue", {"tasks": tasks, "rev": doc["rev"]})
+        config = self.client.get("/api/config").json()
+        self.put("/api/config", {"config": {"post_action": "exit_game"}, "rev": config["rev"]})
+        run = self.post("/api/run", {"kind": "queue"}).json()
+        self.assertEqual(run["label"], "StartUp, Infrast, Mall, Award")
+        self.wait_idle()
+        [rendered] = self.runs()
+        self.assertEqual([task["type"] for task in rendered["tasks"]], ["StartUp", "Infrast", "Mall", "Award", "CloseDown"])
+        self.assertFalse(any("weekdays" in task for task in rendered["tasks"]))
+        texts = [line["text"] for line in self.client.get("/api/log").json()["lines"]]
+        start = texts.index("run (queue): StartUp, Infrast, Mall, Award, CloseDown")
+        self.assertEqual(texts[start - 1], "not scheduled for Wednesday (game day 2026-12-16), skipped: Fight, Hire")
+
+    def test_nothing_scheduled_today(self) -> None:
+        self.client.app.state.controller.clock = lambda: WEDNESDAY
+        doc = self.client.get("/api/queue").json()
+        tasks = [dict(task, weekdays=[6, 7]) for task in doc["tasks"]]
+        doc = self.put("/api/queue", {"tasks": tasks, "rev": doc["rev"]}).json()
+        config = self.client.get("/api/config").json()
+        self.put("/api/config", {"config": {"post_action": "exit_game"}, "rev": config["rev"]})
+        response = self.post("/api/run", {"kind": "queue"})
+        self.assertEqual(response.status_code, 400)
+        self.assertEqual(response.json(), {"error": "no enabled task is scheduled for Wednesday (game day 2026-12-16); nothing was started", "field": "weekdays", "weekday": 3, "game_day": "2026-12-16"})
+        self.assertEqual(self.client.get("/api/state").json()["run"]["state"], "idle")
+        self.assertEqual(self.runs(), [])  # nothing started, not even the CloseDown of post_action
+        # Running one task once and 牛杂 runs do not look at the days.
+        run = self.post("/api/run", {"kind": "task", "id": tasks[1]["id"], "startup_first": False})
+        self.assertEqual((run.status_code, run.json()["label"]), (200, "Fight"))
+        self.wait_idle()
+        self.assertEqual(self.runs()[-1]["tasks"], [{"type": "Fight", "params": {"stage": "", "medicine": 0}}])
+        self.assertEqual(self.post("/api/run", {"kind": "niuza", "value": "GreenTicket@Store@Begin"}).status_code, 200)
+        self.wait_idle()
+        self.assertEqual(len(self.runs()), 2)
+        # No enabled task at all keeps its own message.
+        self.put("/api/queue", {"tasks": [dict(task, enabled=False) for task in tasks], "rev": doc["rev"]})
+        self.assertEqual(self.post("/api/run", {"kind": "queue"}).json(), {"error": "no task is enabled"})
+
+
 class MissingMaaTest(ApiTestCase):
     def setUp(self) -> None:
         self.settings_overrides = {"maa_bin": "/nonexistent/maa"}

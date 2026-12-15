@@ -38,10 +38,11 @@ class ProfileTest(unittest.TestCase):
 
 
 class RunFileTest(unittest.TestCase):
+    # `weekdays` decides whether the controller passes a task in (tests/test_weekdays.py); it is never rendered.
     tasks = [
-        {"id": "a", "type": "StartUp", "name": "", "enabled": True, "params": {"start_game_enabled": True}},
-        {"id": "b", "type": "Fight", "name": "Daily", "enabled": True, "params": {"stage": "1-7"}},
-        {"id": "c", "type": "Mall", "name": "", "enabled": False, "params": {}},
+        {"id": "a", "type": "StartUp", "name": "", "enabled": True, "weekdays": [1, 2, 3, 4, 5, 6, 7], "params": {"start_game_enabled": True}},
+        {"id": "b", "type": "Fight", "name": "Daily", "enabled": True, "weekdays": [6, 7], "params": {"stage": "1-7"}},
+        {"id": "c", "type": "Mall", "name": "", "enabled": False, "weekdays": [], "params": {}},
     ]
 
     def test_queue_only_enabled_in_order_without_empty_names(self) -> None:

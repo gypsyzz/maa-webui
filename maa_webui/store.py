@@ -11,7 +11,7 @@ from collections.abc import Awaitable, Callable
 from pathlib import Path
 from typing import Any
 
-from .constants import CLIENT_TYPES, CONNECTION_PRESETS, DEFAULT_QUEUE, POST_ACTIONS, TASK_TYPES, TIMER_COUNT, TOUCH_MODES, UI_LANGS, UPDATE_INTERVAL_HOURS
+from .constants import CLIENT_TYPES, CONNECTION_PRESETS, DEFAULT_QUEUE, POST_ACTIONS, TASK_TYPES, TIMER_COUNT, TOUCH_MODES, UI_LANGS, UPDATE_INTERVAL_HOURS, WEEKDAYS
 from .settings import Paths
 from .util import ApiError, ValidationError, atomic_write_json, content_rev, deep_copy, is_int, now_local, read_json
 
@@ -189,15 +189,25 @@ def new_task_id(existing: set[str]) -> str:
             return candidate
 
 
+def _weekdays(value: Any, path: str) -> list[int]:
+    """A task's `weekdays`: ISO weekday numbers, returned sorted and without duplicates. An empty list is valid (never in the queue)."""
+    if not isinstance(value, list):
+        raise ValidationError(f"{path} must be a list of weekday numbers, 1 (Monday) to 7 (Sunday)", path)
+    for index, day in enumerate(value):
+        if not (is_int(day) and day in WEEKDAYS):
+            raise ValidationError(f"{path}.{index} must be a weekday number, 1 (Monday) to 7 (Sunday)", f"{path}.{index}")
+    return sorted(set(value))
+
+
 def validate_tasks(tasks: Any, path: str = "tasks") -> list[dict[str, Any]]:
-    """Validate a task list. Missing `id`s are assigned, missing `name`/`enabled`/`params` get their defaults."""
+    """Validate a task list. Missing `id`s are assigned, missing `name`/`enabled`/`weekdays`/`params` get their defaults."""
     if not isinstance(tasks, list):
         raise ValidationError(f"{path} must be a list", path)
     result: list[dict[str, Any]] = []
     seen: set[str] = set()
     for index, task in enumerate(tasks):
         task_path = f"{path}.{index}"
-        _obj(task, task_path, ("id", "type", "name", "enabled", "params"), ("type",))
+        _obj(task, task_path, ("id", "type", "name", "enabled", "weekdays", "params"), ("type",))
         task_id = task.get("id")
         if task_id not in (None, ""):
             if not isinstance(task_id, str) or not _ID_RE.match(task_id):
@@ -211,9 +221,10 @@ def validate_tasks(tasks: Any, path: str = "tasks") -> list[dict[str, Any]]:
         _str(name, f"{task_path}.name")
         enabled = task.get("enabled", True)
         _bool(enabled, f"{task_path}.enabled")
+        weekdays = _weekdays(task.get("weekdays", list(WEEKDAYS)), f"{task_path}.weekdays")
         params = task.get("params", {})
         _obj(params, f"{task_path}.params")
-        result.append({"id": task_id or "", "type": task["type"], "name": name, "enabled": enabled, "params": deep_copy(params)})
+        result.append({"id": task_id or "", "type": task["type"], "name": name, "enabled": enabled, "weekdays": weekdays, "params": deep_copy(params)})
     for task in result:
         if not task["id"]:
             task["id"] = new_task_id(seen)

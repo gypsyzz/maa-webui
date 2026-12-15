@@ -67,12 +67,13 @@ Read by the app; `scripts/run.sh` loads them from `local.env`.
 ## 4. `queue.json`
 
 ```json
-{"version": 1, "tasks": [{"id": "k3f9a1", "type": "Fight", "name": "", "enabled": true, "params": {"stage": "1-7"}}]}
+{"version": 1, "tasks": [{"id": "k3f9a1", "type": "Fight", "name": "", "enabled": true, "weekdays": [1, 2, 3, 4, 5, 6, 7], "params": {"stage": "1-7"}}]}
 ```
 
 - `id`: short random string, unique in the list, stable across edits.
 - `type`: one of the maa-cli task types (section 6).
 - `name`: empty means "show the localized type label".
+- `weekdays`: the game days on which queue runs include the task (the GUI's 周计划, here on every task): ISO weekday numbers, 1 (Monday) to 7 (Sunday), stored sorted and without duplicates. Default all seven, which is the "no schedule" state. An empty list is valid: queue runs never include the task. The game day is the client type's server time with the day changing at 04:00 (6.4), as in the GUI. A task without the key gets all seven: a `queue.json` from an older version loads that way (and is written back; it is not set aside), as do new, seeded and imported tasks and tasks sent to `PUT /api/queue` without it. Any other value is rejected with the field path (`tasks.<i>.weekdays` or `tasks.<i>.weekdays.<j>`). It is never sent to MaaCore.
 - `params`: stored as given; keys the catalog does not know are kept. Section 5 lists the two cases in which a stored param is not sent to MaaCore.
 - First start seeds the GUI's default list, in this order: StartUp, Fight, Recruit, Infrast, Mall, Award, Roguelike, Reclamation; the last two disabled. Params come from each type's catalog `defaults`.
 
@@ -86,12 +87,13 @@ Read by the app; `scripts/run.sh` loads them from `local.env`.
 {"client_type": "<config.client_type>", "tasks": [{"type": "Fight", "name": "…", "params": {…}}]}
 ```
 
-- Only enabled tasks, in order. `name` is left out when empty. No `startup` / `closedown` top-level keys.
+- Only enabled tasks whose `weekdays` contain the game day (section 4), in order. The day is taken once, when the run starts: a run that goes on past 04:00 keeps its tasks. `name` is left out when empty; `weekdays` is never written. No `startup` / `closedown` top-level keys.
+- Enabled tasks left out for the day get one runner line before `run (queue): …`, naming the day and the tasks: `not scheduled for Wednesday (game day 2026-12-16), skipped: Fight, Hire` (task name, else type). The run label lists only the tasks that run. When tasks are enabled but none is scheduled for the day, nothing is rendered or started, not even the `post_action` CloseDown: `POST /api/run` answers with an error (section 8), a timer logs a warning (section 10).
 - A param whose catalog field has a `show_if` that is currently false is left out of the rendered task; it stays in `queue.json`. So a value set for one mode is never sent in another mode. Params without a catalog field are always sent. The same applies to `build: task` 牛杂 entries.
-- A param whose value its catalog field's `omit` rule drops (6.1) is left out too, so the renderer drops the same keys the form drops on save, also for params that came in through the raw-JSON tab, a task-file import or the API. Example: Fight `times: 0` is not sent, because to MaaCore an absent `times` means no limit and `0` means zero battles. `show_if` conditions and `omit` values are read from the stored params before anything is left out; a parent object that a removal leaves empty is removed with it, as in the form.
+- A param whose value its catalog field's `omit` rule drops (6.1) is left out too, so the renderer drops the same keys the form drops on save, also for params that came in through a task-file import or the API. Example: Fight `times: 0` is not sent, because to MaaCore an absent `times` means no limit and `0` means zero battles. `show_if` conditions and `omit` values are read from the stored params before anything is left out; a parent object that a removal leaves empty is removed with it, as in the form.
 - maa-cli itself copies `client_type` into StartUp, Fight and CloseDown params; the renderer does not.
 - `post_action: exit_game` appends `{"type": "CloseDown", "params": {}}` unless the last task already is a CloseDown. Applies to queue runs only.
-- One-off run of a single task: that task alone; with `startup_first`, a `{"type": "StartUp", "params": {"start_game_enabled": true}}` in front.
+- One-off run of a single task: that task alone, whatever its `enabled` and `weekdays`; with `startup_first`, a `{"type": "StartUp", "params": {"start_game_enabled": true}}` in front. 牛杂 runs do not look at `weekdays` either.
 - Child command: `<maa> run run -p default --batch`, with `MAA_CONFIG_DIR=<data>/maa` and `MAA_STATE_DIR=<data>/state` added to the environment.
 
 ## 6. Catalog
@@ -126,7 +128,7 @@ Top level:
 - `label`: the GUI's name for the task in both languages.
 - `addable`: shown in the add-task picker. Diagnostic types (SingleStep, VideoRecognition) are `false`.
 - `defaults`: full params object for a newly added task. It must be valid for MaaCore as it stands.
-- `fields`: ordered; the form shows them in this order inside their tab. Deprecated or inert MaaCore params get no field; they can still be set in the raw-JSON tab.
+- `fields`: ordered; the form shows them in this order inside their tab. Deprecated or inert MaaCore params get no field. Params without a field can only arrive through a task-file import or the API (`PUT /api/queue`); the form keeps them and the renderer sends them (section 5).
 - `catalog/tasks/_order.json`: JSON array of type names, the order of the add-task picker.
 
 Field:
@@ -242,7 +244,7 @@ JSON in, JSON out. Errors: `{"error": "message", "field": "optional.path"}` with
 | `GET /api/queue` | | `{"tasks": [...], "rev": "hash"}` |
 | `PUT /api/queue` | `{"tasks": [...], "rev": "hash"}` | new `{"tasks", "rev"}`; 409 when `rev` is stale |
 | `POST /api/queue/import` | `{"text": "<maa-cli task JSON>", "mode": "append|replace"}` | new `{"tasks", "rev"}` |
-| `POST /api/run` | `{"kind": "queue"}`, `{"kind": "task", "id": "", "startup_first": false}`, `{"kind": "niuza", "value": "", "options": {}, "startup_first": false}` | the `run` object; 409 when a run is active |
+| `POST /api/run` | `{"kind": "queue"}`, `{"kind": "task", "id": "", "startup_first": false}`, `{"kind": "niuza", "value": "", "options": {}, "startup_first": false}` | the `run` object; 409 when a run is active. `queue`: 400 when no task is enabled; 400 with `"field": "weekdays"` plus `"weekday"` (1-7) and `"game_day"` (`YYYY-MM-DD`) when tasks are enabled but none is scheduled for the game day (section 5) |
 | `POST /api/stop` | | the `run` object |
 | `GET /api/niuza` | | `{"entries": [entry + {"usable": bool, "reason": ""}], "fetched_at": iso or null, "source": "remote|cache|none"}` |
 | `POST /api/niuza/refresh` | | same as `GET /api/niuza`, after fetching |
@@ -279,6 +281,7 @@ Response headers on everything: `X-Content-Type-Options: nosniff`, `Referrer-Pol
 - Wakes every 20 s, and at once when a run ends. A timer fires when it is enabled, the local `HH:MM` matches, and that date+time slot has not fired yet (kept in `state.json`).
 - Idle: start the queue. Busy: skip and log one line, unless `timers.force` is true: then stop the current run, wait for idle, start the queue.
 - A running `update` (manual or automatic) is never interrupted, not even with `timers.force`: the timer is deferred, with one log line, and starts the queue (one more line) at the first tick after the update has ended. If the update still runs 30 minutes after the timer fired, the timer is dropped with a log line. If another run has started by the time the update ends, the ordinary busy rule above applies. One deferral at a time; a later timer replaces it. Waiting never blocks the tick.
+- A timer that fires on a game day for which no enabled task is scheduled (section 5) logs one warning, `timer HH:MM: no enabled task is scheduled for <Weekday> (game day <YYYY-MM-DD>); nothing was started`, and does nothing else: it does not stop a run (`timers.force`), wait for an update or start anything. A deferred timer that comes due on such a day ends the same way.
 - `next_timer` in `/api/state` is the next enabled slot.
 - Automatic updates (`updates.auto`): a run of kind `update`, label `auto`, executing target `all` (section 9) after a first log line saying it is the automatic update. It is due `interval_hours` after the anchor and starts at the first tick where it is due, the runner is idle and no timer is deferred; it never starts while a run is active.
 - The anchor is set to the current time (to the second) when the option is switched on, and again when an automatic update ends, whatever its result. One that cannot start at all (no maa-cli) counts as ended, with a log line, so it is not retried on every tick. Changing the interval keeps the anchor. Switching off clears it; switching on again sets a new one.
@@ -289,7 +292,7 @@ Response headers on everything: `X-Content-Type-Options: nosniff`, `Referrer-Pol
 
 - One page with three views switched in place from a top bar, like the GUI's tabs: 一键长草, 牛杂, 设置, plus a run-state badge. Switching does not reload: the log keeps its scroll position and half-edited forms are kept. Each view has its own URL (`/`, `/niuza`, `/settings`) through the History API, so refresh, back/forward and bookmarks work.
 - One log panel and one event stream are shared by the 一键长草 and 牛杂 views.
-- 一键长草: three columns. Left: task checklist (checkbox, name, select to edit, drag to reorder), 全选 / 清空 / 反选, add / rename / duplicate / delete, 任务完成后, and the Link Start! / 停止 button. Middle: settings of the selected task with 常规设置 / 高级设置 / JSON tabs. Right: log, and a collapsible screenshot panel. Columns stack on narrow screens.
+- 一键长草: three columns. Left: task checklist (checkbox, name, select to edit, drag to reorder), 全选 / 清空 / 反选, add / rename / duplicate / delete, 任务完成后, and the Link Start! / 停止 button. Middle: settings of the selected task with 常规设置 / 高级设置 / 周计划 tabs. 周计划 has seven checkboxes, Monday first, all ticked for a task that has no schedule, the GUI's hint that the days follow game time (04:00 day change), and a note when no day is ticked; changes save like every other queue edit. When Link Start! finds nothing scheduled today, the page says so in its own language, naming the day. Right: log, and a collapsible screenshot panel. Columns stack on narrow screens.
 - 牛杂: entry list by category on the left, tip + options + start button in the middle, log on the right. Entries that spend currency ask for confirmation.
 - 设置: sections 连接设置, 游戏设置, 定时执行, 性能设置, 软件更新, 界面设置.
 - The form renderer is generic over the field format of 6.1. It edits only the keys named by fields and never drops unknown keys.

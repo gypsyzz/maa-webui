@@ -762,29 +762,6 @@ textarea.input {
   background: var(--region);
 }
 
-.json-tab {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-  height: 100%;
-}
-
-.json-editor {
-  flex: 1 1 auto;
-  min-height: 320px;
-  resize: vertical;
-}
-
-.json-status {
-  margin: 0;
-  font-size: 12px;
-  color: var(--success);
-}
-
-.json-status.bad {
-  color: var(--danger);
-}
-
 /* Generic form ---------------------------------------------------------------------------------------------------- */
 
 .form {

@@ -33,6 +33,9 @@ POST_ACTIONS: tuple[str, ...] = ("none", "exit_game")
 UI_LANGS: tuple[str, ...] = ("zh", "en")
 TIMER_COUNT = 8
 
+# A task's `weekdays` (DESIGN section 4): ISO weekday numbers, 1 = Monday … 7 = Sunday. New tasks get all seven.
+WEEKDAYS: tuple[int, ...] = (1, 2, 3, 4, 5, 6, 7)
+
 # First-start queue (DESIGN section 4): type and enabled flag.
 DEFAULT_QUEUE: tuple[tuple[str, bool], ...] = (
     ("StartUp", True),

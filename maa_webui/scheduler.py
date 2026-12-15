@@ -15,6 +15,7 @@ from typing import Any
 from .runner import Busy, Runner
 from .store import Store
 from .util import ApiError, atomic_write_json, iso, now_local, read_json
+from .weekdays import NothingScheduled, QueuePlan
 
 log = logging.getLogger("maa_webui.scheduler")
 
@@ -48,6 +49,7 @@ class Scheduler:
         clock: Callable[[], datetime] = now_local,
         start_update: Callable[[], Awaitable[Any]] | None = None,
         defer_limit: float = DEFER_LIMIT,
+        plan_queue: Callable[[], QueuePlan] | None = None,
     ) -> None:
         self.store = store
         self.runner = runner
@@ -57,6 +59,8 @@ class Scheduler:
         self.interval = interval
         self.clock = clock
         self.defer_limit = defer_limit
+        # What a queue run starting now would run: a timer on a game day with nothing scheduled does nothing at all.
+        self.plan_queue = plan_queue
         self.fired: list[str] = []
         # Automatic updates are due `interval_hours` after the anchor (set on switch-on and after each automatic update).
         self.update_anchor: datetime | None = None
@@ -152,7 +156,17 @@ class Scheduler:
         await self._fire(hhmm, now)
         return True
 
+    def _nothing_today(self, hhmm: str) -> bool:
+        """Enabled tasks exist but none is scheduled for this game day: one warning, and the timer neither stops, defers nor starts a run."""
+        plan = self.plan_queue() if self.plan_queue else None
+        if plan is None or not plan.nothing_today:
+            return False
+        self.runner.log(f"timer {hhmm}: {plan.nothing_today_text()}", "warn")
+        return True
+
     async def _fire(self, hhmm: str, now: datetime) -> None:
+        if self._nothing_today(hhmm):
+            return
         force = self.store.config["timers"]["force"]
         if not self.runner.idle:
             if self.runner.kind == "update":
@@ -172,6 +186,8 @@ class Scheduler:
     async def _start_queue(self, hhmm: str) -> None:
         try:
             await self.start_queue("timer")
+        except NothingScheduled as exc:
+            self.runner.log(f"timer {hhmm}: {exc.message}", "warn")
         except ApiError as exc:
             self.runner.log(f"timer {hhmm}: {exc.message}", "error")
 
@@ -181,6 +197,8 @@ class Scheduler:
         hhmm, deadline = self.deferred
         if self.runner.idle:
             self.deferred = None
+            if self._nothing_today(hhmm):
+                return
             self.runner.log(f"timer {hhmm}: the update has ended; starting the task queue")
             await self._start_queue(hhmm)
         elif self.runner.kind != "update":
