@@ -197,6 +197,8 @@ class ConfigQueueApiTest(ApiTestCase):
         self.assertEqual(bad.status_code, 400)
         self.assertEqual(bad.json()["field"], "timers.items.0.time")
         self.assertEqual(self.put("/api/config", {"config": {"x": 1}, "rev": new["rev"]}).json()["field"], "x")
+        legacy = self.put("/api/config", {"config": {"static_options": {"cpu_ocr": True}}, "rev": new["rev"]})
+        self.assertEqual((legacy.status_code, legacy.json()["field"]), (400, "static_options.cpu_ocr"))
         self.assertEqual(self.put("/api/config", {"config": {}}).json()["field"], "rev")
         self.assertEqual(self.client.get("/").context["lang"], "en")
 
@@ -281,7 +283,7 @@ class RunApiTest(ApiTestCase):
         self.assertEqual(record["run"]["tasks"][1]["name"], "Daily")
         self.assertEqual(record["run"]["tasks"][1]["params"], {"stage": "", "medicine": 0})
         self.assertEqual(self.client.get("/api/queue").json()["tasks"][1]["params"]["drops"], {"30012": 5})
-        self.assertEqual(record["profile"]["static_options"], {"cpu_ocr": True, "gpu_ocr": 0})
+        self.assertEqual(record["profile"]["static_options"], {"gpu_ocr": 0})
         self.assertNotIn("config", record["profile"]["connection"])
         texts = [line["text"] for line in self.client.get("/api/log").json()["lines"]]
         self.assertIn("Daily Completed", texts)

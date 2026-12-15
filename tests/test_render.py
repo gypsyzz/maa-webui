@@ -23,10 +23,18 @@ class ProfileTest(unittest.TestCase):
                 "static_options": {"cpu_ocr": True},
             },
         )
-        config = merge_config(default_config(), {"connection": {"config": "CompatPOSIXShell"}, "static_options": {"cpu_ocr": False, "gpu_ocr": 1}})
+        config = merge_config(default_config(), {"connection": {"config": "CompatPOSIXShell"}, "static_options": {"gpu_ocr": 1}})
         profile = render.render_profile(config)
         self.assertEqual(profile["connection"]["config"], "CompatPOSIXShell")
-        self.assertEqual(profile["static_options"], {"cpu_ocr": False, "gpu_ocr": 1})
+        self.assertEqual(profile["static_options"], {"gpu_ocr": 1})
+
+    def test_ocr_on_cpu_or_gpu_never_both(self) -> None:
+        # maa-cli treats cpu_ocr and gpu_ocr as alternatives; GPU index 0 is a real GPU, not "off".
+        self.assertEqual(render.render_profile(default_config())["static_options"], {"cpu_ocr": True})
+        for index in (0, 1):
+            with self.subTest(gpu_ocr=index):
+                config = merge_config(default_config(), {"static_options": {"gpu_ocr": index}})
+                self.assertEqual(render.render_profile(config)["static_options"], {"gpu_ocr": index})
 
 
 class RunFileTest(unittest.TestCase):

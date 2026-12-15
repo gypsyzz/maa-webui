@@ -17,6 +17,7 @@ class ConfigValidationTest(unittest.TestCase):
         config = validate_config(default_config())
         self.assertEqual(len(config["timers"]["items"]), 8)
         self.assertEqual(config["connection"]["preset"], "ADB")
+        self.assertEqual(config["static_options"], {"gpu_ocr": None})
 
     def test_unknown_top_level_key_rejected(self) -> None:
         with self.assertRaises(ValidationError) as ctx:
@@ -29,6 +30,7 @@ class ConfigValidationTest(unittest.TestCase):
             ({"instance_options": {"adb_lite_enabled": "yes"}}, "instance_options.adb_lite_enabled"),
             ({"static_options": {"gpu_ocr": True}}, "static_options.gpu_ocr"),
             ({"static_options": {"gpu_ocr": -1}}, "static_options.gpu_ocr"),
+            ({"static_options": {"cpu_ocr": True}}, "static_options.cpu_ocr"),  # legacy key: only a stored config loses it on load
             ({"client_type": "CN"}, "client_type"),
             ({"post_action": "shutdown"}, "post_action"),
             ({"timers": {"items": []}}, "timers.items"),
@@ -48,7 +50,7 @@ class ConfigValidationTest(unittest.TestCase):
         merged = merge_config(default_config(), {"connection": {"address": "192.0.2.10:5555"}, "static_options": {"gpu_ocr": 0}})
         self.assertEqual(merged["connection"]["address"], "192.0.2.10:5555")
         self.assertEqual(merged["connection"]["preset"], "ADB")
-        self.assertEqual(merged["static_options"], {"cpu_ocr": True, "gpu_ocr": 0})
+        self.assertEqual(merged["static_options"], {"gpu_ocr": 0})
 
     def test_niuza_options_merge_per_entry(self) -> None:
         config = merge_config(default_config(), {"niuza": {"options": {"a": {"x": 1}, "b": {"y": 2}}}})
@@ -137,6 +139,28 @@ class StoreTest(TempDirMixin, unittest.TestCase):
         self.assertEqual(again.load(), [])
         self.assertEqual([task["id"] for task in again.tasks], ids)
         self.assertEqual(again.config, default_config())
+        self.assertEqual(json.loads(self.paths.config_json.read_text()), default_config())
+
+    def test_legacy_cpu_ocr_dropped_on_load_and_written_back(self) -> None:
+        # Older versions stored static_options.cpu_ocr; such a config must load with every other setting kept, not be set aside.
+        absent = object()
+        for cpu_ocr in (True, False):
+            for gpu_ocr in (None, 0, 2, absent):
+                with self.subTest(cpu_ocr=cpu_ocr, gpu_ocr=gpu_ocr):
+                    stored = default_config()
+                    stored["connection"]["address"] = "192.0.2.10:5555"
+                    stored["timers"]["items"][2] = {"enabled": True, "time": "07:30"}
+                    stored["static_options"] = {"cpu_ocr": cpu_ocr} if gpu_ocr is absent else {"cpu_ocr": cpu_ocr, "gpu_ocr": gpu_ocr}
+                    write_json(self.paths.config_json, stored)
+                    store = Store(self.paths, self.catalog.task_defaults)
+                    self.assertEqual(store.load(), [])
+                    expected = default_config()
+                    expected["connection"]["address"] = "192.0.2.10:5555"
+                    expected["timers"]["items"][2] = {"enabled": True, "time": "07:30"}
+                    expected["static_options"] = {"gpu_ocr": None if gpu_ocr is absent else gpu_ocr}
+                    self.assertEqual(store.config, expected)
+                    self.assertEqual(json.loads(self.paths.config_json.read_text()), expected)
+                    self.assertFalse(any(path.name.startswith("config.json.invalid-") for path in self.paths.data.iterdir()))
 
     def test_invalid_config_set_aside(self) -> None:
         write_json(self.paths.config_json, {"bogus": True})

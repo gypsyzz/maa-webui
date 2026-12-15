@@ -8,19 +8,21 @@ from typing import Any
 from .settings import Paths
 from .util import atomic_write_json, deep_copy, get_path, has_path, json_equal, remove_path
 
-PROFILE_SECTIONS = ("connection", "instance_options", "static_options")
+PROFILE_SECTIONS = ("connection", "instance_options")
 
 # Catalog fields per task type, used to leave out params whose `show_if` is false or whose value `omit` drops.
 FieldMap = Mapping[str, list[dict[str, Any]]]
 
 
 def render_profile(config: dict[str, Any]) -> dict[str, Any]:
-    """profiles/default.json: the three sections copied over, without empty strings and nulls."""
+    """profiles/default.json: connection and instance_options copied over without empty strings and nulls; static_options is CPU or GPU OCR, never both."""
     profile: dict[str, Any] = {}
     for section in PROFILE_SECTIONS:
         values = {key: deep_copy(value) for key, value in config[section].items() if value is not None and value != ""}
         if values:
             profile[section] = values
+    gpu = config["static_options"]["gpu_ocr"]
+    profile["static_options"] = {"cpu_ocr": True} if gpu is None else {"gpu_ocr": gpu}
     return profile
 
 

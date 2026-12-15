@@ -42,7 +42,7 @@ Read by the app; `scripts/run.sh` loads them from `local.env`.
   "version": 1,
   "connection": {"preset": "ADB", "adb_path": "adb", "address": "127.0.0.1:5555", "config": ""},
   "instance_options": {"touch_mode": "MaaTouch", "deployment_with_pause": false, "adb_lite_enabled": false, "kill_adb_on_exit": false},
-  "static_options": {"cpu_ocr": true, "gpu_ocr": null},
+  "static_options": {"gpu_ocr": null},
   "client_type": "Official",
   "post_action": "none",
   "timers": {"force": false, "items": [{"enabled": false, "time": "07:00"}]},
@@ -53,7 +53,7 @@ Read by the app; `scripts/run.sh` loads them from `local.env`.
 
 - `connection.preset`: `ADB`, `PlayCover`, `MuMuPro`, `Waydroid`. `connection.config` empty means "let maa-cli pick".
 - `instance_options.touch_mode`: `ADB`, `MiniTouch`, `MaaTouch`, `MacPlayTools`, `MaaFwAdb`.
-- `static_options.gpu_ocr`: `null` (off) or a GPU index.
+- `static_options.gpu_ocr`: `null` (OCR on the CPU) or a GPU index (integer >= 0, OCR on that GPU). There is no separate CPU switch: maa-cli treats `cpu_ocr` and `gpu_ocr` as alternatives. A stored config from an older version that still has `static_options.cpu_ocr` loses that key on load and is written back; the API rejects it like any unknown key.
 - `client_type`: `Official`, `Bilibili`, `txwy`, `YoStarEN`, `YoStarJP`, `YoStarKR`.
 - `post_action`: `none` or `exit_game`.
 - `timers.items`: always exactly 8 entries; `time` is `HH:MM`, host local time.
@@ -74,7 +74,7 @@ Read by the app; `scripts/run.sh` loads them from `local.env`.
 
 ## 5. Rendering (config + queue → maa-cli files)
 
-`profiles/default.json`: `connection`, `instance_options`, `static_options` copied over; empty strings and `null` values are left out.
+`profiles/default.json`: `connection` and `instance_options` copied over; empty strings and `null` values are left out. `static_options` is derived from `gpu_ocr`: `null` gives `{"cpu_ocr": true}`, an index gives `{"gpu_ocr": <index>}` without `cpu_ocr`, so maa-cli never sees both.
 
 `tasks/run.json`:
 

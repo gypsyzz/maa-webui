@@ -282,7 +282,7 @@ export class SettingsView {
       h("p", {class: "field-error", hidden: true}),
       h("p", {class: "help", i18n: "settings.performance.gpu_help"}),
     );
-    return this.section("performance", this.check("static_options.cpu_ocr", "settings.performance.cpu_ocr", "settings.performance.cpu_ocr_help"), gpuRow);
+    return this.section("performance", gpuRow);
   }
 
   updateSection() {

@@ -28,7 +28,7 @@ def default_config() -> dict[str, Any]:
         "version": CONFIG_VERSION,
         "connection": {"preset": "ADB", "adb_path": "adb", "address": "127.0.0.1:5555", "config": ""},
         "instance_options": {"touch_mode": "MaaTouch", "deployment_with_pause": False, "adb_lite_enabled": False, "kill_adb_on_exit": False},
-        "static_options": {"cpu_ocr": True, "gpu_ocr": None},
+        "static_options": {"gpu_ocr": None},
         "client_type": "Official",
         "post_action": "none",
         "timers": {"force": False, "items": [{"enabled": False, "time": f"{index * 3:02d}:00"} for index in range(TIMER_COUNT)]},
@@ -72,12 +72,14 @@ def _enum(value: Any, path: str, choices: tuple[str, ...]) -> None:
 _SECTIONS: dict[str, tuple[str, ...]] = {
     "connection": ("preset", "adb_path", "address", "config"),
     "instance_options": ("touch_mode", "deployment_with_pause", "adb_lite_enabled", "kill_adb_on_exit"),
-    "static_options": ("cpu_ocr", "gpu_ocr"),
+    "static_options": ("gpu_ocr",),
     "timers": ("force", "items"),
     "niuza": ("selected", "startup_first", "options"),
     "ui": ("lang",),
 }
 _TOP_KEYS: tuple[str, ...] = ("version", "connection", "instance_options", "static_options", "client_type", "post_action", "timers", "niuza", "ui")
+# Keys that older versions stored. A stored config loses them on load instead of failing validation; the API still rejects them.
+_LEGACY_KEYS: dict[str, tuple[str, ...]] = {"static_options": ("cpu_ocr",)}
 
 
 def validate_config(config: Any) -> dict[str, Any]:
@@ -98,9 +100,7 @@ def validate_config(config: Any) -> dict[str, Any]:
     for key in ("deployment_with_pause", "adb_lite_enabled", "kill_adb_on_exit"):
         _bool(inst[key], f"instance_options.{key}")
 
-    static = config["static_options"]
-    _bool(static["cpu_ocr"], "static_options.cpu_ocr")
-    gpu = static["gpu_ocr"]
+    gpu = config["static_options"]["gpu_ocr"]
     if gpu is not None and not (is_int(gpu) and gpu >= 0):
         raise ValidationError("static_options.gpu_ocr must be null or a GPU index (integer >= 0)", "static_options.gpu_ocr")
 
@@ -131,11 +131,15 @@ def validate_config(config: Any) -> dict[str, Any]:
 
 
 def fill_config(raw: Any) -> dict[str, Any]:
-    """Fill keys missing from a stored config with defaults (newer versions may add keys). Unknown keys stay and fail validation."""
+    """Fill keys missing from a stored config with defaults (newer versions may add keys) and drop legacy keys. Other unknown keys stay and fail validation."""
     defaults = default_config()
     if not isinstance(raw, dict):
         return raw
     filled = deep_copy(raw)
+    for section, keys in _LEGACY_KEYS.items():
+        if isinstance(filled.get(section), dict):
+            for key in keys:
+                filled[section].pop(key, None)
     for key, default in defaults.items():
         if key not in filled:
             filled[key] = default
@@ -274,11 +278,16 @@ class Store:
         config_path = self.paths.config_json
         if config_path.exists():
             try:
-                self._config = validate_config(fill_config(read_json(config_path)))
+                raw_config = read_json(config_path)
+                self._config = validate_config(fill_config(raw_config))
             except (OSError, ValueError, ValidationError) as exc:
                 warnings.append(self._set_aside(config_path, exc))
                 self._config = default_config()
                 atomic_write_json(config_path, self._config)
+            else:
+                if self._config != raw_config:
+                    # Legacy keys dropped or missing keys filled in: write the normalized form.
+                    atomic_write_json(config_path, self._config)
         else:
             self._config = default_config()
             atomic_write_json(config_path, self._config)
