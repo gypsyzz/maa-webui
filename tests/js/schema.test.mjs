@@ -97,6 +97,20 @@ test("omit: never keeps, empty drops '' [] null, default drops a value equal to 
   assert.deepEqual(params.c, {other: 1, d: 5});
 });
 
+test("Fight times on the shipped schema: 0 means no limit, so the form never stores it", () => {
+  // To MaaCore `times: 0` is zero battles; no limit is `times` left out.
+  const schema = loadTask("Fight");
+  const times = schema.fields.find((f) => f.key === "times");
+  assert.ok(!("times" in schema.defaults));
+  assert.equal(fieldValue(times, {stage: "1-7"}), 0);
+  assert.equal(formValues(schema.fields, schema.defaults).times, 0);
+  const params = {stage: "1-7", times: 5};
+  writeField(params, times, 0);
+  assert.deepEqual(params, {stage: "1-7"});
+  writeField(params, times, 3);
+  assert.deepEqual(params, {stage: "1-7", times: 3});
+});
+
 test("writeField copies values, so later edits of the form value do not leak into params", () => {
   const field = {key: "list", kind: "list", default: []};
   const value = ["a"];
@@ -115,8 +129,10 @@ test("round trip: params -> form -> params keeps field values and unknown keys",
   };
   const values = formValues(schema.fields, params);
   assert.equal(values["recruitment_time.3"], 300);
-  // A field absent from params shows its default.
-  assert.equal(values.expedite_times, schema.fields.find((f) => f.key === "expedite_times").default);
+  // A field absent from params shows its default, also when show_if hides it.
+  const penguinId = schema.fields.find((f) => f.key === "penguin_id");
+  assert.equal(fieldVisible(penguinId, params, fieldMap(schema.fields)), false);
+  assert.equal(values.penguin_id, penguinId.default);
   const back = applyFormValues(params, schema.fields, values);
   assert.deepEqual(back.some_new_maacore_option, params.some_new_maacore_option);
   assert.equal(back.recruitment_time[7], 99);

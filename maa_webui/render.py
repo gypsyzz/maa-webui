@@ -10,7 +10,7 @@ from .util import atomic_write_json, deep_copy, get_path, has_path, json_equal, 
 
 PROFILE_SECTIONS = ("connection", "instance_options", "static_options")
 
-# Catalog fields per task type, used to leave out params whose `show_if` is false.
+# Catalog fields per task type, used to leave out params whose `show_if` is false or whose value `omit` drops.
 FieldMap = Mapping[str, list[dict[str, Any]]]
 
 
@@ -48,13 +48,25 @@ def condition_true(cond: Any, params: dict[str, Any], fields: Mapping[str, dict[
     return True
 
 
-def visible_params(params: dict[str, Any], fields: list[dict[str, Any]]) -> dict[str, Any]:
-    """Params without the ones whose catalog field is hidden by `show_if`. Conditions see the unpruned params."""
+def is_omitted(field: dict[str, Any], value: Any) -> bool:
+    """Whether the form drops `value` on save instead of storing it (`omit`, DESIGN 6.1). Mirrors isOmitted in static/js/schema.js."""
+    omit = field.get("omit", "never")
+    if omit == "empty":
+        return value is None or value == "" or value == []
+    if omit == "default":
+        return json_equal(value, field.get("default"))
+    return False
+
+
+def sent_params(params: dict[str, Any], fields: list[dict[str, Any]]) -> dict[str, Any]:
+    """Params without the ones whose catalog field is hidden by `show_if` and without values the form would drop (`omit`). Conditions and values are read from the unpruned params."""
     by_key = {item["key"]: item for item in fields}
     result = deep_copy(params)
     for item in fields:
-        if "show_if" in item and not condition_true(item["show_if"], params, by_key):
-            remove_path(result, item["key"])
+        key = item["key"]
+        hidden = "show_if" in item and not condition_true(item["show_if"], params, by_key)
+        if hidden or (has_path(params, key) and is_omitted(item, get_path(params, key))):
+            remove_path(result, key)
     return result
 
 
@@ -64,7 +76,7 @@ def task_entry(task: dict[str, Any], fields: FieldMap | None = None) -> dict[str
         entry["name"] = task["name"]
     params = task.get("params") or {}
     type_fields = fields.get(task["type"]) if fields else None
-    entry["params"] = visible_params(params, type_fields) if type_fields else deep_copy(params)
+    entry["params"] = sent_params(params, type_fields) if type_fields else deep_copy(params)
     return entry
 
 

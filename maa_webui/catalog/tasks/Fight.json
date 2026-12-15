@@ -10,7 +10,6 @@
     "medicine": 0,
     "medicine_expire_days": 0,
     "stone": 0,
-    "times": 2147483647,
     "series": 0,
     "DrGrandet": false
   },
@@ -57,12 +56,12 @@
         "en": "Perform Battles"
       },
       "help": {
-        "zh": "战斗次数，2147483647 为不限。",
-        "en": "Number of battles; 2147483647 means no limit."
+        "zh": "战斗次数，0 为不限。",
+        "en": "Number of battles; 0 means no limit."
       },
       "tab": "general",
-      "default": 2147483647,
-      "omit": "never",
+      "default": 0,
+      "omit": "default",
       "min": 0,
       "max": 2147483647
     },
@@ -446,22 +445,6 @@
         "key": "report_to_yituliu",
         "eq": true
       }
-    },
-    {
-      "key": "expiring_medicine",
-      "kind": "int",
-      "label": {
-        "zh": "（已弃用）临期理智药",
-        "en": "(Deprecated) Expiring potions"
-      },
-      "help": {
-        "zh": "已弃用，自 v6.8.0 起请使用上方的 ｢无限吃 N 天内过期的理智药｣（medicine_expire_days）。",
-        "en": "Deprecated since v6.8.0; use medicine_expire_days (the option above) instead."
-      },
-      "tab": "advanced",
-      "default": 0,
-      "omit": "default",
-      "min": 0
     }
   ]
 }

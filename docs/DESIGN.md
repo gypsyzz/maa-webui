@@ -69,7 +69,7 @@ Read by the app; `scripts/run.sh` loads them from `local.env`.
 - `id`: short random string, unique in the list, stable across edits.
 - `type`: one of the maa-cli task types (section 6).
 - `name`: empty means "show the localized type label".
-- `params`: passed to MaaCore unchanged. Keys the catalog does not know are kept.
+- `params`: stored as given; keys the catalog does not know are kept. Section 5 lists the two cases in which a stored param is not sent to MaaCore.
 - First start seeds the GUI's default list, in this order: StartUp, Fight, Recruit, Infrast, Mall, Award, Roguelike, Reclamation; the last two disabled. Params come from each type's catalog `defaults`.
 
 ## 5. Rendering (config + queue → maa-cli files)
@@ -84,6 +84,7 @@ Read by the app; `scripts/run.sh` loads them from `local.env`.
 
 - Only enabled tasks, in order. `name` is left out when empty. No `startup` / `closedown` top-level keys.
 - A param whose catalog field has a `show_if` that is currently false is left out of the rendered task; it stays in `queue.json`. So a value set for one mode is never sent in another mode. Params without a catalog field are always sent. The same applies to `build: task` 牛杂 entries.
+- A param whose value its catalog field's `omit` rule drops (6.1) is left out too, so the renderer drops the same keys the form drops on save, also for params that came in through the raw-JSON tab, a task-file import or the API. Example: Fight `times: 0` is not sent, because to MaaCore an absent `times` means no limit and `0` means zero battles. `show_if` conditions and `omit` values are read from the stored params before anything is left out; a parent object that a removal leaves empty is removed with it, as in the form.
 - maa-cli itself copies `client_type` into StartUp, Fight and CloseDown params; the renderer does not.
 - `post_action: exit_game` appends `{"type": "CloseDown", "params": {}}` unless the last task already is a CloseDown. Applies to queue runs only.
 - One-off run of a single task: that task alone; with `startup_first`, a `{"type": "StartUp", "params": {"start_game_enabled": true}}` in front.
@@ -121,7 +122,7 @@ Top level:
 - `label`: the GUI's name for the task in both languages.
 - `addable`: shown in the add-task picker. Diagnostic types (SingleStep, VideoRecognition) are `false`.
 - `defaults`: full params object for a newly added task. It must be valid for MaaCore as it stands.
-- `fields`: ordered; the form shows them in this order inside their tab.
+- `fields`: ordered; the form shows them in this order inside their tab. Deprecated or inert MaaCore params get no field; they can still be set in the raw-JSON tab.
 - `catalog/tasks/_order.json`: JSON array of type names, the order of the add-task picker.
 
 Field:
@@ -134,7 +135,7 @@ Field:
 | `help` | no | `{"zh": …, "en": …}`, shown under the control |
 | `tab` | no | `general` (default) or `advanced` |
 | `default` | yes | value shown when the key is absent from `params` |
-| `omit` | no | when to drop the key on save: `never` (default), `empty` (empty string, empty list, `null`), `default` (equal to `default`) |
+| `omit` | no | when to drop the key on save: `never` (default), `empty` (empty string, empty list, `null`), `default` (equal to `default`). The renderer drops the same keys from stored params (section 5) |
 | `options` | for `enum`, `multi`, `ordered_multi` | `[{"value": …, "label": {"zh": …, "en": …}}]`; on `string` / `list` kinds they are suggestions |
 | `options_from` | no | name of a dynamic option source (`GET /api/options/<name>`), suggestions for `string` / `list` kinds. Defined sources: `stages` |
 | `min`, `max`, `step` | no | for `int` / `float` |

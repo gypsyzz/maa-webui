@@ -666,41 +666,6 @@
       "step": 10
     },
     {
-      "key": "expedite_times",
-      "kind": "int",
-      "label": {
-        "zh": "加急次数",
-        "en": "Expedite times"
-      },
-      "help": {
-        "zh": "当前版本已不生效，加急不受次数限制，直至招募次数达到上限。",
-        "en": "No longer used: expediting continues until the number of recruitments is reached."
-      },
-      "tab": "advanced",
-      "default": 0,
-      "omit": "default",
-      "min": 0,
-      "show_if": {
-        "key": "expedite",
-        "eq": true
-      }
-    },
-    {
-      "key": "skip_robot",
-      "kind": "bool",
-      "label": {
-        "zh": "（已废弃）跳过支援机械",
-        "en": "(Deprecated) Skip Robot tag"
-      },
-      "help": {
-        "zh": "已废弃，仅用于兼容旧参数；请使用 ｢保留指定词条｣。仅在未提供保留词条时生效。",
-        "en": "Deprecated, kept for old configurations; use ｢Preserve selected tags｣ instead. Only used when no preserved tags are given."
-      },
-      "tab": "advanced",
-      "default": false,
-      "omit": "default"
-    },
-    {
       "key": "server",
       "kind": "enum",
       "label": {

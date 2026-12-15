@@ -7,7 +7,7 @@ from support import TempDirMixin, make_catalog
 
 from maa_webui import render
 from maa_webui.catalog import load_catalog
-from maa_webui.settings import Paths
+from maa_webui.settings import PACKAGE_DIR, Paths
 from maa_webui.store import default_config, merge_config
 from maa_webui.util import get_path, json_equal, remove_path, set_path
 
@@ -63,10 +63,12 @@ class RunFileTest(unittest.TestCase):
         self.assertEqual(render.run_argv("/opt/maa"), ["/opt/maa", "run", "run", "-p", "default", "--batch"])
 
 
-def field(key: str, default: object, show_if: dict | None = None) -> dict:
+def field(key: str, default: object, show_if: dict | None = None, omit: str | None = None) -> dict:
     item = {"key": key, "kind": "json", "label": {"zh": key, "en": key}, "default": default}
     if show_if is not None:
         item["show_if"] = show_if
+    if omit is not None:
+        item["omit"] = omit
     return item
 
 
@@ -84,7 +86,7 @@ class ShowIfTest(unittest.TestCase):
     ]
 
     def visible(self, params: dict) -> dict:
-        return render.visible_params(params, self.fields)
+        return render.sent_params(params, self.fields)
 
     def test_hidden_params_left_out_and_parents_emptied_by_pruning_removed(self) -> None:
         params = {"mode": 0, "recruitment_time": {"3": 460, "4": 540}, "extra": {"level": 2}, "note": "x", "both": 1, "either": 1, "unknown": {"a": 1}}
@@ -102,7 +104,7 @@ class ShowIfTest(unittest.TestCase):
         # mode absent -> default 0 -> recruitment_time hidden; name absent -> "" -> note hidden.
         self.assertEqual(self.visible({"recruitment_time": {"3": 1}, "note": "x"}), {})
         fields = [field("mode", 1), field("t", 0, {"key": "mode", "eq": 1})]
-        self.assertEqual(render.visible_params({"t": 5}, fields), {"t": 5})
+        self.assertEqual(render.sent_params({"t": 5}, fields), {"t": 5})
 
     def test_only_pruning_removes_parents(self) -> None:
         # The other key in recruitment_time keeps it; an object that was already empty stays.
@@ -136,6 +138,89 @@ class ShowIfTest(unittest.TestCase):
         self.assertEqual(render.render_single(default_config(), tasks[0], False)["tasks"][0]["params"], tasks[0]["params"])
 
 
+class OmitTest(unittest.TestCase):
+    """The renderer drops what the form's `omit` would have dropped on save (schema.js isOmitted / writeField)."""
+
+    fields = [
+        field("times", 0, omit="default"),
+        field("flag", False, omit="default"),
+        field("count", 0, omit="never"),
+        field("plain", 0),
+        field("drops", None, omit="empty"),
+        field("tags", ["x"], omit="empty"),
+        field("name", "", omit="empty"),
+        field("recruitment_time.3", 540, omit="default"),
+        field("recruitment_time.4", 540, omit="default"),
+    ]
+
+    def sent(self, params: dict) -> dict:
+        return render.sent_params(params, self.fields)
+
+    def test_default_dropped_when_equal_kept_when_different(self) -> None:
+        self.assertEqual(self.sent({"times": 0}), {})
+        self.assertEqual(self.sent({"times": 0.0}), {})  # numbers compare by value, as in jsonEqual
+        self.assertEqual(self.sent({"times": 3}), {"times": 3})
+        self.assertEqual(self.sent({"flag": False}), {})
+        self.assertEqual(self.sent({"flag": True}), {"flag": True})
+        params = {"times": 0, "stage": "1-7"}
+        self.assertEqual(self.sent(params), {"stage": "1-7"})
+        self.assertEqual(params, {"times": 0, "stage": "1-7"})  # the stored params are not touched
+
+    def test_absent_stays_absent(self) -> None:
+        self.assertEqual(self.sent({}), {})
+        self.assertEqual(self.sent({"unknown": 0}), {"unknown": 0})
+
+    def test_empty_drops_empty_string_null_and_empty_list_only(self) -> None:
+        self.assertEqual(self.sent({"drops": None, "tags": [], "name": ""}), {})
+        kept = {"drops": {}, "tags": ["x"], "name": " "}
+        self.assertEqual(self.sent(kept), kept)
+        self.assertEqual(self.sent({"drops": 0, "name": False}), {"drops": 0, "name": False})
+
+    def test_never_and_no_omit_keep_everything(self) -> None:
+        params = {"count": 0, "plain": 0}
+        self.assertEqual(self.sent(params), params)
+        self.assertEqual(self.sent({"count": None, "plain": ""}), {"count": None, "plain": ""})
+
+    def test_false_is_not_zero(self) -> None:
+        self.assertFalse(json_equal(False, 0))
+        self.assertFalse(json_equal(0, False))
+        self.assertFalse(render.is_omitted({"key": "f", "kind": "bool", "default": False, "omit": "default"}, 0))
+        self.assertEqual(self.sent({"flag": 0}), {"flag": 0})
+        self.assertEqual(self.sent({"times": False}), {"times": False})
+
+    def test_absent_default_counts_as_null(self) -> None:
+        item = {"key": "x", "kind": "json", "label": {"zh": "x", "en": "x"}, "omit": "default"}
+        self.assertTrue(render.is_omitted(item, None))
+        self.assertFalse(render.is_omitted(item, 0))
+        self.assertFalse(render.is_omitted(item, ""))
+
+    def test_dot_paths_and_parents_emptied_by_the_removal(self) -> None:
+        # Same as paths.js deletePath: a parent this removal leaves empty goes too; one that was already empty stays.
+        self.assertEqual(self.sent({"recruitment_time": {"3": 540}}), {})
+        self.assertEqual(self.sent({"recruitment_time": {"3": 540, "4": 540}}), {})
+        self.assertEqual(self.sent({"recruitment_time": {"3": 540, "4": 300}}), {"recruitment_time": {"4": 300}})
+        self.assertEqual(self.sent({"recruitment_time": {"3": 540, "9": 1}}), {"recruitment_time": {"9": 1}})
+        self.assertEqual(self.sent({"recruitment_time": {}}), {"recruitment_time": {}})
+        self.assertEqual(self.sent({"recruitment_time": [540]}), {"recruitment_time": [540]})
+
+    def test_with_show_if(self) -> None:
+        fields = [
+            field("name", "x", omit="empty"),
+            field("note", 0, {"key": "name", "eq": ""}),
+            field("mode", 0, omit="default"),
+            field("level", 1, {"key": "mode", "eq": 0}),
+            field("extra.a", 0, {"key": "mode", "eq": 1}),
+            field("extra.b", 0, omit="default"),
+        ]
+        # `name` is dropped by omit, but `note`'s condition still sees the stored "" (not the default "x").
+        self.assertEqual(render.sent_params({"name": "", "note": 1}, fields), {"note": 1})
+        self.assertEqual(render.sent_params({"mode": 0, "level": 5}, fields), {"level": 5})
+        self.assertEqual(render.sent_params({"mode": 1, "level": 5}, fields), {"mode": 1})
+        # One sibling hidden by show_if, the other dropped by omit: the parent they leave empty goes too.
+        self.assertEqual(render.sent_params({"extra": {"a": 1, "b": 0}}, fields), {})
+        self.assertEqual(render.sent_params({"mode": 1, "extra": {"a": 1, "b": 0}}, fields), {"mode": 1, "extra": {"a": 1}})
+
+
 class FixtureCatalogShowIfTest(TempDirMixin, unittest.TestCase):
     def test_fixture_fields(self) -> None:
         self.make_tmp()
@@ -147,6 +232,21 @@ class FixtureCatalogShowIfTest(TempDirMixin, unittest.TestCase):
         self.assertEqual(render.task_entry(fight, fields)["params"]["drops"], {"30012": 5})
         stronghold = {"id": "s", "type": "StrongholdProtocol", "name": "", "enabled": True, "params": {"mode": "score", "target": 6, "runs": 2}}
         self.assertEqual(render.task_entry(stronghold, fields)["params"], {"mode": "score", "runs": 2})
+
+
+class ShippedCatalogTest(unittest.TestCase):
+    def test_fight_times_zero_means_no_limit(self) -> None:
+        # To MaaCore `times: 0` is zero battles; no limit is `times` left out. 0 in the form must never be sent.
+        catalog = load_catalog(PACKAGE_DIR / "catalog")
+        fields = catalog.fields_by_type()
+        defaults = catalog.task_defaults("Fight")
+        assert defaults is not None
+        fresh = {"id": "f", "type": "Fight", "name": "", "enabled": True, "params": defaults}
+        self.assertNotIn("times", render.task_entry(fresh, fields)["params"])
+        zero = {**fresh, "params": {**defaults, "stage": "1-7", "times": 0}}
+        self.assertNotIn("times", render.task_entry(zero, fields)["params"])
+        three = {**fresh, "params": {**defaults, "stage": "1-7", "times": 3}}
+        self.assertEqual(render.task_entry(three, fields)["params"]["times"], 3)
 
 
 class WriteFilesTest(TempDirMixin, unittest.TestCase):

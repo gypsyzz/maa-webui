@@ -6,6 +6,7 @@ Run from the repository root: .venv/bin/python -m unittest tests.test_catalog_co
 from __future__ import annotations
 
 import json
+import re
 import unittest
 from pathlib import Path
 from typing import Any
@@ -229,6 +230,22 @@ def check_fields(fields: Any, where: str) -> list[str]:
     return problems
 
 
+DEPRECATED = re.compile(r"弃用|废弃|deprecated", re.IGNORECASE)
+
+
+def deprecated_labels(fields: list[dict[str, Any]], where: str) -> list[str]:
+    """Fields whose label marks them deprecated. Deprecated or inert MaaCore params get no field (DESIGN 6.1)."""
+    problems: list[str] = []
+    for field in fields:
+        label = field.get("label") if isinstance(field, dict) else None
+        if not isinstance(label, dict):
+            continue
+        for text in label.values():
+            if isinstance(text, str) and DEPRECATED.search(text):
+                problems.append(f"{where}.{field.get('key')}: label {text!r}")
+    return problems
+
+
 def check_defaults(defaults: dict[str, Any], fields: list[dict[str, Any]], where: str) -> list[str]:
     """Every default must address a field (nested objects are expanded into dot paths) and fit its kind."""
     by_key = {field["key"]: field for field in fields if isinstance(field, dict) and "key" in field}
@@ -294,6 +311,10 @@ class TaskSchemaTests(unittest.TestCase):
         for name, schema in self.schemas.items():
             with self.subTest(task=name):
                 self.assertEqual(check_defaults(schema.get("defaults", {}), schema.get("fields", []), name), [])
+
+    def test_no_deprecated_fields(self) -> None:
+        problems = [problem for name, schema in self.schemas.items() for problem in deprecated_labels(schema.get("fields", []), name)]
+        self.assertEqual(problems, [])
 
     def test_stage_fields_use_stage_source(self) -> None:
         stage = next(field for field in self.schemas["Fight"]["fields"] if field["key"] == "stage")
@@ -431,6 +452,12 @@ class CheckerSelfTests(unittest.TestCase):
     def test_bool_is_not_an_int_option(self) -> None:
         field = {"key": "n", "kind": "enum", "label": {"zh": "n", "en": "n"}, "default": True, "options": [{"value": 1, "label": {"zh": "1", "en": "1"}}]}
         self.assertTrue(check_fields([field], "t"))
+
+    def test_finds_deprecated_labels(self) -> None:
+        labels = [{"zh": "（已弃用）旧选项", "en": "Old"}, {"zh": "（已废弃）旧选项", "en": "Old"}, {"zh": "旧选项", "en": "(DEPRECATED) Old"}]
+        fields = [{"key": f"k{index}", "kind": "bool", "label": label, "default": False} for index, label in enumerate(labels)]
+        self.assertEqual(len(deprecated_labels(fields, "t")), 3)
+        self.assertEqual(deprecated_labels([{"key": "k", "kind": "bool", "label": {"zh": "保留", "en": "Keep"}, "default": False}], "t"), [])
 
     def test_rejects_bad_defaults(self) -> None:
         fields = [{"key": "a.b", "kind": "int", "label": {"zh": "a", "en": "a"}, "default": 0}]
