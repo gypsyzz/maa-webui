@@ -1,0 +1,284 @@
+# maa-webui design contract
+
+A web UI laid out like the MAA (MaaAssistantArknights) desktop GUI, driving `maa-cli`. One instance manages one device. This file is the contract between the backend, the catalog and the front end: change it first, then the code.
+
+## 1. Runtime layout
+
+```text
+data/                         MAA_WEBUI_DATA, git-ignored
+  config.json                 settings (section 3)
+  queue.json                  main task list (section 4)
+  state.json                  scheduler bookkeeping
+  maa/                        MAA_CONFIG_DIR of the child process
+    profiles/default.json     rendered from config.json before every run
+    tasks/run.json            rendered per run
+  state/                      MAA_STATE_DIR of the child process (MaaCore debug logs)
+  cache/activity.json         cached StageActivityV2.json
+  logs/YYYY-MM-DD.log         run output
+  bin/maa                     maa-cli, only when the install script downloaded it
+```
+
+The installed MaaCore and resources (maa-cli's data directory, normally `~/.local/share/maa`) are used as they are.
+
+## 2. Environment
+
+Read by the app; `scripts/run.sh` loads them from `local.env`.
+
+| Variable | Default | Meaning |
+|---|---|---|
+| `MAA_WEBUI_HOST` | `127.0.0.1` | bind address |
+| `MAA_WEBUI_PORT` | `3001` | bind port |
+| `MAA_WEBUI_DATA` | `<repo>/data` | data directory |
+| `MAA_WEBUI_MAA_BIN` | `<data>/bin/maa` if present, else `maa` on `PATH` | maa-cli binary |
+| `MAA_WEBUI_ADB_BIN` | `adb` | adb used for screenshots and the connection test |
+| `MAA_WEBUI_ALLOWED_HOSTS` | empty | extra `host[:port]` values accepted in the `Host` header, comma-separated |
+| `MAA_WEBUI_RESOURCE_DIR` | maa-cli data dir + `/resource` | installed MAA resource, read-only |
+| `MAA_WEBUI_ACTIVITY_URL` | `https://api.maa.plus/MaaAssistantArknights/api/gui/StageActivityV2.json` | current-event list |
+
+## 3. `config.json`
+
+```json
+{
+  "version": 1,
+  "connection": {"preset": "ADB", "adb_path": "adb", "address": "127.0.0.1:5555", "config": ""},
+  "instance_options": {"touch_mode": "MaaTouch", "deployment_with_pause": false, "adb_lite_enabled": false, "kill_adb_on_exit": false},
+  "static_options": {"cpu_ocr": true, "gpu_ocr": null},
+  "client_type": "Official",
+  "post_action": "none",
+  "timers": {"force": false, "items": [{"enabled": false, "time": "07:00"}]},
+  "niuza": {"selected": "SS@Store@Begin", "startup_first": false, "options": {}},
+  "ui": {"lang": "zh"}
+}
+```
+
+- `connection.preset`: `ADB`, `PlayCover`, `MuMuPro`, `Waydroid`. `connection.config` empty means "let maa-cli pick".
+- `instance_options.touch_mode`: `ADB`, `MiniTouch`, `MaaTouch`, `MacPlayTools`, `MaaFwAdb`.
+- `static_options.gpu_ocr`: `null` (off) or a GPU index.
+- `client_type`: `Official`, `Bilibili`, `txwy`, `YoStarEN`, `YoStarJP`, `YoStarKR`.
+- `post_action`: `none` or `exit_game`.
+- `timers.items`: always exactly 8 entries; `time` is `HH:MM`, host local time.
+- `niuza.options`: last-used options per entry, keyed by entry `value`.
+- Validation is strict: unknown top-level keys are rejected, wrong types are rejected with the field path in the error.
+
+## 4. `queue.json`
+
+```json
+{"version": 1, "tasks": [{"id": "k3f9a1", "type": "Fight", "name": "", "enabled": true, "params": {"stage": "1-7"}}]}
+```
+
+- `id`: short random string, unique in the list, stable across edits.
+- `type`: one of the maa-cli task types (section 6).
+- `name`: empty means "show the localized type label".
+- `params`: passed to MaaCore unchanged. Keys the catalog does not know are kept.
+- First start seeds the GUI's default list, in this order: StartUp, Fight, Recruit, Infrast, Mall, Award, Roguelike, Reclamation; the last two disabled. Params come from each type's catalog `defaults`.
+
+## 5. Rendering (config + queue → maa-cli files)
+
+`profiles/default.json`: `connection`, `instance_options`, `static_options` copied over; empty strings and `null` values are left out.
+
+`tasks/run.json`:
+
+```json
+{"client_type": "<config.client_type>", "tasks": [{"type": "Fight", "name": "…", "params": {…}}]}
+```
+
+- Only enabled tasks, in order. `name` is left out when empty. No `startup` / `closedown` top-level keys.
+- A param whose catalog field has a `show_if` that is currently false is left out of the rendered task; it stays in `queue.json`. So a value set for one mode is never sent in another mode. Params without a catalog field are always sent. The same applies to `build: task` 牛杂 entries.
+- maa-cli itself copies `client_type` into StartUp, Fight and CloseDown params; the renderer does not.
+- `post_action: exit_game` appends `{"type": "CloseDown", "params": {}}` unless the last task already is a CloseDown. Applies to queue runs only.
+- One-off run of a single task: that task alone; with `startup_first`, a `{"type": "StartUp", "params": {"start_game_enabled": true}}` in front.
+- Child command: `<maa> run run -p default --batch`, with `MAA_CONFIG_DIR=<data>/maa` and `MAA_STATE_DIR=<data>/state` added to the environment.
+
+## 6. Catalog
+
+### 6.1 Task schemas: `maa_webui/catalog/tasks/<Type>.json`
+
+One file per maa-cli task type: StartUp, CloseDown, Fight, Recruit, Infrast, Mall, Award, Roguelike, Copilot, SSSCopilot, ParadoxCopilot, Depot, OperBox, Reclamation, Custom, SingleStep, VideoRecognition, SwitchTheme, OperProgress, StrongholdProtocol.
+
+```json
+{
+  "type": "Fight",
+  "label": {"zh": "理智作战", "en": "Combat"},
+  "addable": true,
+  "defaults": {"stage": "", "medicine": 0},
+  "fields": [
+    {
+      "key": "stage",
+      "kind": "string",
+      "label": {"zh": "关卡选择", "en": "Stage"},
+      "help": {"zh": "留空为当前/上次关卡", "en": "Empty means current/last stage"},
+      "tab": "general",
+      "default": "",
+      "omit": "never",
+      "options_from": "stages"
+    }
+  ]
+}
+```
+
+Top level:
+- `type`: must equal the file name.
+- `label`: the GUI's name for the task in both languages.
+- `addable`: shown in the add-task picker. Diagnostic types (SingleStep, VideoRecognition) are `false`.
+- `defaults`: full params object for a newly added task. It must be valid for MaaCore as it stands.
+- `fields`: ordered; the form shows them in this order inside their tab.
+- `catalog/tasks/_order.json`: JSON array of type names, the order of the add-task picker.
+
+Field:
+
+| Key | Required | Meaning |
+|---|---|---|
+| `key` | yes | dot path into `params`, e.g. `recruitment_time.3` |
+| `kind` | yes | see below |
+| `label` | yes | `{"zh": …, "en": …}` |
+| `help` | no | `{"zh": …, "en": …}`, shown under the control |
+| `tab` | no | `general` (default) or `advanced` |
+| `default` | yes | value shown when the key is absent from `params` |
+| `omit` | no | when to drop the key on save: `never` (default), `empty` (empty string, empty list, `null`), `default` (equal to `default`) |
+| `options` | for `enum`, `multi`, `ordered_multi` | `[{"value": …, "label": {"zh": …, "en": …}}]`; on `string` / `list` kinds they are suggestions |
+| `options_from` | no | name of a dynamic option source (`GET /api/options/<name>`), suggestions for `string` / `list` kinds. Defined sources: `stages` |
+| `min`, `max`, `step` | no | for `int` / `float` |
+| `placeholder` | no | `{"zh": …, "en": …}` |
+| `show_if` | no | condition on other fields of the same task |
+
+Kinds:
+
+| Kind | Control | Stored value |
+|---|---|---|
+| `bool` | checkbox | `true` / `false` |
+| `int` | number input | integer |
+| `float` | number input | number |
+| `string` | one-line input, datalist when it has options | string |
+| `text` | multi-line input | string |
+| `enum` | select | the chosen option `value` (string, number or boolean) |
+| `multi` | checkbox group | list of chosen `value`s, in option order |
+| `ordered_multi` | checklist that can be reordered | list of chosen `value`s, in the user's order |
+| `list` | one item per line | list of strings |
+| `int_list` | one item per line | list of integers |
+| `json` | raw JSON box | any JSON value |
+
+`show_if`: `{"key": "mode", "eq": 1}`, `{"key": "mode", "in": [0, 1]}`, `{"key": "x", "ne": ""}`, or `{"all": [cond, …]}` / `{"any": [cond, …]}`. The compared value is the field's current value (its `default` when absent). A hidden field keeps its stored value, but is not sent to MaaCore (section 5). Every segment of a dot path is an object key, also when it is a number (`recruitment_time.3` is `params["recruitment_time"]["3"]`).
+
+### 6.2 牛杂: `maa_webui/catalog/minigames.json`
+
+```json
+{
+  "categories": [
+    {"key": "current_event", "label": {"zh": "…", "en": "…"}},
+    {"key": "permanent_feature", "label": {"zh": "…", "en": "…"}},
+    {"key": "permanent", "label": {"zh": "…", "en": "…"}}
+  ],
+  "event_shop_presets": [
+    {"key": "data_supplement_instrument", "label": {"zh": "…", "en": "…"}, "keyword": {"Official": "数据增补仪", "Bilibili": "数据增补仪", "txwy": "…", "YoStarEN": "…", "YoStarJP": "…", "YoStarKR": "…"}}
+  ],
+  "entries": [
+    {
+      "value": "SS@Store@Begin",
+      "label": {"zh": "…", "en": "…"},
+      "tip": {"zh": "…", "en": "…"},
+      "category": "permanent_feature",
+      "build": "event_shop",
+      "check_task": "SS@Store@Begin",
+      "spends_currency": true,
+      "fields": []
+    }
+  ]
+}
+```
+
+- `build` selects how the one-off task is built (section 7). `fields` use the field format of 6.1; their `key`s are paths into the entry's options object (`config.niuza.options[value]`).
+- `check_task`: task name that must exist in the installed resource for the entry to be usable. Omitted for `build: task`.
+- `task_type`: only for `build: task`; the form is the task schema of that type and the options object is its `params`.
+- Entries fetched from the activity file get `category: current_event`, `build: plain`, plus `start` / `expire` (ISO UTC).
+
+### 6.3 UI strings: `maa_webui/catalog/i18n/zh.json`, `en.json`
+
+Flat `{"key": "text"}` objects with identical key sets, for everything that is not a schema label (page names, buttons, messages).
+
+## 7. 牛杂 one-off tasks
+
+`value` is the entry value, `opts` its options. All shapes match what the desktop GUI sends to MaaCore.
+
+| `build` | Task |
+|---|---|
+| `plain` | `{"type": "Custom", "params": {"task_names": [value]}}` |
+| `event_shop` | as `plain`; when the blacklist is not empty, `params.params = {"event_shop": {"blacklist": [...]}}`. Blacklist = `opts.custom` split on `;`, trimmed, empties dropped, then the keyword (for `config.client_type`) of every preset key in `opts.presets`; duplicates removed, order kept |
+| `auto_raise_potential` | as `plain`; when `opts.use_normal_token` is true, `params.params = {"auto_raise_potential": {"use_normal_token": true}}` |
+| `secret_front` | `task_names = ["<value>@Begin@Ending<opts.ending>" + ("@" + opts.event if opts.event else "")]` |
+| `task` | `{"type": entry.task_type, "params": opts}` |
+
+An entry is usable when `check_task` exists in the resource (exact key in any file under `resource/tasks/`, or, for a name `A@B@C` with no exact key, the base name `B@C`), and, for `build: task`, when the installed maa-cli knows the task type.
+
+## 8. HTTP API
+
+JSON in, JSON out. Errors: `{"error": "message", "field": "optional.path"}` with a 4xx/5xx status.
+
+| Method and path | Body | Result |
+|---|---|---|
+| `GET /api/state` | | `{"run": {"state": "idle|starting|running|stopping", "kind": "queue|task|niuza|update|null", "label": "", "started_at": iso, "ended_at": iso, "exit_code": int}, "next_timer": iso or null}` |
+| `GET /api/log?after=<seq>` | | `{"boot": "", "lines": [{"seq": 1, "ts": iso, "level": "info|warn|error|debug", "text": ""}], "last_seq": 1}` |
+| `GET /api/log/stream` | | server-sent events: first `hello` (`{"boot": "", "last_seq": 0}`), then `line` (one log line object, `id` = `seq`) and `state` (the `run` object) |
+| `GET /api/catalog` | | `{"tasks": {"<Type>": schema}, "order": [...], "minigames": {...}, "i18n": {"zh": {...}, "en": {...}}, "cli_types": ["StartUp", …]}` |
+| `GET /api/options/<source>` | | `{"options": [{"value": "", "label": ""}]}` |
+| `GET /api/queue` | | `{"tasks": [...], "rev": "hash"}` |
+| `PUT /api/queue` | `{"tasks": [...], "rev": "hash"}` | new `{"tasks", "rev"}`; 409 when `rev` is stale |
+| `POST /api/queue/import` | `{"text": "<maa-cli task JSON>", "mode": "append|replace"}` | new `{"tasks", "rev"}` |
+| `POST /api/run` | `{"kind": "queue"}`, `{"kind": "task", "id": "", "startup_first": false}`, `{"kind": "niuza", "value": "", "options": {}, "startup_first": false}` | the `run` object; 409 when a run is active |
+| `POST /api/stop` | | the `run` object |
+| `GET /api/niuza` | | `{"entries": [entry + {"usable": bool, "reason": ""}], "fetched_at": iso or null, "source": "remote|cache|none"}` |
+| `POST /api/niuza/refresh` | | same as `GET /api/niuza`, after fetching |
+| `GET /api/config` | | `{"config": {...}, "rev": "hash"}` |
+| `PUT /api/config` | `{"config": {...partial sections...}, "rev": "hash"}` | new `{"config", "rev"}`; 409 when stale |
+| `POST /api/connection/test` | | `{"ok": bool, "steps": [{"name": "", "ok": bool, "detail": ""}]}` |
+| `GET /api/screenshot.png` | | PNG, or 503 with an error body |
+| `GET /api/versions` | | `{"webui": "", "maa_cli": "", "maa_core": "", "resource": {"last_updated": "", "activity": ""}}` |
+| `POST /api/update` | `{"target": "hot-update|core|cli"}` | starts a run of kind `update`; 409 when a run is active |
+
+Pages: `GET /` (一键长草), `GET /niuza` and `GET /settings` all return the same single-page shell (`templates/index.html`), with the tab to show first passed to the template; static files under `/static/`.
+
+`boot` is a random id chosen when the server process starts; `seq` restarts at 1 with every process. A client that sees a new `boot` drops its remembered `seq` and takes the log from the beginning. `/api/state` carries `boot` too. `GET /api/log` and `GET /api/log/stream` accept an optional `boot=<id>` query parameter: when it names another process, the log is sent from the beginning regardless of `after` / `Last-Event-ID`.
+
+Request guards, applied to every request:
+- `Host` must be `<host>:<port>` as configured, a loopback name with the configured port, or listed in `MAA_WEBUI_ALLOWED_HOSTS`; otherwise 421.
+- A present `Origin` must be `http://` or `https://` plus an accepted host; otherwise 403.
+- Methods other than GET/HEAD need `X-MAA-WebUI: 1`, and `Content-Type: application/json` when they carry a body; otherwise 403 / 415.
+- A request with `Sec-Fetch-Site: cross-site` is refused with 403, except a top-level navigation (`Sec-Fetch-Mode: navigate`) to one of the three page URLs.
+
+Response headers on everything: `X-Content-Type-Options: nosniff`, `Referrer-Policy: no-referrer`, `Cross-Origin-Resource-Policy: same-origin`. The page shell also gets `Content-Security-Policy: default-src 'self'; img-src 'self' blob: data:; object-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'`, so the front end has no inline scripts, no inline `<style>` and no `style=""` attributes in markup (setting styles from JavaScript is fine).
+
+## 9. Runner
+
+- One run at a time. States: `idle` → `starting` → `running` → `stopping` → `idle`.
+- The child runs in its own process group. stdout and stderr are merged and read line by line; ANSI escapes are stripped; the level is taken from maa-cli's `[… LEVEL]` prefix when present.
+- Every line goes to an in-memory ring (5000 lines, monotonically increasing `seq`), to `logs/YYYY-MM-DD.log`, and to stream subscribers. The runner adds its own lines for start, stop and exit code.
+- Stop: SIGTERM to the group; SIGKILL after 20 s. App shutdown stops a running child the same way.
+- `update` runs execute `<maa> hot-update`, `<maa> update` or `<maa> self update` through the same runner.
+
+## 10. Scheduler
+
+- Wakes every 20 s. A timer fires when it is enabled, the local `HH:MM` matches, and that date+time slot has not fired yet (kept in `state.json`).
+- Idle: start the queue. Busy: skip and log one line, unless `timers.force` is true: then stop the current run, wait for idle, start the queue. A running `update` is never interrupted: the timer is skipped.
+- `next_timer` in `/api/state` is the next enabled slot.
+
+## 11. Front end
+
+- One page with three views switched in place from a top bar, like the GUI's tabs: 一键长草, 牛杂, 设置, plus a run-state badge. Switching does not reload: the log keeps its scroll position and half-edited forms are kept. Each view has its own URL (`/`, `/niuza`, `/settings`) through the History API, so refresh, back/forward and bookmarks work.
+- One log panel and one event stream are shared by the 一键长草 and 牛杂 views.
+- 一键长草: three columns. Left: task checklist (checkbox, name, select to edit, drag to reorder), 全选 / 清空 / 反选, add / rename / duplicate / delete, 任务完成后, and the Link Start! / 停止 button. Middle: settings of the selected task with 常规设置 / 高级设置 / JSON tabs. Right: log, and a collapsible screenshot panel. Columns stack on narrow screens.
+- 牛杂: entry list by category on the left, tip + options + start button in the middle, log on the right. Entries that spend currency ask for confirmation.
+- 设置: sections 连接设置, 游戏设置, 定时执行, 性能设置, 软件更新, 界面设置.
+- The form renderer is generic over the field format of 6.1. It edits only the keys named by fields and never drops unknown keys.
+- No external assets, no build step. Light and dark through `prefers-color-scheme`.
+
+## 12. Install script
+
+`scripts/install.sh`:
+1. Create `.venv` and install `requirements.txt`.
+2. Find maa-cli: `MAA_WEBUI_MAA_BIN` from `local.env`, else `data/bin/maa`, else `maa` on `PATH` (its absolute path is then written to `local.env`, because a systemd user service often has a shorter `PATH` than a login shell), else download the latest release archive for this CPU from `github.com/MaaAssistantArknights/maa-cli`, check its SHA-256 against the digest GitHub's release API reports, and unpack `maa` to `data/bin/maa`.
+3. If MaaCore is not installed, run `maa install`.
+4. Create `local.env` from `local.env.example` when missing.
+5. Unless `--no-service`: render `systemd/maa-webui.service.template` into the user's systemd directory, reload, enable and start it.
+
+## 13. Out of scope
+
+GUI-side logic on top of MaaCore (stage fallback by open day, infrast plan rotation by time, account switching), the 自动战斗 page, result viewers for depot / operator recognition, remote control, external notifications, 像素画, login, and any coordination with other programs driving the same device.
