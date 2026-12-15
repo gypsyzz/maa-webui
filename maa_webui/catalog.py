@@ -15,7 +15,7 @@ from .constants import CLIENT_TYPES, FIELD_KINDS, MINIGAME_BUILDS, OPTION_KINDS,
 from .util import deep_copy, is_number, read_json
 
 FIELD_KEYS = ("key", "kind", "label", "help", "tab", "default", "omit", "options", "options_from", "min", "max", "step", "placeholder", "show_if")
-TASK_KEYS = ("type", "label", "addable", "defaults", "fields")
+TASK_KEYS = ("type", "label", "addable", "weekly_schedule", "defaults", "fields")
 ENTRY_KEYS = ("value", "label", "tip", "category", "build", "check_task", "task_type", "spends_currency", "fields")
 STAGE_KEYS = ("value", "label", "tip", "days", "hidden")
 
@@ -38,6 +38,10 @@ class Catalog:
             if entry["value"] == value:
                 return entry
         return None
+
+    def weekly_types(self) -> frozenset[str]:
+        """Task types whose `weekdays` decide whether a queue run includes them (`weekly_schedule`, DESIGN 6.1)."""
+        return frozenset(task_type for task_type, schema in self.tasks.items() if schema["weekly_schedule"])
 
     def fields_by_type(self) -> dict[str, list[dict[str, Any]]]:
         return {task_type: schema["fields"] for task_type, schema in self.tasks.items()}
@@ -160,6 +164,9 @@ def _load_task(path: Path, problems: list[str]) -> dict[str, Any] | None:
         if extra not in TASK_KEYS:
             problems.append(f"tasks/{path.name}: unknown key {extra!r}")
     schema = dict(schema)
+    if not isinstance(schema.get("weekly_schedule", False), bool):
+        problems.append(f"tasks/{path.name}: 'weekly_schedule' must be true or false (treated as false)")
+    schema["weekly_schedule"] = schema.get("weekly_schedule") is True
     schema["fields"] = validate_fields(schema.get("fields", []), f"tasks/{name}", problems)
     return schema
 

@@ -49,7 +49,7 @@ class Scheduler:
         clock: Callable[[], datetime] = now_local,
         start_update: Callable[[], Awaitable[Any]] | None = None,
         defer_limit: float = DEFER_LIMIT,
-        plan_queue: Callable[[], QueuePlan] | None = None,
+        plan_queue: Callable[[], Awaitable[QueuePlan]] | None = None,
     ) -> None:
         self.store = store
         self.runner = runner
@@ -156,16 +156,16 @@ class Scheduler:
         await self._fire(hhmm, now)
         return True
 
-    def _nothing_today(self, hhmm: str) -> bool:
+    async def _nothing_today(self, hhmm: str) -> bool:
         """Enabled tasks exist but none is scheduled for this game day: one warning, and the timer neither stops, defers nor starts a run."""
-        plan = self.plan_queue() if self.plan_queue else None
+        plan = await self.plan_queue() if self.plan_queue else None
         if plan is None or not plan.nothing_today:
             return False
         self.runner.log(f"timer {hhmm}: {plan.nothing_today_text()}", "warn")
         return True
 
     async def _fire(self, hhmm: str, now: datetime) -> None:
-        if self._nothing_today(hhmm):
+        if await self._nothing_today(hhmm):
             return
         force = self.store.config["timers"]["force"]
         if not self.runner.idle:
@@ -197,7 +197,7 @@ class Scheduler:
         hhmm, deadline = self.deferred
         if self.runner.idle:
             self.deferred = None
-            if self._nothing_today(hhmm):
+            if await self._nothing_today(hhmm):
                 return
             self.runner.log(f"timer {hhmm}: the update has ended; starting the task queue")
             await self._start_queue(hhmm)

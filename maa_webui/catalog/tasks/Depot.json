@@ -5,6 +5,7 @@
     "en": "Depot"
   },
   "addable": true,
+  "weekly_schedule": true,
   "defaults": {},
   "fields": []
 }

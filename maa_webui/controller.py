@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import logging
 from collections.abc import Callable
 from datetime import UTC, datetime
 from typing import Any
@@ -21,6 +22,8 @@ from .store import Store
 from .updates import MaaInfo, update_argvs
 from .util import ApiError, ValidationError
 from .weekdays import NothingScheduled, QueuePlan, plan_queue, task_label
+
+log = logging.getLogger("maa_webui.controller")
 
 
 class Controller:
@@ -92,14 +95,22 @@ class Controller:
         await self.runner.launch(render.run_argv(maa), env=self.settings.child_env(), cwd=self.paths.data)
         return self.runner.run_obj()
 
-    def queue_plan(self) -> QueuePlan:
+    async def _weekly_types(self) -> frozenset[str]:
+        """Task types with a weekly schedule. Without a catalog no task is skipped."""
+        try:
+            return (await self.catalog.get()).weekly_types()
+        except Exception:
+            log.exception("cannot load the catalog; no task is skipped by its weekdays")
+            return frozenset()
+
+    async def queue_plan(self) -> QueuePlan:
         """Which enabled tasks a queue run starting now would run (game day of the client type, DESIGN section 5)."""
-        return plan_queue(self.store.tasks, self.store.config["client_type"], self.clock())
+        return plan_queue(self.store.tasks, self.store.config["client_type"], self.clock(), await self._weekly_types())
 
     async def start_queue(self, trigger: str = "api") -> dict[str, Any]:
         config = self.store.config
         # The game day is taken once, here: a run that goes on past 04:00 keeps the tasks it started with.
-        plan = plan_queue(self.store.tasks, config["client_type"], self.clock())
+        plan = plan_queue(self.store.tasks, config["client_type"], self.clock(), await self._weekly_types())
         if not plan.run and not plan.skipped:
             raise ApiError(400, "no task is enabled")
         if not plan.run:

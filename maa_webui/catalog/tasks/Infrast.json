@@ -5,6 +5,7 @@
     "en": "Base"
   },
   "addable": true,
+  "weekly_schedule": true,
   "defaults": {
     "mode": 0,
     "facility": [

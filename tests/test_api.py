@@ -411,27 +411,30 @@ class WeekdaysApiTest(ApiTestCase):
         self.client.app.state.controller.clock = lambda: WEDNESDAY
         doc = self.client.get("/api/queue").json()
         tasks = doc["tasks"]  # StartUp, Fight, Recruit, Infrast, Mall, Award, Roguelike (off), Reclamation (off)
-        tasks[1]["weekdays"] = [6, 7]
+        tasks[1]["weekdays"] = [6, 7]  # Fight and Infrast have a weekly schedule in the test catalog
+        tasks[3]["name"] = "Base"
+        tasks[3]["weekdays"] = []
         tasks[2]["name"] = "Hire"
-        tasks[2]["weekdays"] = []
+        tasks[2]["weekdays"] = []  # Recruit has none: the stored days do not count
         tasks[6]["weekdays"] = [1]  # disabled: not mentioned
         self.put("/api/queue", {"tasks": tasks, "rev": doc["rev"]})
         config = self.client.get("/api/config").json()
         self.put("/api/config", {"config": {"post_action": "exit_game"}, "rev": config["rev"]})
         run = self.post("/api/run", {"kind": "queue"}).json()
-        self.assertEqual(run["label"], "StartUp, Infrast, Mall, Award")
+        self.assertEqual(run["label"], "StartUp, Hire, Mall, Award")
         self.wait_idle()
         [rendered] = self.runs()
-        self.assertEqual([task["type"] for task in rendered["tasks"]], ["StartUp", "Infrast", "Mall", "Award", "CloseDown"])
+        self.assertEqual([task["type"] for task in rendered["tasks"]], ["StartUp", "Recruit", "Mall", "Award", "CloseDown"])
         self.assertFalse(any("weekdays" in task for task in rendered["tasks"]))
         texts = [line["text"] for line in self.client.get("/api/log").json()["lines"]]
-        start = texts.index("run (queue): StartUp, Infrast, Mall, Award, CloseDown")
-        self.assertEqual(texts[start - 1], "not scheduled for Wednesday (game day 2026-12-16), skipped: Fight, Hire")
+        start = texts.index("run (queue): StartUp, Hire, Mall, Award, CloseDown")
+        self.assertEqual(texts[start - 1], "not scheduled for Wednesday (game day 2026-12-16), skipped: Fight, Base")
 
     def test_nothing_scheduled_today(self) -> None:
         self.client.app.state.controller.clock = lambda: WEDNESDAY
         doc = self.client.get("/api/queue").json()
-        tasks = [dict(task, weekdays=[6, 7]) for task in doc["tasks"]]
+        # Only Fight and Infrast stay enabled, both at weekends only.
+        tasks = [dict(task, weekdays=[6, 7], enabled=task["type"] in ("Fight", "Infrast")) for task in doc["tasks"]]
         doc = self.put("/api/queue", {"tasks": tasks, "rev": doc["rev"]}).json()
         config = self.client.get("/api/config").json()
         self.put("/api/config", {"config": {"post_action": "exit_game"}, "rev": config["rev"]})
@@ -449,8 +452,15 @@ class WeekdaysApiTest(ApiTestCase):
         self.wait_idle()
         self.assertEqual(len(self.runs()), 2)
         # No enabled task at all keeps its own message.
-        self.put("/api/queue", {"tasks": [dict(task, enabled=False) for task in tasks], "rev": doc["rev"]})
+        doc = self.put("/api/queue", {"tasks": [dict(task, enabled=False) for task in tasks], "rev": doc["rev"]}).json()
         self.assertEqual(self.post("/api/run", {"kind": "queue"}).json(), {"error": "no task is enabled"})
+        # Only a task without a weekly schedule, with no day ticked in its stored list: it runs.
+        only = [dict(task, enabled=task["type"] == "Recruit", weekdays=[]) for task in tasks]
+        self.put("/api/queue", {"tasks": only, "rev": doc["rev"]})
+        run = self.post("/api/run", {"kind": "queue"})
+        self.assertEqual((run.status_code, run.json()["label"]), (200, "Recruit"))
+        self.wait_idle()
+        self.assertEqual([task["type"] for task in self.runs()[-1]["tasks"]], ["Recruit", "CloseDown"])
 
 
 class MissingMaaTest(ApiTestCase):

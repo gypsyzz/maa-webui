@@ -9,7 +9,7 @@ import {L, bindText, onLangChange, t, weekdayName} from "../i18n.js";
 import {clone, isObject} from "../paths.js";
 import {catalog, config, queue, runState, taskSchema} from "../store.js";
 import {confirmDialog, openDialog, promptDialog, toast} from "../ui.js";
-import {WEEKDAYS, setWeekday, taskWeekdays} from "../weekdays.js";
+import {WEEKDAYS, settingsTabs, setWeekday, taskWeekdays} from "../weekdays.js";
 
 const TABS = ["general", "advanced", "weekdays"];
 
@@ -33,6 +33,7 @@ export class FarmView {
   constructor() {
     this.selectedId = null;
     this.tab = "general";
+    this.visibleTabs = settingsTabs(null);
     this.startupFirst = false;
 
     this.list = h("ul", {class: "task-list", i18nLabel: "farm.task_list"});
@@ -77,10 +78,11 @@ export class FarmView {
       tabs.append(button);
     }
     tabs.addEventListener("keydown", (event) => {
-      const index = TABS.indexOf(this.tab);
+      const order = this.visibleTabs;
+      const index = order.indexOf(this.tab);
       if (event.key === "ArrowRight" || event.key === "ArrowLeft") {
         event.preventDefault();
-        const next = TABS[(index + (event.key === "ArrowRight" ? 1 : TABS.length - 1)) % TABS.length];
+        const next = order[(index + (event.key === "ArrowRight" ? 1 : order.length - 1)) % order.length];
         this.setTab(next);
         this.tabButtons[next].focus();
       }
@@ -322,15 +324,22 @@ export class FarmView {
 
   renderSettings() {
     this.renderHead();
+    const task = this.selectedTask();
+    // 周计划 only for task types with a weekly schedule; a task without it shows 常规设置 instead.
+    this.visibleTabs = settingsTabs(task ? taskSchema(task.type) : null);
+    if (!this.visibleTabs.includes(this.tab)) this.tab = "general";
     for (const [tab, button] of Object.entries(this.tabButtons)) {
       const active = tab === this.tab;
+      const hide = !this.visibleTabs.includes(tab);
+      // A focused tab that disappears hands the focus to the active one instead of dropping it on the page.
+      if (hide && document.activeElement === button) this.tabButtons[this.tab].focus();
+      button.hidden = hide;
       button.classList.toggle("active", active);
       button.setAttribute("aria-selected", String(active));
       button.tabIndex = active ? 0 : -1;
     }
     this.body.setAttribute("aria-labelledby", `farm-tab-${this.tab}`);
     clear(this.body);
-    const task = this.selectedTask();
     if (!task) {
       this.body.append(h("p", {class: "empty", i18n: "farm.no_selection_help"}));
       this.renderRun();
@@ -353,8 +362,8 @@ export class FarmView {
     this.renderRun();
   }
 
-  // 周计划 (the GUI's 启用周计划, for every task): the game days on which Link Start! and timers run this task. All
-  // seven ticked is the default; Run Once ignores the days.
+  // 周计划 (the GUI's 启用周计划; task types with `weekly_schedule`): the game days on which Link Start! and timers run
+  // this task. All seven ticked is the default; Run Once ignores the days.
   weekdayEditor(task) {
     const days = taskWeekdays(task);
     const note = h("p", {class: "field-note", i18n: "weekdays.none", hidden: days.length > 0, attrs: {"aria-live": "polite"}});

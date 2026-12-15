@@ -5,6 +5,7 @@ import json
 import unittest
 from datetime import UTC, datetime, timedelta
 from typing import Any
+from unittest import mock
 
 from support import TempDirMixin, make_catalog
 
@@ -15,7 +16,7 @@ from maa_webui.scheduler import Scheduler
 from maa_webui.settings import Paths
 from maa_webui.store import Store
 from maa_webui.util import ApiError
-from maa_webui.weekdays import NothingScheduled, plan_queue
+from maa_webui.weekdays import NothingScheduled, QueuePlan, plan_queue
 
 
 def local(hour: int, minute: int, day: int = 15, second: int = 5) -> datetime:
@@ -23,7 +24,7 @@ def local(hour: int, minute: int, day: int = 15, second: int = 5) -> datetime:
 
 
 # A queue whose only enabled task runs at weekends, seen on Wednesday 2026-12-16 (game time, client type Official).
-WEEKEND_ONLY = plan_queue([{"id": "a", "type": "Fight", "name": "", "enabled": True, "weekdays": [6, 7], "params": {}}], "Official", datetime(2026, 12, 16, 12, 0, tzinfo=UTC))
+WEEKEND_ONLY = plan_queue([{"id": "a", "type": "Fight", "name": "", "enabled": True, "weekdays": [6, 7], "params": {}}], "Official", datetime(2026, 12, 16, 12, 0, tzinfo=UTC), {"Fight"})
 NOTHING_TODAY = "timer 07:00: no enabled task is scheduled for Wednesday (game day 2026-12-16); nothing was started"
 
 
@@ -115,7 +116,10 @@ class SchedulerTest(TempDirMixin, unittest.IsolatedAsyncioTestCase):
 
     async def test_nothing_scheduled_today_is_one_warning(self) -> None:
         # timers.force would stop the current run and an update would defer the timer, but there is nothing to start.
-        self.scheduler.plan_queue = lambda: WEEKEND_ONLY
+        async def weekend_only() -> QueuePlan:
+            return WEEKEND_ONLY
+
+        self.scheduler.plan_queue = weekend_only
         await self.set_timers([("07:00", True)], force=True)
         for kind in (None, "task", "update"):
             with self.subTest(kind=kind):
@@ -188,27 +192,54 @@ class ForcedTimerTest(TempDirMixin, unittest.IsolatedAsyncioTestCase):
 
 
 class WeekdayTimerTest(TempDirMixin, unittest.IsolatedAsyncioTestCase):
-    async def test_timer_follows_the_game_day(self) -> None:
+    async def start(self, without_catalog: bool = False) -> Controller:
         self.make_tmp()
-        controller = Controller(self.make_settings())
+        controller = Controller(self.make_settings(catalog_dir=self.tmp / "no-catalog") if without_catalog else self.make_settings())
         await controller.startup()
-        try:
-            items = [{"enabled": True, "time": "07:00"}] + [{"enabled": False, "time": "00:00"}] * 7
-            await controller.store.update_config({"post_action": "exit_game", "timers": {"force": False, "items": items}}, check_rev=False)
-            await controller.store.set_tasks([dict(task, weekdays=[6, 7]) for task in controller.store.tasks], controller.store.queue_rev)
-            controller.clock = lambda: datetime(2026, 12, 15, 23, 0, tzinfo=UTC)  # 07:00 on Wednesday 2026-12-16 in China
-            self.assertTrue(await controller.scheduler.tick(local(7, 0, day=16)))
-            self.assertTrue(controller.runner.idle)
-            timer_lines = [(line.level, line.text) for line in controller.runner.lines_after(0) if line.text.startswith("timer")]
-            self.assertEqual(timer_lines, [("warn", NOTHING_TODAY)])
-            self.assertEqual([record for record in self.records() if "run" in record], [])
-            controller.clock = lambda: datetime(2026, 12, 18, 23, 0, tzinfo=UTC)  # 07:00 on Saturday 2026-12-19
-            self.assertTrue(await controller.scheduler.tick(local(7, 0, day=19)))
-            self.assertEqual(controller.runner.kind, "queue")
-            await asyncio.wait_for(controller.runner.wait_idle(), 15)
-            self.assertEqual([task["type"] for task in self.records()[-1]["run"]["tasks"]], ["StartUp", "Fight", "Recruit", "Infrast", "Mall", "Award", "CloseDown"])
-        finally:
-            await asyncio.wait_for(controller.shutdown(), 15)
+        self.addAsyncCleanup(lambda: asyncio.wait_for(controller.shutdown(), 15))
+        items = [{"enabled": True, "time": "07:00"}] + [{"enabled": False, "time": "00:00"}] * 7
+        await controller.store.update_config({"post_action": "exit_game", "timers": {"force": False, "items": items}}, check_rev=False)
+        return controller
+
+    async def only(self, controller: Controller, types: tuple[str, ...], weekdays: list[int]) -> None:
+        tasks = [dict(task, enabled=task["type"] in types, weekdays=weekdays) for task in controller.store.tasks]
+        await controller.store.set_tasks(tasks, controller.store.queue_rev)
+
+    async def run_types(self, controller: Controller) -> list[str]:
+        await asyncio.wait_for(controller.runner.wait_idle(), 15)
+        return [task["type"] for task in self.records()[-1]["run"]["tasks"]]
+
+    async def test_timer_follows_the_game_day(self) -> None:
+        controller = await self.start()
+        # Fight and Infrast (weekly schedule in the test catalog) at weekends only: nothing on Wednesday.
+        await self.only(controller, ("Fight", "Infrast"), [6, 7])
+        controller.clock = lambda: datetime(2026, 12, 15, 23, 0, tzinfo=UTC)  # 07:00 on Wednesday 2026-12-16 in China
+        self.assertTrue(await controller.scheduler.tick(local(7, 0, day=16)))
+        self.assertTrue(controller.runner.idle)
+        timer_lines = [(line.level, line.text) for line in controller.runner.lines_after(0) if line.text.startswith("timer")]
+        self.assertEqual(timer_lines, [("warn", NOTHING_TODAY)])
+        self.assertEqual([record for record in self.records() if "run" in record], [])
+        # Only Recruit (no weekly schedule) enabled, with no day in its stored list: the timer runs it.
+        await self.only(controller, ("Recruit",), [])
+        controller.clock = lambda: datetime(2026, 12, 16, 23, 0, tzinfo=UTC)  # 07:00 on Thursday 2026-12-17
+        self.assertTrue(await controller.scheduler.tick(local(7, 0, day=17)))
+        self.assertEqual(await self.run_types(controller), ["Recruit", "CloseDown"])
+        await self.only(controller, ("Fight", "Infrast"), [6, 7])
+        controller.clock = lambda: datetime(2026, 12, 18, 23, 0, tzinfo=UTC)  # 07:00 on Saturday 2026-12-19
+        self.assertTrue(await controller.scheduler.tick(local(7, 0, day=19)))
+        self.assertEqual(await self.run_types(controller), ["Fight", "Infrast", "CloseDown"])
+
+    async def test_without_a_catalog_nothing_is_skipped(self) -> None:
+        controller = await self.start(without_catalog=True)
+        controller.clock = lambda: datetime(2026, 12, 15, 23, 0, tzinfo=UTC)  # Wednesday
+        await self.only(controller, ("Fight", "Infrast"), [6, 7])
+        self.assertEqual([task["type"] for task in (await controller.queue_plan()).run], ["Fight", "Infrast"])
+        await controller.start_queue()
+        self.assertEqual(await self.run_types(controller), ["Fight", "Infrast", "CloseDown"])
+        # The catalog cannot be read at all: the plan skips nothing either.
+        with mock.patch.object(controller.catalog, "get", side_effect=OSError("unreadable")), self.assertLogs("maa_webui.controller", "ERROR"):
+            plan = await controller.queue_plan()
+        self.assertEqual(([task["type"] for task in plan.run], plan.skipped), (["Fight", "Infrast"], []))
 
 
 class AutoUpdateTest(TempDirMixin, unittest.IsolatedAsyncioTestCase):

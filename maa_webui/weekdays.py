@@ -1,8 +1,9 @@
-"""The per-task weekday schedule (DESIGN sections 4 and 5): which enabled tasks a queue run starts on the current game
-day. One-off runs of a single task and 牛杂 runs do not look at it."""
+"""The weekday schedule (DESIGN sections 4 and 5): which enabled tasks a queue run starts on the current game day. Only
+task types with `weekly_schedule` in the catalog have one; one-off runs of a single task and 牛杂 runs do not look at it."""
 
 from __future__ import annotations
 
+from collections.abc import Collection
 from dataclasses import dataclass
 from datetime import date, datetime
 from typing import Any
@@ -49,13 +50,16 @@ class QueuePlan:
         return f"no enabled task is scheduled for {self.day_text}; nothing was started"
 
 
-def plan_queue(tasks: list[dict[str, Any]], client_type: str, now: datetime) -> QueuePlan:
-    """Split the enabled tasks by whether the game day of `now` (server time of the client type, day change at 04:00) is among their `weekdays`."""
+def plan_queue(tasks: list[dict[str, Any]], client_type: str, now: datetime, weekly_types: Collection[str]) -> QueuePlan:
+    """Split the enabled tasks by whether the game day of `now` (server time of the client type, day change at 04:00) is among their `weekdays`.
+    Only types in `weekly_types` are filtered: any other task runs whatever its stored `weekdays` say, since the page does not show them."""
     day = game_day(now, client_type)
+
+    def off_today(task: dict[str, Any]) -> bool:
+        return task["type"] in weekly_types and day.isoweekday() not in task.get("weekdays", WEEKDAYS)
+
     enabled = [task for task in tasks if task.get("enabled")]
-    run = [task for task in enabled if day.isoweekday() in task.get("weekdays", WEEKDAYS)]
-    skipped = [task for task in enabled if day.isoweekday() not in task.get("weekdays", WEEKDAYS)]
-    return QueuePlan(day, run, skipped)
+    return QueuePlan(day, [task for task in enabled if not off_today(task)], [task for task in enabled if off_today(task)])
 
 
 class NothingScheduled(ApiError):

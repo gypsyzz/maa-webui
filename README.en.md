@@ -12,7 +12,7 @@ One instance manages one device.
 
 ## Features
 
-- **Farming (一键长草):** the task list (enable, drag to reorder, add, rename, duplicate, delete, import a maa-cli task file), a settings form for every task type that mirrors the GUI (General / Advanced), a weekly schedule on every task (Link Start! and timers run it only on the ticked days, in game time with the day changing at 4:00), a live log and a device screenshot.
+- **Farming (一键长草):** the task list (enable, drag to reorder, add, rename, duplicate, delete, import a maa-cli task file), a settings form for every task type that mirrors the GUI (General / Advanced), a weekly schedule on Combat, Base, Depot and Operator tasks (Link Start! and timers run them only on the ticked days, in game time with the day changing at 4:00), a live log and a device screenshot.
 - **Mini-games (牛杂):** event shop, green and yellow certificate shops, Reclamation Algorithm shop, auto raise potential, missing material synthesis, Phantom crown reroll, Hidden Front, Reclamation Algorithm, Stronghold Protocol, plus the current event's mini-games fetched from the MAA API.
 - **Settings:** connection, game (client type), timers (8 slots), performance, updates (maa-cli, MaaCore, resources; optionally automatic at a set interval, off by default), UI language (中文 / English).
 

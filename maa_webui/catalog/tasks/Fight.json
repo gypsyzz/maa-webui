@@ -5,6 +5,7 @@
     "en": "Combat"
   },
   "addable": true,
+  "weekly_schedule": true,
   "defaults": {
     "stage": "",
     "medicine": 0,

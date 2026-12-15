@@ -36,7 +36,7 @@ def i18n(zh: str, en: str) -> dict[str, str]:
 
 
 def make_catalog(root: Path) -> Path:
-    """A catalog with a few task types, one 牛杂 entry per build kind and two permanent stages."""
+    """A catalog with a few task types (Fight and Infrast with a weekly schedule), one 牛杂 entry per build kind and two permanent stages."""
     tasks = root / "tasks"
     write_json(tasks / "StartUp.json", {"type": "StartUp", "label": i18n("开始唤醒", "Start Up"), "addable": True, "defaults": {"start_game_enabled": True}, "fields": [{"key": "start_game_enabled", "kind": "bool", "label": i18n("启动游戏", "Start game"), "default": False}]})
     write_json(
@@ -45,6 +45,7 @@ def make_catalog(root: Path) -> Path:
             "type": "Fight",
             "label": i18n("理智作战", "Combat"),
             "addable": True,
+            "weekly_schedule": True,
             "defaults": {"stage": "", "medicine": 0},
             "fields": [
                 {"key": "stage", "kind": "string", "label": i18n("关卡选择", "Stage"), "default": "", "options_from": "stages"},
@@ -54,7 +55,7 @@ def make_catalog(root: Path) -> Path:
         },
     )
     write_json(tasks / "Recruit.json", {"type": "Recruit", "label": i18n("自动公招", "Recruit"), "addable": True, "defaults": {"select": [4], "confirm": [3, 4]}, "fields": []})
-    write_json(tasks / "Infrast.json", {"type": "Infrast", "label": i18n("基建换班", "Infrast"), "addable": True, "defaults": {"facility": ["Mfg"]}, "fields": []})
+    write_json(tasks / "Infrast.json", {"type": "Infrast", "label": i18n("基建换班", "Infrast"), "addable": True, "weekly_schedule": True, "defaults": {"facility": ["Mfg"]}, "fields": []})
     write_json(tasks / "Mall.json", {"type": "Mall", "label": i18n("信用收支", "Mall"), "addable": True, "defaults": {"shopping": True}, "fields": []})
     write_json(tasks / "Award.json", {"type": "Award", "label": i18n("领取奖励", "Award"), "addable": True, "defaults": {"award": True}, "fields": []})
     write_json(tasks / "Roguelike.json", {"type": "Roguelike", "label": i18n("自动肉鸽", "Roguelike"), "addable": True, "defaults": {"theme": "Sami"}, "fields": []})

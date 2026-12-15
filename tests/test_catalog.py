@@ -94,6 +94,15 @@ class CatalogLoaderTest(TempDirMixin, unittest.TestCase):
         self.assertEqual(catalog.order[0], "Fight")
         self.assertIn("StartUp", catalog.order)
 
+    def test_weekly_schedule_flag(self) -> None:
+        root = make_catalog(self.tmp / "catalog")
+        write_json(root / "tasks" / "Mall.json", {"type": "Mall", "label": {"zh": "信用", "en": "Mall"}, "addable": True, "weekly_schedule": "yes", "defaults": {}, "fields": []})
+        catalog = load_catalog(root)
+        self.assertIn("tasks/Mall.json: 'weekly_schedule' must be true or false (treated as false)", catalog.problems)
+        self.assertEqual({name: schema["weekly_schedule"] for name, schema in catalog.tasks.items() if name in ("Fight", "Mall", "Award")}, {"Fight": True, "Mall": False, "Award": False})
+        self.assertEqual(catalog.weekly_types(), frozenset({"Fight", "Infrast"}))
+        self.assertTrue(catalog.to_api()["tasks"]["Fight"]["weekly_schedule"])
+
     def test_loader_reloads_on_change(self) -> None:
         root = make_catalog(self.tmp / "catalog")
         loader = CatalogLoader(root)

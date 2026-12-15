@@ -5,6 +5,7 @@
     "en": "Operator"
   },
   "addable": true,
+  "weekly_schedule": true,
   "defaults": {},
   "fields": []
 }

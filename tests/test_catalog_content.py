@@ -42,7 +42,9 @@ KINDS = {"bool", "int", "float", "string", "text", "enum", "multi", "ordered_mul
 OPTION_KINDS = {"enum", "multi", "ordered_multi"}
 SUGGESTION_KINDS = {"string", "list"}
 FIELD_KEYS = {"key", "kind", "label", "help", "tab", "default", "omit", "options", "options_from", "min", "max", "step", "placeholder", "show_if"}
-TASK_KEYS = {"type", "label", "addable", "defaults", "fields"}
+TASK_KEYS = {"type", "label", "addable", "weekly_schedule", "defaults", "fields"}
+# The GUI's 周计划: 理智作战, 基建换班 and 更新数据 (仓库识别 and 干员识别 in maa-cli).
+WEEKLY_SCHEDULE = {"Fight", "Infrast", "Depot", "OperBox"}
 ENTRY_KEYS = {"value", "label", "tip", "category", "build", "check_task", "task_type", "spends_currency", "fields"}
 BUILDS = {"plain", "event_shop", "auto_raise_potential", "secret_front", "task"}
 CATEGORIES = ("current_event", "permanent_feature", "permanent")
@@ -295,6 +297,10 @@ class TaskSchemaTests(unittest.TestCase):
                 self.assertEqual(schema["addable"], name not in NOT_ADDABLE)
                 self.assertIsInstance(schema.get("defaults"), dict)
                 self.assertIsInstance(schema.get("fields"), list)
+                self.assertIsInstance(schema.get("weekly_schedule", False), bool)
+
+    def test_weekly_schedule_on_exactly_four_types(self) -> None:
+        self.assertEqual({name for name, schema in self.schemas.items() if schema.get("weekly_schedule") is True}, WEEKLY_SCHEDULE)
 
     def test_order(self) -> None:
         order = load(TASKS_DIR / "_order.json")
