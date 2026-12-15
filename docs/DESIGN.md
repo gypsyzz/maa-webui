@@ -16,6 +16,7 @@ data/                         MAA_WEBUI_DATA, git-ignored
   cache/activity.json         cached StageActivityV2.json (牛杂 list and Fight stage suggestions)
   logs/YYYY-MM-DD.log         run output
   bin/maa                     maa-cli, only when the install script downloaded it
+  lib/synthesis_count.so      the 合成数量 hook (7.1), built from native/synthesis_count.c
 ```
 
 The installed MaaCore and resources (maa-cli's data directory, normally `~/.local/share/maa`) are used as they are.
@@ -34,6 +35,9 @@ Read by the app; `scripts/run.sh` loads them from `local.env`.
 | `MAA_WEBUI_ALLOWED_HOSTS` | empty | extra `host[:port]` values accepted in the `Host` header, comma-separated |
 | `MAA_WEBUI_RESOURCE_DIR` | maa-cli data dir + `/resource` | installed MAA resource, read-only |
 | `MAA_WEBUI_ACTIVITY_URL` | `https://api.maa.plus/MaaAssistantArknights/api/gui/StageActivityV2.json` | current-event list |
+| `CC` | `cc` | C compiler for the 合成数量 hook (7.1); may carry words of its own (`ccache gcc`) |
+
+`MAA_WEBUI_SYNTHESIS_COUNT` is not read by the app: it is set, with `LD_PRELOAD`, for the child of one 合成数量 run only (7.1), and dropped from the environment every child inherits.
 
 ## 3. `config.json`
 
@@ -94,7 +98,7 @@ Read by the app; `scripts/run.sh` loads them from `local.env`.
 - maa-cli itself copies `client_type` into StartUp, Fight and CloseDown params; the renderer does not.
 - `post_action: exit_game` appends `{"type": "CloseDown", "params": {}}` unless the last task already is a CloseDown. Applies to queue runs only.
 - One-off run of a single task: that task alone, whatever its `enabled` and `weekdays`; with `startup_first`, a `{"type": "StartUp", "params": {"start_game_enabled": true}}` in front. 牛杂 runs do not look at `weekdays` either.
-- Child command: `<maa> run run -p default --batch`, with `MAA_CONFIG_DIR=<data>/maa` and `MAA_STATE_DIR=<data>/state` added to the environment.
+- Child command: `<maa> run run -p default --batch`, with `MAA_CONFIG_DIR=<data>/maa` and `MAA_STATE_DIR=<data>/state` added to the environment. A 合成数量 above 0 adds `LD_PRELOAD` and `MAA_WEBUI_SYNTHESIS_COUNT` to that run's environment (7.1); its task file is the same as with 0.
 
 ## 6. Catalog
 
@@ -226,10 +230,37 @@ Flat `{"key": "text"}` objects with identical key sets, for everything that is n
 | `plain` | `{"type": "Custom", "params": {"task_names": [value]}}` |
 | `event_shop` | as `plain`; when the blacklist is not empty, `params.params = {"event_shop": {"blacklist": [...]}}`. Blacklist = `opts.custom` split on `;`, trimmed, empties dropped, then the keyword (for `config.client_type`) of every preset key in `opts.presets`; duplicates removed, order kept |
 | `auto_raise_potential` | as `plain`; when `opts.use_normal_token` is true, `params.params = {"auto_raise_potential": {"use_normal_token": true}}` |
+| `material_synthesis` | as `plain`, whatever `opts.count` is; `opts.count` (合成数量, an integer from 0 to 999, absent is 0, anything else is a 400 with `"field": "options.count"`) above 0 runs it with the hook of 7.1 |
 | `secret_front` | `task_names = ["<value>@Begin@Ending<opts.ending>" + ("@" + opts.event if opts.event else "")]` |
 | `task` | `{"type": entry.task_type, "params": opts}` |
 
 An entry is usable when `check_task` exists in the resource (exact key in any file under `resource/tasks/`, or, for a name `A@B@C` with no exact key, the base name `B@C`), and, for `build: task`, when the installed maa-cli knows the task type.
+
+### 7.1 合成数量 (number to craft) of 缺口材料合成
+
+The entry `MiniGame@MaterialSynthesis@Begin` (`build: material_synthesis`) has one field, `count`: 合成数量 / "Number to craft", `int`, `min` 0, `max` 999, `default` 0. 0 is MaaCore's own behaviour (craft what the game says is missing) and loads nothing. MaaCore has no such option, so a count N above 0 is done by a small C library preloaded into that one maa-cli process, `native/synthesis_count.c`, which takes the place of four member functions of MaaCore's material synthesis plugin. It depends on MaaCore internals (v6.23.4: clang, libc++, the plugin's members exported and called through the PLT).
+
+What the run does with N:
+- It crafts N units of the opened material (depth 0), whatever the game's 需加工 number or 已满足 badge say, one unit per press of 加工 (the plugin presses + and assumes it worked, but + does nothing when the ingredients do not cover one more).
+- The game's number and badge are ignored at every depth: entering an ingredient's recipe crafts one unit of it and returns to the parent recipe. Before each unit, the hook gets the ingredients ready: it looks at the three ingredient labels, ends the run when one is grey (去查看, the game does not offer to craft it), else enters the first yellow one (可加工) and crafts one unit of it one level down, and again until none is yellow. An ingredient still short after 9 units of it ends the run, as does a recipe without the arrow back to its parent.
+- Never a unit, at any depth, with the workshop operator slot empty or with 超负荷加工 (overload) showing; there is no option to relax this. The plugin's last step before 加工 is always its overload check, taken after any change of operator; the hook adds one look at the operator slot right before 加工, because the plugin's own look happens once per unit before the operator step and, when it misses, the plugin keeps "the current operator", which is none.
+- It stops when no workshop operator with full morale is left, and on Stop at once (after Stop, MaaCore's page checks all answer true without acting; the hook neither loops on that nor prints a stop reason).
+- The operation budget (64 steps in MaaCore) is refilled by every unit of the opened material, so a long run is not cut off while a loop without progress still ends.
+- The run ends with its true reason (completed, an ingredient the game does not offer to craft, an ingredient that stayed short, no workshop operator with full morale, no way back to the parent recipe, page not recognised, unsupported, cancelled). Lines in maa-cli's log format, so the log panel takes their level: `synthesis count: crafting 7 of the opened material, one unit at a time`, `crafted 3/7`, `crafted 1 of the top ingredient (depth 1)` (top, lower left, lower right are the label positions), then one line on why it ended, with the depth and position for an ingredient.
+
+Environment of that run: `LD_PRELOAD` (an existing value plus `:` and the hook) and `MAA_WEBUI_SYNTHESIS_COUNT=N`. The hook is active only when that variable is an integer from 1 to 999 (digits only); any other value leaves every function as MaaCore's, with one warning line when it is set but not such a number. When it cannot find MaaCore's own functions, it prints one error line and makes the plugin stop without crafting.
+
+Build: `<CC or cc> -shared -fPIC -O2 -Wall -Wextra -o <data>/lib/synthesis_count.so native/synthesis_count.c -ldl`, by the install script (12) and by the backend before a run when the file is missing or older than the source (into a temporary name, then renamed). No compiler is not an install error.
+
+Before every run with N above 0 the backend checks, and refuses the run with a 400 and `"field": "options.count"` (never runs it as 0 instead) when one fails: the host is Linux; maa-cli is not a statically linked ELF (one without an interpreter ignores `LD_PRELOAD`; a script wrapper passes); the hook builds; `<maa> dir library` names a folder with `libMaaCore.so`, and that file contains the four mangled names the hook replaces (`synthesize_material`, `read_number`, `run_task`, `report_result` of `asst::MaterialSynthesisTaskPlugin`; a byte scan of the file, which is not loaded); the hook's path has no space or colon. The library folder is cached per maa-cli binary and the scan per library path, mtime and size, so an updated MaaCore is checked again. A changed signature under the same name is not detected.
+
+The 牛杂 confirmation for this entry names N when it is above 0.
+
+Seen on a device (MaaCore v6.23.4, Official client, N = 7 with 需加工2 and 5 of the top ingredient in stock; 7 crafted, about 24 s a unit plus the operator changes):
+- An ingredient's recipe entered from its 可加工 label shows 已满足 at once when the opened material is already satisfied, and has the return arrow. MaaCore alone would leave it without crafting.
+- 超负荷加工 shows as soon as one unit costs more morale than the operator has left, also after returning from an ingredient's recipe; the operator was changed each time before 加工.
+- Short ingredients in chip recipes carry no label at all. Chips are not supported by MaaCore's plugin (it does not recognise them), with or without N.
+- Not seen: a 去查看 label. Whether the game shows it only when nothing further down can be crafted, or already when the ingredient's own ingredients are short, is not known; the run ends either way.
 
 ## 8. HTTP API
 
@@ -245,7 +276,7 @@ JSON in, JSON out. Errors: `{"error": "message", "field": "optional.path"}` with
 | `GET /api/queue` | | `{"tasks": [...], "rev": "hash"}` |
 | `PUT /api/queue` | `{"tasks": [...], "rev": "hash"}` | new `{"tasks", "rev"}`; 409 when `rev` is stale |
 | `POST /api/queue/import` | `{"text": "<maa-cli task JSON>", "mode": "append|replace"}` | new `{"tasks", "rev"}` |
-| `POST /api/run` | `{"kind": "queue"}`, `{"kind": "task", "id": "", "startup_first": false}`, `{"kind": "niuza", "value": "", "options": {}, "startup_first": false}` | the `run` object; 409 when a run is active. `queue`: 400 when no task is enabled; 400 with `"field": "weekdays"` plus `"weekday"` (1-7) and `"game_day"` (`YYYY-MM-DD`) when tasks are enabled but none is scheduled for the game day (section 5) |
+| `POST /api/run` | `{"kind": "queue"}`, `{"kind": "task", "id": "", "startup_first": false}`, `{"kind": "niuza", "value": "", "options": {}, "startup_first": false}` | the `run` object; 409 when a run is active. `queue`: 400 when no task is enabled; 400 with `"field": "weekdays"` plus `"weekday"` (1-7) and `"game_day"` (`YYYY-MM-DD`) when tasks are enabled but none is scheduled for the game day (section 5). `niuza`: 400 with `"field": "options.count"` when the 合成数量 is not an integer from 0 to 999 or cannot be used (7.1) |
 | `POST /api/stop` | | the `run` object |
 | `GET /api/niuza` | | `{"entries": [entry + {"usable": bool, "reason": ""}], "fetched_at": iso or null, "source": "remote|cache|none"}` |
 | `POST /api/niuza/refresh` | | same as `GET /api/niuza`, after fetching |
@@ -271,6 +302,7 @@ Response headers on everything: `X-Content-Type-Options: nosniff`, `Referrer-Pol
 ## 9. Runner
 
 - One run at a time. States: `idle` → `starting` → `running` → `stopping` → `idle`.
+- Each run gets its environment from the caller: the child environment of section 5, plus the 合成数量 variables for that run only (7.1).
 - The child runs in its own process group. stdout and stderr are merged and read line by line; ANSI escapes are stripped; the level is taken from maa-cli's `[… LEVEL]` prefix when present.
 - Every line goes to an in-memory ring (5000 lines, monotonically increasing `seq`), to `logs/YYYY-MM-DD.log`, and to stream subscribers. The runner adds its own lines for start, stop and exit code.
 - Stop: SIGTERM to the group; SIGKILL after 20 s. App shutdown stops a running child the same way.
@@ -294,7 +326,7 @@ Response headers on everything: `X-Content-Type-Options: nosniff`, `Referrer-Pol
 - One page with three views switched in place from a top bar, like the GUI's tabs: 一键长草, 牛杂, 设置, plus a run-state badge. Switching does not reload: the log keeps its scroll position and half-edited forms are kept. Each view has its own URL (`/`, `/niuza`, `/settings`) through the History API, so refresh, back/forward and bookmarks work.
 - One log panel and one event stream are shared by the 一键长草 and 牛杂 views.
 - 一键长草: three columns. Left: task checklist (checkbox, name, select to edit, drag to reorder), 全选 / 清空 / 反选, add / rename / duplicate / delete, 任务完成后, and the Link Start! / 停止 button. Middle: settings of the selected task with 常规设置 / 高级设置 tabs, plus 周计划 for task types with `weekly_schedule` (the two tabs fill the row otherwise; selecting a task without it while 周计划 is shown switches to 常规设置). 周计划 has seven checkboxes, Monday first, all ticked for a task that has no schedule, the GUI's hint that the days follow game time (04:00 day change), and a note when no day is ticked; changes save like every other queue edit. When Link Start! finds nothing scheduled today, the page says so in its own language, naming the day. Right: log, and a collapsible screenshot panel. Columns stack on narrow screens.
-- 牛杂: entry list by category on the left, tip + options + start button in the middle, log on the right. Entries that spend currency ask for confirmation.
+- 牛杂: entry list by category on the left, tip + options + start button in the middle, log on the right. Entries that spend currency ask for confirmation; for 缺口材料合成 with a 合成数量 above 0 the confirmation also names that number (7.1).
 - 设置: sections 连接设置, 游戏设置, 定时执行, 性能设置, 软件更新, 界面设置.
 - The form renderer is generic over the field format of 6.1. It edits only the keys named by fields and never drops unknown keys.
 - No external assets, no build step. Light and dark through `prefers-color-scheme`.
@@ -306,7 +338,8 @@ Response headers on everything: `X-Content-Type-Options: nosniff`, `Referrer-Pol
 2. Find maa-cli: `MAA_WEBUI_MAA_BIN` from `local.env`, else `data/bin/maa`, else `maa` on `PATH` (its absolute path is then written to `local.env`, because a systemd user service often has a shorter `PATH` than a login shell), else download the latest release archive for this CPU from `github.com/MaaAssistantArknights/maa-cli`, check its SHA-256 against the digest GitHub's release API reports, and unpack `maa` to `data/bin/maa`.
 3. If MaaCore is not installed, run `maa install`.
 4. Create `local.env` from `local.env.example` when missing.
-5. Unless `--no-service`: render `systemd/maa-webui.service.template` into the user's systemd directory, reload, enable and start it.
+5. Build the 合成数量 hook (7.1) with `CC` (environment, else `local.env`) or `cc`. Without a compiler, or when the build fails, it says so and goes on: only that option is refused at run time, and the backend tries the build again then.
+6. Unless `--no-service`: render `systemd/maa-webui.service.template` into the user's systemd directory, reload, enable and start it.
 
 ## 13. Out of scope
 

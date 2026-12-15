@@ -8,7 +8,9 @@
 #      systemd user service usually has a shorter PATH than a login shell.
 #   3. run `maa install` when MaaCore is not installed
 #   4. create local.env from local.env.example when missing
-#   5. unless --no-service: install the user systemd unit, reload, enable and (re)start it
+#   5. build the 合成数量 hook (native/synthesis_count.c) into data/lib with `$CC` or `cc`; without a compiler the
+#      option is refused at run time and everything else works, so this step never fails the install
+#   6. unless --no-service: install the user systemd unit, reload, enable and (re)start it
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -31,7 +33,8 @@ usage() {
     cat <<EOF
 Usage: scripts/install.sh [--no-service]
 
-Sets up maa-webui in $ROOT: .venv, maa-cli, MaaCore, local.env and a user systemd service.
+Sets up maa-webui in $ROOT: .venv, maa-cli, MaaCore, local.env, the 合成数量 hook (needs a C
+compiler, \$CC or cc; optional) and a user systemd service.
 
 maa-cli is taken from MAA_WEBUI_MAA_BIN in local.env, else data/bin/maa, else \`maa\` on PATH,
 else the latest release is downloaded to data/bin/maa. When it comes from PATH, its absolute
@@ -220,6 +223,26 @@ record_maa_path() {
 
 # Step 5 -------------------------------------------------------------------------
 
+# The preloaded hook behind 合成数量 (number to craft) of 缺口材料合成, built by the app's own build function.
+# Not an install error when it cannot be built: the app refuses only that option, and builds it again on demand.
+build_hook() {
+    local data cc
+    data=$(data_dir)
+    cc=${CC:-$(local_env_value CC)}
+    cc=${cc:-cc}
+    if ! command -v "${cc%% *}" >/dev/null 2>&1; then
+        say "No C compiler ($cc): 合成数量 (number to craft) of 缺口材料合成 stays unavailable until one is installed; everything else works"
+        return 0
+    fi
+    if (cd "$ROOT" && MAA_WEBUI_DATA="$data" CC="$cc" "$PYTHON" -m maa_webui.synthesis); then
+        say "Built the 合成数量 hook"
+    else
+        say "The 合成数量 hook was not built (see above); only that option is unavailable"
+    fi
+}
+
+# Step 6 -------------------------------------------------------------------------
+
 # Escape a value for the replacement side of sed s|..|..| and for systemd (% starts a specifier).
 unit_escape() {
     local value=${1//%/%%}
@@ -266,20 +289,22 @@ main() {
         shift
     done
 
-    say "Step 1/5: Python environment"
+    say "Step 1/6: Python environment"
     setup_venv
-    say "Step 2/5: maa-cli"
+    say "Step 2/6: maa-cli"
     find_maa
-    say "Step 3/5: MaaCore"
+    say "Step 3/6: MaaCore"
     ensure_core
-    say "Step 4/5: local.env"
+    say "Step 4/6: local.env"
     ensure_local_env
     record_maa_path
+    say "Step 5/6: 合成数量 hook"
+    build_hook
     if [[ $service -eq 1 ]]; then
-        say "Step 5/5: user service"
+        say "Step 6/6: user service"
         install_service
     else
-        say "Step 5/5: skipped (--no-service). Start the app with: scripts/run.sh"
+        say "Step 6/6: skipped (--no-service). Start the app with: scripts/run.sh"
     fi
     say "Done. Open http://$(local_env_value MAA_WEBUI_HOST | sed 's/^$/127.0.0.1/'):$(local_env_value MAA_WEBUI_PORT | sed 's/^$/3001/')/"
 }

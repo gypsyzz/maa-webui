@@ -20,7 +20,7 @@
 
 ## 安装
 
-需要 Linux（或 macOS）、Python 3.11 以上、`adb`、`curl` 和 `tar`。
+需要 Linux（或 macOS）、Python 3.11 以上、`adb`、`curl` 和 `tar`。缺口材料合成的「合成数量」另需 Linux 上的 C 编译器（如 `gcc`），见下文。
 
 ```bash
 git clone https://github.com/gypsyzz/maa-webui.git
@@ -34,7 +34,8 @@ scripts/install.sh
 2. 查找 maa-cli：`local.env` 里的 `MAA_WEBUI_MAA_BIN`、`data/bin/maa`、`PATH` 上的 `maa`；都没有时从 GitHub 下载最新发布版，按发布接口给出的 SHA-256 校验后解压到 `data/bin/maa`。
 3. 没有安装 MaaCore 时执行 `maa install`。
 4. 没有 `local.env` 时从 `local.env.example` 复制一份。
-5. 安装并启动用户级 systemd 服务 `maa-webui.service`。加 `--no-service` 可跳过这一步，之后用 `scripts/run.sh` 在前台启动。
+5. 用 `CC`（未设置时为 `cc`）编译「合成数量」用的小程序库到 `data/lib/`。没有编译器不算安装失败：只是该选项不可用，其他功能照常。
+6. 安装并启动用户级 systemd 服务 `maa-webui.service`。加 `--no-service` 可跳过这一步，之后用 `scripts/run.sh` 在前台启动。
 
 装好后打开 <http://127.0.0.1:3001/>。想让服务在未登录时也运行，执行一次 `loginctl enable-linger "$USER"`。
 
@@ -52,6 +53,7 @@ scripts/install.sh
 | `MAA_WEBUI_ADB_BIN` | `adb` | 截图和连接测试使用的 adb |
 | `MAA_WEBUI_RESOURCE_DIR` | maa-cli 数据目录下的 `resource` | 已安装的 MAA 资源（只读） |
 | `MAA_WEBUI_ACTIVITY_URL` | MAA 接口的 `StageActivityV2.json` | 当期活动列表 |
+| `CC` | `cc` | 编译「合成数量」程序库用的 C 编译器 |
 
 连接地址、触控模式、客户端类型、定时器等在网页的「设置」里修改，保存在 `data/config.json`。
 
@@ -65,6 +67,16 @@ scripts/install.sh
 
 - **不检查其他控制端。** 如果另一份 MAA（GUI、maa-cli、别的脚本）同时在操作同一台设备，两边会互相干扰。什么时候运行由你决定，定时器也一样。
 - **商店类牛杂会消耗游戏内资源**（活动代币、凭证、信物、龙门币），开始前会要求确认。
+
+### 缺口材料合成的「合成数量」
+
+默认 0：与 MAA 相同，只合成游戏提示缺少的数量。填 1 到 999 的数字时，不论游戏提示缺多少，都逐个合成这个数量的当前打开材料；缺少的下级材料也逐个加工，每次只做 1 个。遇到原料短缺而游戏不提供加工（标签显示「去查看」而非「可加工」），或没有满心情的加工站干员时停止。无论何时都不会在加工站没有干员或显示「超负荷加工」时合成，这一点不能关闭。日志会逐个记下进度（如 `crafted 3/7`、`crafted 1 of the top ingredient (depth 1)`）和停止原因。
+
+MaaCore 本身没有这个选项，所以这是通过一个预加载到该次 maa-cli 进程里的小程序库（`native/synthesis_count.c`）实现的：它替换 MaaCore 材料合成插件的几个内部函数，因此：
+
+- 需要 Linux 和 C 编译器（安装脚本或首次使用时自动编译）；
+- 依赖 MaaCore 的内部实现（按 v6.23.4 编写）。每次运行前会检查已安装的 MaaCore 是否仍有这些函数；MaaCore 更新后不再匹配时，该选项会被拒绝并给出原因，而不会悄悄改回只合成缺少的数量；
+- 填 0 时不加载任何东西，MaaCore 的行为不变。
 - 运行由网页服务的子进程执行。重启服务会结束正在进行的任务，就像关闭 GUI 一样。
 - 一个实例对应一台设备。要管理第二台设备，另外克隆一份，用不同的端口，并自行准备服务单元（安装脚本的服务名是固定的）。
 - 联网：除了 maa-cli 自己的更新，网页服务只会请求一个地址，即上表中的当期活动列表。开启自动更新后，maa-cli 会按设定的间隔自行连接它的更新服务器（maa-cli、MaaCore 和资源）；该选项默认关闭。
@@ -80,6 +92,7 @@ data/
   cache/activity.json  当期活动列表缓存
   logs/                运行日志，按日期分文件
   bin/maa              maa-cli（仅当由安装脚本下载时）
+  lib/                 「合成数量」用的程序库（编译生成）
 ```
 
 MaaCore 和资源使用 maa-cli 的默认数据目录，与本机上其他使用 maa-cli 的程序共用。

@@ -20,7 +20,7 @@ Labels and task parameters follow the GUI, but each form maps directly onto MaaC
 
 ## Install
 
-Needs Linux (or macOS), Python 3.11 or newer, `adb`, `curl` and `tar`.
+Needs Linux (or macOS), Python 3.11 or newer, `adb`, `curl` and `tar`. The number to craft of missing material synthesis also needs a C compiler on Linux (for example `gcc`); see below.
 
 ```bash
 git clone https://github.com/gypsyzz/maa-webui.git
@@ -34,7 +34,8 @@ The script can be run again; every step checks what is already there:
 2. Find maa-cli: `MAA_WEBUI_MAA_BIN` in `local.env`, `data/bin/maa`, or `maa` on `PATH`. If none exists, download the latest release from GitHub, verify it against the SHA-256 the release API reports, and unpack it to `data/bin/maa`.
 3. Run `maa install` when MaaCore is not installed.
 4. Copy `local.env.example` to `local.env` when it is missing.
-5. Install and start the user systemd service `maa-webui.service`. `--no-service` skips this; start the app in the foreground with `scripts/run.sh` instead.
+5. Build the small library behind the number to craft into `data/lib/` with `CC` (or `cc`). No compiler is not an install error: only that option is unavailable, everything else works.
+6. Install and start the user systemd service `maa-webui.service`. `--no-service` skips this; start the app in the foreground with `scripts/run.sh` instead.
 
 Then open <http://127.0.0.1:3001/>. To keep the service running while you are logged out, run `loginctl enable-linger "$USER"` once.
 
@@ -52,6 +53,7 @@ Machine-specific settings go into `local.env` (not committed). Restart the servi
 | `MAA_WEBUI_ADB_BIN` | `adb` | adb used for screenshots and the connection test |
 | `MAA_WEBUI_RESOURCE_DIR` | `resource` in maa-cli's data directory | installed MAA resource, read-only |
 | `MAA_WEBUI_ACTIVITY_URL` | `StageActivityV2.json` on the MAA API | current-event list |
+| `CC` | `cc` | C compiler for the number-to-craft library |
 
 Device address, touch mode, client type, timers and the rest are edited on the Settings view and stored in `data/config.json`.
 
@@ -65,6 +67,16 @@ Set `MAA_WEBUI_HOST` to the machine's LAN address (or `0.0.0.0`) and list the `h
 
 - **Other controllers are not checked.** If another MAA (the GUI, maa-cli, a script) drives the same device at the same time, the two will interfere. When to run is your call, and that includes the timers.
 - **Shop entries spend in-game resources** (event tokens, certificates, tokens, LMD). They ask for confirmation first.
+
+### Number to craft (合成数量) of missing material synthesis
+
+The default, 0, is MAA's behaviour: craft only what the game says is missing. A number from 1 to 999 crafts that many of the opened material, whatever the game says is missing, one unit at a time; short ingredients are crafted one unit at a time as well. It stops when an ingredient is short and the game does not offer to craft it (its label says 去查看 / View, not 可加工 / Craftable), or when no workshop operator with full morale is left. It never crafts with the workshop's operator slot empty or with 超负荷加工 (overload) showing, and that cannot be switched off. The log follows each unit (`crafted 3/7`, `crafted 1 of the top ingredient (depth 1)`) and says why the run ended.
+
+MaaCore has no such option, so this is done by a small library preloaded into that one maa-cli process (`native/synthesis_count.c`), which replaces a few internal functions of MaaCore's material synthesis plugin. Therefore:
+
+- it needs Linux and a C compiler (the install script builds it, or the app does on first use);
+- it depends on MaaCore internals (written against v6.23.4). Before every run the app checks that the installed MaaCore still has those functions; when an update changes them, the option is refused with the reason, never quietly run as "only what is missing";
+- 0 loads nothing and leaves MaaCore's behaviour untouched.
 - A run is a child process of the web service. Restarting the service ends a running task, like closing the GUI.
 - One instance is one device. For a second device, clone again, use another port, and provide your own service unit (the install script's unit name is fixed).
 - Network: apart from maa-cli's own updates, the web service requests exactly one URL, the current-event list in the table above. With automatic updates switched on, maa-cli contacts its update servers (maa-cli, MaaCore and the resource) on that schedule by itself; the option is off by default.
@@ -80,6 +92,7 @@ data/
   cache/activity.json  cached current-event list
   logs/                run output, one file per day
   bin/maa              maa-cli, only when the install script downloaded it
+  lib/                 the number-to-craft library (built)
 ```
 
 MaaCore and the resources live in maa-cli's default data directory and are shared with anything else on the machine that uses maa-cli.

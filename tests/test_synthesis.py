@@ -1,0 +1,322 @@
+"""合成数量 in the backend (DESIGN 7.1): the field's validation, the build, the MaaCore check and its cache, the run environment, and refusals.
+
+A fake compiler stands in for `cc` here, so these tests need no C compiler (test_synthesis_hook.py builds the real hook).
+"""
+
+from __future__ import annotations
+
+import asyncio
+import os
+import shlex
+import struct
+import time
+import unittest
+import warnings
+from pathlib import Path
+from typing import Any
+from unittest import mock
+
+from support import TempDirMixin, make_catalog
+
+with warnings.catch_warnings():
+    warnings.simplefilter("ignore")
+    from starlette.testclient import TestClient
+
+from maa_webui import synthesis
+from maa_webui.app import create_app
+from maa_webui.catalog import load_catalog
+from maa_webui.niuza import build_task
+from maa_webui.synthesis import COUNT_ENV, REQUIRED_SYMBOLS, HookUnavailable, SynthesisHook, is_static_elf, missing_symbols, needs_build, preload_value, synthesis_count
+from maa_webui.util import ValidationError
+
+BASE = "http://127.0.0.1:3001"
+WRITE = {"X-MAA-WebUI": "1"}
+ENTRY = "MiniGame@MaterialSynthesis@Begin"
+
+
+def elf(interpreter: bool) -> bytes:
+    """A minimal ELF64 little-endian executable header, with or without a PT_INTERP program header."""
+    header = bytearray(64)
+    header[:6] = b"\x7fELF\x02\x01"
+    struct.pack_into("<HH", header, 16, 2, 62)
+    struct.pack_into("<Q", header, 32, 64)  # e_phoff
+    struct.pack_into("<HH", header, 54, 56, 1)  # e_phentsize, e_phnum
+    program = bytearray(56)
+    struct.pack_into("<I", program, 0, 3 if interpreter else 1)
+    return bytes(header + program)
+
+
+def library_bytes(*names: str) -> bytes:
+    return b"\x7fELF padding " + b"\0".join(REQUIRED_SYMBOLS[name] for name in names) + b"\0tail"
+
+
+class SynthesisFixture(TempDirMixin):
+    """A fake compiler (records its arguments, writes the -o file, fails while `fail` exists) and a fake MaaCore folder."""
+
+    def make_fixture(self) -> None:
+        self.make_tmp()
+        self.core_dir = self.tmp / "maacore"
+        self.core_dir.mkdir()
+        self.library = self.core_dir / "libMaaCore.so"
+        self.library.write_bytes(library_bytes(*REQUIRED_SYMBOLS))
+        self.cc_log = self.tmp / "cc.log"
+        self.cc_fail = self.tmp / "fail"
+        compiler = self.tmp / "fake-cc"
+        compiler.write_text(
+            "#!/bin/sh\n"
+            f"printf '%s\\n' \"$*\" >> {shlex.quote(str(self.cc_log))}\n"
+            f"if [ -e {shlex.quote(str(self.cc_fail))} ]; then echo 'synthesis_count.c:1:1: error: boom' >&2; exit 1; fi\n"
+            'out=""; prev=""\n'
+            'for arg in "$@"; do if [ "$prev" = "-o" ]; then out="$arg"; fi; prev="$arg"; done\n'
+            'printf stub > "$out"\n',
+            encoding="utf-8",
+        )
+        compiler.chmod(0o755)
+        self.compiler = compiler
+
+    def fixture_settings(self, **overrides: Any) -> Any:
+        values: dict[str, Any] = {"cc": str(self.compiler)}
+        values.update(overrides)
+        settings = self.make_settings(**values)
+        settings.extra_env["FAKE_MAA_LIBRARY_DIR"] = str(self.core_dir)
+        return settings
+
+    def compiles(self) -> list[str]:
+        return self.cc_log.read_text(encoding="utf-8").splitlines() if self.cc_log.exists() else []
+
+
+class CountTest(TempDirMixin, unittest.TestCase):
+    def test_validation(self) -> None:
+        self.assertEqual(synthesis_count({}), 0)
+        for good in (0, 1, 20, 999):
+            self.assertEqual(synthesis_count({"count": good}), good)
+        for bad in (-1, 1000, True, False, "3", 2.0, None, [3]):
+            with self.subTest(count=bad), self.assertRaises(ValidationError) as caught:
+                synthesis_count({"count": bad})
+            self.assertEqual(caught.exception.field, "options.count")
+
+    def test_task_stays_plain(self) -> None:
+        self.make_tmp()
+        catalog = load_catalog(make_catalog(self.tmp / "catalog"))
+        entry = catalog.entry(ENTRY)
+        assert entry is not None
+        plain = {"type": "Custom", "params": {"task_names": [ENTRY]}}
+        for options in ({}, {"count": 0}, {"count": 7}, {"count": 999}):
+            self.assertEqual(build_task(entry, options, "Official", catalog), plain)
+        with self.assertRaises(ValidationError):
+            build_task(entry, {"count": 1000}, "Official", catalog)
+
+    def test_preload_value(self) -> None:
+        hook = Path("/data/lib/synthesis_count.so")
+        self.assertEqual(preload_value(None, hook), str(hook))
+        self.assertEqual(preload_value("  ", hook), str(hook))
+        self.assertEqual(preload_value("/opt/other.so", hook), f"/opt/other.so:{hook}")
+
+
+class FileChecksTest(TempDirMixin, unittest.TestCase):
+    def setUp(self) -> None:
+        self.make_tmp()
+
+    def test_static_elf(self) -> None:
+        static, dynamic, script = self.tmp / "static", self.tmp / "dynamic", self.tmp / "script"
+        static.write_bytes(elf(False))
+        dynamic.write_bytes(elf(True))
+        script.write_text('#!/bin/sh\nexec maa "$@"\n', encoding="utf-8")
+        self.assertTrue(is_static_elf(static))
+        self.assertFalse(is_static_elf(dynamic))
+        self.assertFalse(is_static_elf(script), "a wrapper script passes LD_PRELOAD on")
+
+    def test_missing_symbols(self) -> None:
+        library = self.tmp / "libMaaCore.so"
+        library.write_bytes(library_bytes(*REQUIRED_SYMBOLS))
+        self.assertEqual(missing_symbols(library), [])
+        library.write_bytes(library_bytes("synthesize_material", "run_task", "report_result"))
+        self.assertEqual(missing_symbols(library), ["read_number"])
+        library.write_bytes(b"")
+        self.assertEqual(missing_symbols(library), list(REQUIRED_SYMBOLS))
+
+    def test_needs_build(self) -> None:
+        source, target = self.tmp / "hook.c", self.tmp / "hook.so"
+        source.write_text("int x;\n", encoding="utf-8")
+        self.assertTrue(needs_build(target, source))
+        target.write_bytes(b"so")
+        os.utime(source, (time.time() - 100, time.time() - 100))
+        self.assertFalse(needs_build(target, source))
+        os.utime(target, (time.time() - 200, time.time() - 200))
+        self.assertTrue(needs_build(target, source), "older than the source")
+
+
+class RunEnvTest(SynthesisFixture, unittest.TestCase):
+    def setUp(self) -> None:
+        self.make_fixture()
+        self.settings = self.fixture_settings()
+        self.hook = SynthesisHook(self.settings)
+
+    def run_env(self, count: int = 5, env: dict[str, str] | None = None) -> dict[str, str]:
+        return asyncio.run(self.hook.run_env(count, env if env is not None else self.settings.child_env()))
+
+    def test_builds_once_then_reuses(self) -> None:
+        target = self.settings.paths.synthesis_hook
+        env = self.run_env(7, {"LD_PRELOAD": "/opt/other.so"})
+        self.assertEqual(env, {"LD_PRELOAD": f"/opt/other.so:{target}", COUNT_ENV: "7"})
+        self.assertEqual(target.read_bytes(), b"stub")
+        self.assertEqual(len(self.compiles()), 1)
+        self.assertIn("-shared -fPIC -O2 -Wall -Wextra -o", self.compiles()[0])
+        self.assertTrue(self.compiles()[0].endswith("native/synthesis_count.c -ldl"))
+        self.assertEqual(self.run_env(3, {}), {"LD_PRELOAD": str(target), COUNT_ENV: "3"})
+        self.assertEqual(len(self.compiles()), 1, "built only when missing or older than the source")
+        os.utime(target, (0, 0))
+        self.run_env()
+        self.assertEqual(len(self.compiles()), 2)
+        self.assertEqual([path.name for path in target.parent.iterdir()], [target.name], "no partial files left")
+
+    def test_build_failure_refuses(self) -> None:
+        self.cc_fail.touch()
+        with self.assertRaises(HookUnavailable) as caught:
+            self.run_env()
+        self.assertEqual((caught.exception.status, caught.exception.field), (400, "options.count"))
+        self.assertIn("building the hook failed", caught.exception.message)
+        self.assertIn("error: boom", caught.exception.message)
+        self.assertFalse(self.settings.paths.synthesis_hook.exists())
+
+    def test_no_compiler_refuses(self) -> None:
+        hook = SynthesisHook(self.fixture_settings(cc=str(self.tmp / "no-such-cc")))
+        with self.assertRaises(HookUnavailable) as caught:
+            asyncio.run(hook.run_env(5, {}))
+        self.assertIn("no C compiler", caught.exception.message)
+
+    def test_missing_names_refuse_and_the_check_follows_the_library(self) -> None:
+        scans: list[Path] = []
+        real = synthesis.missing_symbols
+
+        def counting(path: Path) -> list[str]:
+            scans.append(path)
+            return real(path)
+
+        with mock.patch.object(synthesis, "missing_symbols", counting):
+            self.run_env()
+            self.run_env()
+            self.assertEqual(scans, [self.library], "cached by path, mtime and size")
+            self.library.write_bytes(library_bytes("synthesize_material", "read_number", "report_result"))
+            with self.assertRaises(HookUnavailable) as caught:
+                self.run_env()
+            self.assertIn("no longer has run_task", caught.exception.message)
+            self.assertEqual(len(scans), 2, "an updated MaaCore is scanned again")
+            self.library.write_bytes(library_bytes(*REQUIRED_SYMBOLS))
+            self.run_env()
+            self.assertEqual(len(scans), 3)
+
+    def test_maacore_not_found(self) -> None:
+        settings = self.fixture_settings()
+        del settings.extra_env["FAKE_MAA_LIBRARY_DIR"]
+        with self.assertRaises(HookUnavailable) as caught:
+            asyncio.run(SynthesisHook(settings).run_env(5, {}))
+        self.assertIn("cannot find MaaCore", caught.exception.message)
+        self.library.unlink()
+        with self.assertRaises(HookUnavailable) as caught:
+            self.run_env()
+        self.assertIn("not found", caught.exception.message)
+
+    def test_static_maa_refuses(self) -> None:
+        static = self.tmp / "static-maa"
+        static.write_bytes(elf(False))
+        static.chmod(0o755)
+        with self.assertRaises(HookUnavailable) as caught:
+            asyncio.run(SynthesisHook(self.fixture_settings(maa_bin=str(static))).run_env(5, {}))
+        self.assertIn("linked statically", caught.exception.message)
+
+    def test_data_path_that_ld_preload_cannot_take(self) -> None:
+        hook = SynthesisHook(self.fixture_settings(data_dir=self.tmp / "my data"))
+        with self.assertRaises(HookUnavailable) as caught:
+            asyncio.run(hook.run_env(5, {}))
+        self.assertIn("space or colon", caught.exception.message)
+
+    def test_count_never_inherited(self) -> None:
+        with mock.patch.dict(os.environ, {COUNT_ENV: "5"}):
+            self.assertNotIn(COUNT_ENV, self.settings.child_env())
+
+
+class ApiTest(SynthesisFixture, unittest.TestCase):
+    def setUp(self) -> None:
+        self.make_fixture()
+        self.settings = self.fixture_settings()
+        self.client = TestClient(create_app(self.settings), base_url=BASE)
+        self.client.__enter__()
+        self.addCleanup(self.client.__exit__, None, None, None)
+
+    def run_niuza(self, value: str, options: dict[str, Any]) -> Any:
+        return self.client.post("/api/run", json={"kind": "niuza", "value": value, "options": options, "startup_first": False}, headers=WRITE)
+
+    def wait_idle(self) -> None:
+        deadline = time.monotonic() + 10
+        while self.client.get("/api/state").json()["run"]["state"] != "idle":
+            if time.monotonic() > deadline:
+                self.fail("run did not finish")
+            time.sleep(0.05)
+
+    def last_record(self) -> dict[str, Any]:
+        return [entry for entry in self.records() if entry["argv"][:1] == ["run"]][-1]
+
+    def log_texts(self) -> list[str]:
+        return [line["text"] for line in self.client.get("/api/log").json()["lines"]]
+
+    def test_count_travels_as_environment_of_that_run_only(self) -> None:
+        plain = {"type": "Custom", "params": {"task_names": [ENTRY]}}
+        with mock.patch.dict(os.environ, {COUNT_ENV: "9"}):
+            self.assertEqual(self.run_niuza(ENTRY, {"count": 0}).status_code, 200)
+            self.wait_idle()
+            record = self.last_record()
+            self.assertEqual(record["run"]["tasks"], [plain])
+            self.assertIsNone(record["MAA_WEBUI_SYNTHESIS_COUNT"], "0 loads no hook")
+            self.assertEqual(self.compiles(), [])
+
+            self.assertEqual(self.run_niuza(ENTRY, {"count": 12}).status_code, 200)
+            self.wait_idle()
+            record = self.last_record()
+            self.assertEqual(record["run"]["tasks"], [plain], "the task's params stay unchanged")
+            self.assertEqual(record["MAA_WEBUI_SYNTHESIS_COUNT"], "12")
+            self.assertTrue(record["LD_PRELOAD"].endswith(str(self.settings.paths.synthesis_hook)))
+            self.assertIn("number to craft: 12, one unit at a time (synthesis_count.so preloaded)", self.log_texts())
+
+            # Every other run: neither variable from the hook, also with the server's own environment holding the count.
+            self.assertEqual(self.run_niuza("GreenTicket@Store@Begin", {}).status_code, 200)
+            self.wait_idle()
+            task_id = self.client.get("/api/queue").json()["tasks"][0]["id"]
+            self.assertEqual(self.client.post("/api/run", json={"kind": "task", "id": task_id}, headers=WRITE).status_code, 200)
+            self.wait_idle()
+            self.assertEqual(self.client.post("/api/run", json={"kind": "queue"}, headers=WRITE).status_code, 200)
+            self.wait_idle()
+            self.assertEqual(self.client.post("/api/update", json={"target": "hot-update"}, headers=WRITE).status_code, 200)
+            self.wait_idle()
+        others = [entry for entry in self.records() if entry["argv"][:2] != ["dir", "library"]][2:]
+        self.assertEqual(len(others), 4)
+        for entry in others:
+            self.assertIsNone(entry["MAA_WEBUI_SYNTHESIS_COUNT"], entry["argv"])
+            self.assertFalse((entry["LD_PRELOAD"] or "").endswith("synthesis_count.so"), entry["argv"])
+        saved = self.client.get("/api/config").json()["config"]["niuza"]["options"][ENTRY]
+        self.assertEqual(saved, {"count": 12})
+
+    def test_bad_count(self) -> None:
+        for bad in (-1, 1000, "5", True):
+            with self.subTest(count=bad):
+                response = self.run_niuza(ENTRY, {"count": bad})
+                self.assertEqual(response.status_code, 400)
+                self.assertEqual(response.json()["field"], "options.count")
+        self.assertEqual(self.records(), [])
+
+    def test_refused_when_the_hook_cannot_be_used(self) -> None:
+        self.cc_fail.touch()
+        response = self.run_niuza(ENTRY, {"count": 4})
+        self.assertEqual((response.status_code, response.json()["field"]), (400, "options.count"))
+        self.assertIn("building the hook failed", response.json()["error"])
+        self.cc_fail.unlink()
+        self.library.write_bytes(library_bytes("synthesize_material"))
+        response = self.run_niuza(ENTRY, {"count": 4})
+        self.assertEqual(response.status_code, 400)
+        self.assertIn("no longer has read_number, run_task, report_result", response.json()["error"])
+        self.assertEqual([entry for entry in self.records() if entry["argv"][:1] == ["run"]], [], "never run as 0 instead")
+        self.assertEqual(self.client.get("/api/state").json()["run"]["state"], "idle")
+
+
+if __name__ == "__main__":
+    unittest.main()

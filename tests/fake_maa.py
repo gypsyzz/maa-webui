@@ -9,6 +9,7 @@ Environment:
   FAKE_MAA_RECORD  file to append one JSON line per call to: argv, the MAA_* environment and the rendered files
   FAKE_MAA_CORE_VERSION  MaaCore version printed by `version` (default v0.0.0-fake)
   FAKE_MAA_NO_SELF_UPDATE  when set, `self update` fails with exit code 1, like a maa-cli built without the self-updater
+  FAKE_MAA_LIBRARY_DIR  printed by `dir library`; unset, `dir library` fails like a maa-cli without MaaCore
 """
 
 from __future__ import annotations
@@ -42,6 +43,8 @@ def record(args: list[str]) -> None:
         "MAA_CONFIG_DIR": os.environ.get("MAA_CONFIG_DIR"),
         "MAA_STATE_DIR": os.environ.get("MAA_STATE_DIR"),
         "MAA_LOG": os.environ.get("MAA_LOG"),
+        "LD_PRELOAD": os.environ.get("LD_PRELOAD"),
+        "MAA_WEBUI_SYNTHESIS_COUNT": os.environ.get("MAA_WEBUI_SYNTHESIS_COUNT"),
         "pgid_is_own": os.getpgid(0) == os.getpid(),
     }
     if args[:1] == ["run"] and len(args) > 1:
@@ -67,6 +70,12 @@ def main() -> int:
     if args[:1] == ["version"]:
         print("maa-cli v0.0.0-fake")
         print(f"MaaCore {os.environ.get('FAKE_MAA_CORE_VERSION', 'v0.0.0-fake')}")
+        return 0
+    if args[:2] == ["dir", "library"]:
+        if not os.environ.get("FAKE_MAA_LIBRARY_DIR"):
+            print("Error: MaaCore not found", file=sys.stderr)
+            return 1
+        print(os.environ["FAKE_MAA_LIBRARY_DIR"])
         return 0
     if args[:2] == ["self", "update"] and os.environ.get("FAKE_MAA_NO_SELF_UPDATE"):
         print("Error: this maa-cli was built without the self-updater", file=sys.stderr, flush=True)

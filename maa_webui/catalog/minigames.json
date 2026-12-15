@@ -375,10 +375,29 @@
         "en": "Navigate to the Workshop synthesis page via the missing-material popup on a training page (e.g. elite promotion, mastery, or module upgrade) before starting.\nMAA recursively synthesizes available lower-tier materials and stops when ingredients are insufficient."
       },
       "category": "permanent_feature",
-      "build": "plain",
+      "build": "material_synthesis",
       "check_task": "MiniGame@MaterialSynthesis@Begin",
       "spends_currency": true,
-      "fields": []
+      "fields": [
+        {
+          "key": "count",
+          "kind": "int",
+          "label": {
+            "zh": "合成数量",
+            "en": "Number to craft"
+          },
+          "help": {
+            "zh": "0：只合成游戏提示缺少的数量。填数字：逐个合成该数量的当前打开材料（不论游戏提示缺多少），缺少的下级材料也逐个加工；有原料短缺且游戏不提供加工，或没有满心情的加工站干员时停止，绝不在加工站无干员或显示「超负荷加工」时合成。",
+            "en": "0 crafts only what the game says is missing. A number crafts that many of the opened material one at a time, crafting short ingredients one at a time as well; it stops when an ingredient is short and the game does not offer to craft it, or when no workshop operator with full morale is left, and never crafts with the operator slot empty or with 超负荷加工 (overload) showing."
+          },
+          "tab": "general",
+          "default": 0,
+          "omit": "never",
+          "min": 0,
+          "max": 999,
+          "step": 1
+        }
+      ]
     },
     {
       "value": "MiniGame@CursedRelic@Begin",

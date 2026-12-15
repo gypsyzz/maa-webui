@@ -1,10 +1,11 @@
-"""scripts/install.sh, step 2 and 4 only: sourced into bash with ROOT pointing at a temp project; nothing is downloaded or run."""
+"""scripts/install.sh, steps 2, 4 and 5 only: sourced into bash with ROOT pointing at a temp project; nothing is downloaded or run."""
 
 from __future__ import annotations
 
 import os
 import shutil
 import subprocess
+import sys
 import unittest
 from pathlib import Path
 
@@ -62,6 +63,35 @@ class InstallScriptTest(TempDirMixin, unittest.TestCase):
         self.assertIn("Using maa-cli on PATH", output)
         self.assertIn("already has a MAA_WEBUI_MAA_BIN line", output)
         self.assertEqual(self.local_env(), "MAA_WEBUI_PORT=3001\nMAA_WEBUI_MAA_BIN=\n")
+
+    def build(self, cc: str) -> subprocess.CompletedProcess[str]:
+        # The project's package and hook source, through links; the build lands in the temp project's data/.
+        for name in ("maa_webui", "native"):
+            link = self.root / name
+            if not link.exists():
+                link.symlink_to(REPO_DIR / name)
+        env = {key: value for key, value in os.environ.items() if not key.startswith("MAA_")}
+        env["CC"] = cc
+        script = 'source "$1"; ROOT="$2"; PYTHON="$3"; build_hook'
+        return subprocess.run(["bash", "-c", script, "install-test", str(SCRIPT), str(self.root), sys.executable], env=env, capture_output=True, text=True, timeout=120)
+
+    def test_hook_without_a_compiler_is_not_an_error(self) -> None:
+        result = self.build(str(self.tmp / "no-such-cc"))
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("No C compiler", result.stdout)
+        self.assertFalse((self.root / "data" / "lib" / "synthesis_count.so").exists())
+
+    def test_hook_build_failure_is_not_an_error(self) -> None:
+        result = self.build("false")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("was not built", result.stdout)
+
+    @unittest.skipUnless(shutil.which("cc"), "no C compiler")
+    def test_hook_is_built(self) -> None:
+        result = self.build("cc")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("Built the 合成数量 hook", result.stdout)
+        self.assertTrue((self.root / "data" / "lib" / "synthesis_count.so").stat().st_size > 0)
 
     def test_bundled_maa_is_not_pinned(self) -> None:
         bundled = self.make_exe(self.root / "data" / "bin" / "maa")

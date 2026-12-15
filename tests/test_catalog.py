@@ -33,7 +33,7 @@ class CatalogLoaderTest(TempDirMixin, unittest.TestCase):
         self.assertEqual(catalog.order[:3], ["StartUp", "Fight", "Recruit"])
         self.assertEqual(catalog.task_defaults("Fight"), {"stage": "", "medicine": 0})
         self.assertIsNone(catalog.task_defaults("Copilot"))
-        self.assertEqual(len(catalog.minigames["entries"]), 6)
+        self.assertEqual(len(catalog.minigames["entries"]), 7)
         self.assertFalse(catalog.entry("GreenTicket@Store@Begin")["spends_currency"] is None)
         self.assertEqual([stage["value"] for stage in catalog.stages], ["1-7", "CE-6"])
 

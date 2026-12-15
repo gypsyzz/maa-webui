@@ -118,6 +118,7 @@
   "msg.loading": "正在加载……",
   "msg.network_error": "无法连接到服务器",
   "msg.saving": "正在保存……",
+  "niuza.confirm_count": "将把当前打开的材料合成 {count} 个（每次 1 个），缺少的下级材料也会逐个加工；绝不在加工站无干员或显示「超负荷加工」时合成。",
   "niuza.confirm_title": "确认开始",
   "niuza.minimum": "最低需求：{version}",
   "niuza.no_entries": "没有条目。",

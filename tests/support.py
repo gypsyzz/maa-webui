@@ -91,6 +91,7 @@ def make_catalog(root: Path) -> Path:
                 {"value": "MiniGame@AutoRaisePotential@Begin", "label": i18n("自动提升潜能", "Raise potential"), "category": "permanent_feature", "build": "auto_raise_potential", "check_task": "MiniGame@AutoRaisePotential@Begin", "fields": [{"key": "use_normal_token", "kind": "bool", "label": i18n("普通信物", "Normal token"), "default": False}]},
                 {"value": "MiniGame@SecretFront", "label": i18n("隐秘战线", "Secret front"), "category": "permanent", "build": "secret_front", "check_task": "MiniGame@SecretFront@Begin", "fields": [{"key": "ending", "kind": "enum", "label": i18n("结局", "Ending"), "default": "A", "options": [{"value": "A", "label": i18n("A", "A")}, {"value": "B", "label": i18n("B", "B")}]}, {"key": "event", "kind": "string", "label": i18n("事件", "Event"), "default": ""}]},
                 {"value": "StrongholdProtocol@Farm@Begin", "label": i18n("卫戍协议", "Stronghold"), "category": "permanent", "build": "task", "task_type": "StrongholdProtocol", "fields": []},
+                {"value": "MiniGame@MaterialSynthesis@Begin", "label": i18n("缺口材料合成", "Missing material synthesis"), "category": "permanent_feature", "build": "material_synthesis", "check_task": "MiniGame@MaterialSynthesis@Begin", "spends_currency": True, "fields": [{"key": "count", "kind": "int", "label": i18n("合成数量", "Number to craft"), "default": 0, "min": 0, "max": 999}]},
                 {"value": "Missing@Thing", "label": i18n("缺失", "Missing"), "category": "permanent", "build": "plain", "check_task": "Missing@Thing", "fields": []},
             ],
         },
@@ -102,7 +103,7 @@ def make_catalog(root: Path) -> Path:
 
 
 def make_resource(root: Path) -> Path:
-    write_json(root / "tasks" / "tasks.json", {"SS@Store@Begin": {}, "Store@Begin": {}, "MiniGame@SecretFront@Begin": {}, "MiniGame@AutoRaisePotential@Begin": {}, "MiniGame@PF@Begin": {}})
+    write_json(root / "tasks" / "tasks.json", {"SS@Store@Begin": {}, "Store@Begin": {}, "MiniGame@SecretFront@Begin": {}, "MiniGame@AutoRaisePotential@Begin": {}, "MiniGame@PF@Begin": {}, "MiniGame@MaterialSynthesis@Begin": {}})
     # Navigation tasks of the open event in tests/stage_activity.json: DS-7 and DS-8, not DS-6.
     write_json(root / "tasks" / "Stages" / "DS.json", {"DS-7": {}, "DS-8": {}, "DS-7@SideStoryStage": {}, "DS-8@SideStoryStage": {}, "DS-OpenOpt": {}, "DS-Open": {}})
     write_json(root / "version.json", {"activity": {"name": "Test Event", "time": 0}, "last_updated": "2026-01-02 03:04:05.000"})

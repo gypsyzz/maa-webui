@@ -192,7 +192,7 @@ class ActivitySourceTest(TempDirMixin, unittest.TestCase):
         self.assertEqual(result["source"], "none")
         self.assertIsNone(result["fetched_at"])
         self.assertIn("network down", result["error"])
-        self.assertEqual(len(result["entries"]), 6)
+        self.assertEqual(len(result["entries"]), 7)
 
 
 if __name__ == "__main__":

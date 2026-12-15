@@ -15,6 +15,7 @@ import httpx
 from . import __version__
 from .catalog import Catalog
 from .resource import ResourceIndex, has_task
+from .synthesis import synthesis_count
 from .util import ValidationError, atomic_write_json, deep_copy, get_path, has_path, read_json, set_path
 
 log = logging.getLogger("maa_webui.niuza")
@@ -272,6 +273,8 @@ def build_task(entry: dict[str, Any], options: Any, client_type: str, catalog: C
     elif build == "auto_raise_potential":
         if get_path(opts, "use_normal_token") is True:
             task["params"]["params"] = {"auto_raise_potential": {"use_normal_token": True}}
+    elif build == "material_synthesis":
+        synthesis_count(opts)  # the task stays plain; a count above 0 travels as run environment (DESIGN 7.1)
     elif build == "secret_front":
         ending = opts.get("ending") or "A"
         event = opts.get("event") or ""

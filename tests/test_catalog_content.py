@@ -46,7 +46,7 @@ TASK_KEYS = {"type", "label", "addable", "weekly_schedule", "defaults", "fields"
 # The GUI's 周计划: 理智作战, 基建换班 and 更新数据 (仓库识别 and 干员识别 in maa-cli).
 WEEKLY_SCHEDULE = {"Fight", "Infrast", "Depot", "OperBox"}
 ENTRY_KEYS = {"value", "label", "tip", "category", "build", "check_task", "task_type", "spends_currency", "fields"}
-BUILDS = {"plain", "event_shop", "auto_raise_potential", "secret_front", "task"}
+BUILDS = {"plain", "event_shop", "auto_raise_potential", "secret_front", "material_synthesis", "task"}
 CATEGORIES = ("current_event", "permanent_feature", "permanent")
 OPTION_SOURCES = {"stages"}
 
@@ -419,6 +419,14 @@ class MinigameTests(unittest.TestCase):
                     self.assertEqual(field_keys["custom"]["kind"], "string")
                 if entry["build"] == "auto_raise_potential":
                     self.assertEqual(field_keys["use_normal_token"]["kind"], "bool")
+                if entry["build"] == "material_synthesis":
+                    # 合成数量 (DESIGN 7.1): 0, the default, leaves MaaCore as it is.
+                    count = field_keys["count"]
+                    self.assertEqual((count["kind"], count["default"], count["min"], count["max"], count.get("omit", "never")), ("int", 0, 0, 999, "never"))
+                    self.assertEqual(set(field_keys), {"count"})
+                    self.assertTrue(entry["spends_currency"])
+                    for lang in ("zh", "en"):
+                        self.assertIn("超负荷加工", count["help"][lang], "the help states the operator rule")
                 if entry["build"] == "secret_front":
                     self.assertEqual(field_keys["ending"]["kind"], "enum")
                     self.assertEqual([opt["value"] for opt in field_keys["ending"]["options"]], list("ABCDE"))
@@ -434,7 +442,7 @@ class MinigameTests(unittest.TestCase):
             "YellowTicket@Store@Begin": "plain",
             "RA@Store@Begin": "plain",
             "MiniGame@AutoRaisePotential@Begin": "auto_raise_potential",
-            "MiniGame@MaterialSynthesis@Begin": "plain",
+            "MiniGame@MaterialSynthesis@Begin": "material_synthesis",
             "MiniGame@CursedRelic@Begin": "plain",
             "MiniGame@SecretFront": "secret_front",
             "Reclamation": "task",
@@ -463,6 +471,8 @@ class I18nTests(unittest.TestCase):
             for key, text in strings.items():
                 with self.subTest(lang=lang, key=key):
                     self.assertTrue(isinstance(text, str) and text.strip())
+            # The 牛杂 confirmation names the 合成数量 (DESIGN 7.1).
+            self.assertIn("{count}", strings["niuza.confirm_count"])
 
 
 class CheckerSelfTests(unittest.TestCase):

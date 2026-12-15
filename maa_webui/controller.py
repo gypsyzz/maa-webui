@@ -19,6 +19,7 @@ from .screenshot import Screenshots
 from .settings import Settings
 from .stages import StageSource
 from .store import Store
+from .synthesis import SynthesisHook, synthesis_count
 from .updates import MaaInfo, update_argvs
 from .util import ApiError, ValidationError
 from .weekdays import NothingScheduled, QueuePlan, plan_queue, task_label
@@ -38,6 +39,7 @@ class Controller:
         # One activity file and cache for the 牛杂 list and the Fight stage suggestions.
         self.activity = ActivitySource(settings.activity_url, self.paths.activity_json, settings.activity_ttl, settings.activity_retry)
         self.niuza = Niuza(self.activity, self.resource)
+        self.synthesis = SynthesisHook(settings)
         self.stages = StageSource(self.catalog, self.activity, self.resource, self.maa, lambda: self.store.config["client_type"])
         self.adb = Adb(settings)
         self.screenshots = Screenshots(self.adb)
@@ -80,7 +82,7 @@ class Controller:
             raise ApiError(503, f"maa-cli not found ({self.settings.maa_bin}); set MAA_WEBUI_MAA_BIN or run scripts/install.sh")
         return str(found)
 
-    async def _start_maa_run(self, kind: str, label: str, config: dict[str, Any], run_doc: dict[str, Any], note: str | None = None) -> dict[str, Any]:
+    async def _start_maa_run(self, kind: str, label: str, config: dict[str, Any], run_doc: dict[str, Any], note: str | None = None, env: dict[str, str] | None = None) -> dict[str, Any]:
         maa = self._maa()
         self.runner.reserve(kind, label)
         try:
@@ -92,7 +94,7 @@ class Controller:
             self.runner.log(note)
         names = ", ".join(task_label(task) for task in run_doc["tasks"])
         self.runner.log(f"run ({kind}): {names}")
-        await self.runner.launch(render.run_argv(maa), env=self.settings.child_env(), cwd=self.paths.data)
+        await self.runner.launch(render.run_argv(maa), env=env or self.settings.child_env(), cwd=self.paths.data)
         return self.runner.run_obj()
 
     async def _weekly_types(self) -> frozenset[str]:
@@ -154,11 +156,18 @@ class Controller:
         if not entry["usable"]:
             raise ApiError(400, f"{value} cannot run: {entry['reason']}", "value")
         task = build_task(entry, options, config["client_type"], catalog)
+        # 合成数量 above 0: the same task, plus the preloaded hook for this run only; refused when it cannot be used.
+        env = self.settings.child_env()
+        note = None
+        count = synthesis_count(options) if entry["build"] == "material_synthesis" else 0
+        if count > 0:
+            env.update(await self.synthesis.run_env(count, env))
+            note = f"number to craft: {count}, one unit at a time ({self.synthesis.hook_path.name} preloaded)"
         config = (await self.store.update_config({"niuza": {"selected": value, "startup_first": startup_first, "options": {value: options}}}, check_rev=False))["config"]
         # Only `build: task` entries carry user params of a task type; the other builds are fixed Custom tasks.
         fields = catalog.fields_by_type() if entry["build"] == "task" else None
         run_doc = render.render_single(config, task, startup_first, fields)
-        return await self._start_maa_run("niuza", value, config, run_doc)
+        return await self._start_maa_run("niuza", value, config, run_doc, note, env)
 
     async def start_update(self, target: Any, automatic: bool = False) -> dict[str, Any]:
         """A run of kind `update`: the target's commands in order (DESIGN section 9)."""

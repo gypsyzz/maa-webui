@@ -79,6 +79,10 @@ class Paths:
     def bundled_maa(self) -> Path:
         return self.data / "bin" / "maa"
 
+    @property
+    def synthesis_hook(self) -> Path:
+        return self.data / "lib" / "synthesis_count.so"
+
 
 @dataclass(frozen=True)
 class Settings:
@@ -90,6 +94,7 @@ class Settings:
     allowed_hosts: tuple[str, ...] = ()
     resource_dir: Path = Path("resource")
     activity_url: str = DEFAULT_ACTIVITY_URL
+    cc: str = "cc"
     catalog_dir: Path = PACKAGE_DIR / "catalog"
     # Tunables that are not part of the environment contract; tests shorten them.
     stop_timeout: float = 20.0
@@ -132,6 +137,7 @@ class Settings:
             allowed_hosts=allowed,
             resource_dir=Path(resource).expanduser(),
             activity_url=env.get("MAA_WEBUI_ACTIVITY_URL") or DEFAULT_ACTIVITY_URL,
+            cc=env.get("CC") or "cc",
         )
 
     def resolve_maa(self) -> Path | None:
@@ -147,8 +153,9 @@ class Settings:
         return dirs
 
     def child_env(self) -> dict[str, str]:
-        """Environment of maa-cli child processes."""
+        """Environment of maa-cli child processes. The 合成数量 count (DESIGN 7.1) is only ever set for its own run."""
         env = dict(os.environ)
+        env.pop("MAA_WEBUI_SYNTHESIS_COUNT", None)
         env.update(self.extra_env)
         env["MAA_CONFIG_DIR"] = str(self.paths.maa_config_dir)
         env["MAA_STATE_DIR"] = str(self.paths.maa_state_dir)

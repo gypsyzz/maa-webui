@@ -9,6 +9,13 @@ import {clone, isObject} from "../paths.js";
 import {catalog, config, runState, taskSchema} from "../store.js";
 import {confirmDialog, toast} from "../ui.js";
 
+// 合成数量 of a `build: material_synthesis` entry (DESIGN 7.1): 0 when not set.
+function craftCount(entry, options) {
+  if (!entry || entry.build !== "material_synthesis" || !isObject(options)) return 0;
+  const count = options.count;
+  return Number.isInteger(count) && count > 0 ? count : 0;
+}
+
 export class NiuzaView {
   constructor() {
     this.entries = null;
@@ -195,13 +202,15 @@ export class NiuzaView {
     }
     const entry = this.selectedEntry();
     if (!entry || !entry.usable) return;
+    const options = clone(this.optionsOf(entry));
     if (entry.spends_currency) {
-      const ok = await confirmDialog({titleKey: "niuza.confirm_title", message: t("msg.confirm_spend"), okKey: "btn.link_start"});
+      const count = craftCount(entry, options);
+      const message = count > 0 ? `${t("msg.confirm_spend")}\n\n${t("niuza.confirm_count", {count})}` : t("msg.confirm_spend");
+      const ok = await confirmDialog({titleKey: "niuza.confirm_title", message, okKey: "btn.link_start"});
       if (!ok) return;
     }
     this.startButton.disabled = true;
     try {
-      const options = clone(this.optionsOf(entry));
       const startup = this.startupBox.checked;
       await config.exclusive(async (saved) => {
         if (!saved) return;
