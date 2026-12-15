@@ -99,7 +99,8 @@ class MaaInfo:
         }
 
 
-def update_argv(maa: str, target: Any) -> list[str]:
+def update_argvs(maa: str, target: Any) -> list[list[str]]:
+    """The commands of an update target, in the order they run."""
     if target not in UPDATE_TARGETS:
         raise ApiError(400, f"target must be one of {', '.join(UPDATE_TARGETS)}", "target")
-    return [maa, *UPDATE_TARGETS[target]]
+    return [[maa, *command] for command in UPDATE_TARGETS[target]]

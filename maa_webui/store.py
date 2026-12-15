@@ -7,11 +7,11 @@ import json
 import re
 import secrets
 import string
-from collections.abc import Callable
+from collections.abc import Awaitable, Callable
 from pathlib import Path
 from typing import Any
 
-from .constants import CLIENT_TYPES, CONNECTION_PRESETS, DEFAULT_QUEUE, POST_ACTIONS, TASK_TYPES, TIMER_COUNT, TOUCH_MODES, UI_LANGS
+from .constants import CLIENT_TYPES, CONNECTION_PRESETS, DEFAULT_QUEUE, POST_ACTIONS, TASK_TYPES, TIMER_COUNT, TOUCH_MODES, UI_LANGS, UPDATE_INTERVAL_HOURS
 from .settings import Paths
 from .util import ApiError, ValidationError, atomic_write_json, content_rev, deep_copy, is_int, now_local, read_json
 
@@ -33,6 +33,7 @@ def default_config() -> dict[str, Any]:
         "post_action": "none",
         "timers": {"force": False, "items": [{"enabled": False, "time": f"{index * 3:02d}:00"} for index in range(TIMER_COUNT)]},
         "niuza": {"selected": "SS@Store@Begin", "startup_first": False, "options": {}},
+        "updates": {"auto": False, "interval_hours": 4},
         "ui": {"lang": "zh", "hide_closed_stages": True},
     }
 
@@ -75,9 +76,10 @@ _SECTIONS: dict[str, tuple[str, ...]] = {
     "static_options": ("gpu_ocr",),
     "timers": ("force", "items"),
     "niuza": ("selected", "startup_first", "options"),
+    "updates": ("auto", "interval_hours"),
     "ui": ("lang", "hide_closed_stages"),
 }
-_TOP_KEYS: tuple[str, ...] = ("version", "connection", "instance_options", "static_options", "client_type", "post_action", "timers", "niuza", "ui")
+_TOP_KEYS: tuple[str, ...] = ("version", "connection", "instance_options", "static_options", "client_type", "post_action", "timers", "niuza", "updates", "ui")
 # Keys that older versions stored. A stored config loses them on load instead of failing validation; the API still rejects them.
 _LEGACY_KEYS: dict[str, tuple[str, ...]] = {"static_options": ("cpu_ocr",)}
 
@@ -125,6 +127,12 @@ def validate_config(config: Any) -> dict[str, Any]:
     _obj(niuza["options"], "niuza.options")
     for key, value in niuza["options"].items():
         _obj(value, f"niuza.options.{key}")
+
+    updates = config["updates"]
+    _bool(updates["auto"], "updates.auto")
+    low, high = UPDATE_INTERVAL_HOURS
+    if not (is_int(updates["interval_hours"]) and low <= updates["interval_hours"] <= high):
+        raise ValidationError(f"updates.interval_hours must be a whole number of hours from {low} to {high}", "updates.interval_hours")
 
     _enum(config["ui"]["lang"], "ui.lang", UI_LANGS)
     _bool(config["ui"]["hide_closed_stages"], "ui.hide_closed_stages")
@@ -269,6 +277,8 @@ class Store:
         self._config: dict[str, Any] = default_config()
         self._tasks: list[dict[str, Any]] = []
         self._lock = asyncio.Lock()
+        # Called with (old, new) after a config change was saved through update_config.
+        self.on_config_change: list[Callable[[dict[str, Any], dict[str, Any]], Awaitable[None]]] = []
 
     # Loading -----------------------------------------------------------------
 
@@ -352,7 +362,9 @@ class Store:
             merged = merge_config(self._config, partial)
             if merged != self._config:
                 await asyncio.to_thread(atomic_write_json, self.paths.config_json, merged)
-                self._config = merged
+                old, self._config = self._config, merged
+                for callback in self.on_config_change:
+                    await callback(deep_copy(old), deep_copy(merged))
             return self.config_doc()
 
     # Queue -------------------------------------------------------------------

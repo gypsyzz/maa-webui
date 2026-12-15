@@ -14,7 +14,7 @@ One instance manages one device.
 
 - **Farming (一键长草):** the task list (enable, drag to reorder, add, rename, duplicate, delete, import a maa-cli task file), a settings form for every task type that mirrors the GUI (General / Advanced / JSON), a live log and a device screenshot.
 - **Mini-games (牛杂):** event shop, green and yellow certificate shops, Reclamation Algorithm shop, auto raise potential, missing material synthesis, Phantom crown reroll, Hidden Front, Reclamation Algorithm, Stronghold Protocol, plus the current event's mini-games fetched from the MAA API.
-- **Settings:** connection, game (client type), timers (8 slots), performance, updates (maa-cli, MaaCore, resources), UI language (中文 / English).
+- **Settings:** connection, game (client type), timers (8 slots), performance, updates (maa-cli, MaaCore, resources; optionally automatic at a set interval, off by default), UI language (中文 / English).
 
 Labels and task parameters follow the GUI, but each form maps directly onto MaaCore's task parameters. The GUI's own logic on top of that is not reproduced: stage fallback by open day, infrastructure plan rotation by time, account switching, the Copilot page, depot and operator recognition result pages, remote control, external notifications, pixel paint.
 
@@ -67,7 +67,7 @@ Set `MAA_WEBUI_HOST` to the machine's LAN address (or `0.0.0.0`) and list the `h
 - **Shop entries spend in-game resources** (event tokens, certificates, tokens, LMD). They ask for confirmation first.
 - A run is a child process of the web service. Restarting the service ends a running task, like closing the GUI.
 - One instance is one device. For a second device, clone again, use another port, and provide your own service unit (the install script's unit name is fixed).
-- Network: apart from maa-cli's own updates, the web service requests exactly one URL, the current-event list in the table above.
+- Network: apart from maa-cli's own updates, the web service requests exactly one URL, the current-event list in the table above. With automatic updates switched on, maa-cli contacts its update servers (maa-cli, MaaCore and the resource) on that schedule by itself; the option is off by default.
 
 ## Data directory
 

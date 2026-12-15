@@ -8,6 +8,7 @@ Environment:
   FAKE_MAA_MODE    `normal`, `ignore-term` (SIGTERM is ignored, so only SIGKILL ends it) or `fail` (exit code 1)
   FAKE_MAA_RECORD  file to append one JSON line per call to: argv, the MAA_* environment and the rendered files
   FAKE_MAA_CORE_VERSION  MaaCore version printed by `version` (default v0.0.0-fake)
+  FAKE_MAA_NO_SELF_UPDATE  when set, `self update` fails with exit code 1, like a maa-cli built without the self-updater
 """
 
 from __future__ import annotations
@@ -67,6 +68,9 @@ def main() -> int:
         print("maa-cli v0.0.0-fake")
         print(f"MaaCore {os.environ.get('FAKE_MAA_CORE_VERSION', 'v0.0.0-fake')}")
         return 0
+    if args[:2] == ["self", "update"] and os.environ.get("FAKE_MAA_NO_SELF_UPDATE"):
+        print("Error: this maa-cli was built without the self-updater", file=sys.stderr, flush=True)
+        return 1
     if args[:1] in (["hot-update"], ["update"]) or args[:2] == ["self", "update"]:
         line("INFO", f"fake {' '.join(args)}: checking")
         time.sleep(pause)

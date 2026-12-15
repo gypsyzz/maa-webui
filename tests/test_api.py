@@ -260,6 +260,28 @@ class ConfigQueueApiTest(ApiTestCase):
             self.assertEqual((result["ok"], result["steps"][-1]["detail"]), (False, "sys.boot_completed=(empty)"))
 
 
+class UpdatesApiTest(ApiTestCase):
+    def test_automatic_update_settings_and_next_update(self) -> None:
+        self.assertIsNone(self.client.get("/api/state").json()["next_update"])
+        config = self.client.get("/api/config").json()
+        self.assertEqual(config["config"]["updates"], {"auto": False, "interval_hours": 4})
+        response = self.put("/api/config", {"config": {"updates": {"auto": True, "interval_hours": 6}}, "rev": config["rev"]})
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(self.client.get("/api/config").json()["config"]["updates"], {"auto": True, "interval_hours": 6})
+        due = datetime.fromisoformat(self.client.get("/api/state").json()["next_update"])
+        self.assertLess(abs((due - datetime.now(UTC)).total_seconds() - 6 * 3600), 60)
+        bad = self.put("/api/config", {"config": {"updates": {"interval_hours": 169}}, "rev": response.json()["rev"]})
+        self.assertEqual((bad.status_code, bad.json()["field"]), (400, "updates.interval_hours"))
+
+    def test_update_all_runs_both_commands(self) -> None:
+        self.assertEqual(self.post("/api/update", {"target": "auto"}).status_code, 400)
+        run = self.post("/api/update", {"target": "all"}).json()
+        self.assertEqual((run["kind"], run["label"]), ("update", "all"))
+        run = self.wait_idle()
+        self.assertEqual(run["exit_code"], 0)
+        self.assertEqual([record["argv"] for record in self.records()], [["self", "update"], ["update"]])
+
+
 class StageOptionsApiTest(ApiTestCase):
     def test_stage_options_follow_client_type(self) -> None:
         controller = self.client.app.state.controller

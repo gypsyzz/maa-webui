@@ -8,7 +8,7 @@ A web UI laid out like the MAA (MaaAssistantArknights) desktop GUI, driving `maa
 data/                         MAA_WEBUI_DATA, git-ignored
   config.json                 settings (section 3)
   queue.json                  main task list (section 4)
-  state.json                  scheduler bookkeeping
+  state.json                  scheduler bookkeeping: fired timer slots, automatic update anchor
   maa/                        MAA_CONFIG_DIR of the child process
     profiles/default.json     rendered from config.json before every run
     tasks/run.json            rendered per run
@@ -47,6 +47,7 @@ Read by the app; `scripts/run.sh` loads them from `local.env`.
   "post_action": "none",
   "timers": {"force": false, "items": [{"enabled": false, "time": "07:00"}]},
   "niuza": {"selected": "SS@Store@Begin", "startup_first": false, "options": {}},
+  "updates": {"auto": false, "interval_hours": 4},
   "ui": {"lang": "zh", "hide_closed_stages": true}
 }
 ```
@@ -58,6 +59,7 @@ Read by the app; `scripts/run.sh` loads them from `local.env`.
 - `post_action`: `none` or `exit_game`.
 - `timers.items`: always exactly 8 entries; `time` is `HH:MM`, host local time.
 - `niuza.options`: last-used options per entry, keyed by entry `value`.
+- `updates.auto`: automatic updates (section 10), off by default. `updates.interval_hours`: whole hours from 1 to 168, default 4.
 - `ui.hide_closed_stages`: the GUI's 下拉框中隐藏当日不开放关卡, shown under the Fight stage field (6.4). A UI setting, never a task param.
 - A stored config that lacks a key of this version gets the default (and is written back).
 - Validation is strict: unknown top-level keys are rejected, wrong types are rejected with the field path in the error.
@@ -232,7 +234,7 @@ JSON in, JSON out. Errors: `{"error": "message", "field": "optional.path"}` with
 
 | Method and path | Body | Result |
 |---|---|---|
-| `GET /api/state` | | `{"run": {"state": "idle|starting|running|stopping", "kind": "queue|task|niuza|update|null", "label": "", "started_at": iso, "ended_at": iso, "exit_code": int}, "next_timer": iso or null}` |
+| `GET /api/state` | | `{"run": {"state": "idle|starting|running|stopping", "kind": "queue|task|niuza|update|null", "label": "", "started_at": iso, "ended_at": iso, "exit_code": int}, "next_timer": iso or null, "next_update": iso or null}`; `next_update` is `null` while automatic updates are off |
 | `GET /api/log?after=<seq>` | | `{"boot": "", "lines": [{"seq": 1, "ts": iso, "level": "info|warn|error|debug", "text": ""}], "last_seq": 1}` |
 | `GET /api/log/stream` | | server-sent events: first `hello` (`{"boot": "", "last_seq": 0}`), then `line` (one log line object, `id` = `seq`) and `state` (the `run` object) |
 | `GET /api/catalog` | | `{"tasks": {"<Type>": schema}, "order": [...], "minigames": {...}, "i18n": {"zh": {...}, "en": {...}}, "cli_types": ["StartUp", …]}` |
@@ -249,7 +251,7 @@ JSON in, JSON out. Errors: `{"error": "message", "field": "optional.path"}` with
 | `POST /api/connection/test` | | `{"ok": bool, "steps": [{"name": "", "ok": bool, "detail": ""}]}` |
 | `GET /api/screenshot.png` | | PNG, or 503 with an error body |
 | `GET /api/versions` | | `{"webui": "", "maa_cli": "", "maa_core": "", "resource": {"last_updated": "", "activity": ""}}` |
-| `POST /api/update` | `{"target": "hot-update|core|cli"}` | starts a run of kind `update`; 409 when a run is active |
+| `POST /api/update` | `{"target": "hot-update|core|cli|all"}` | starts a run of kind `update` (label: the target); 409 when a run is active. `all` is what the automatic update runs |
 
 Pages: `GET /` (一键长草), `GET /niuza` and `GET /settings` all return the same single-page shell (`templates/index.html`), with the tab to show first passed to the template; static files under `/static/`.
 
@@ -269,13 +271,19 @@ Response headers on everything: `X-Content-Type-Options: nosniff`, `Referrer-Pol
 - The child runs in its own process group. stdout and stderr are merged and read line by line; ANSI escapes are stripped; the level is taken from maa-cli's `[… LEVEL]` prefix when present.
 - Every line goes to an in-memory ring (5000 lines, monotonically increasing `seq`), to `logs/YYYY-MM-DD.log`, and to stream subscribers. The runner adds its own lines for start, stop and exit code.
 - Stop: SIGTERM to the group; SIGKILL after 20 s. App shutdown stops a running child the same way.
-- `update` runs execute `<maa> hot-update`, `<maa> update` or `<maa> self update` through the same runner.
+- `update` runs execute their target's commands through the same runner: `hot-update` is `<maa> hot-update`, `core` is `<maa> update` (MaaCore and the resource), `cli` is `<maa> self update`, `all` is `<maa> self update` then `<maa> update`.
+- A run with several commands starts each one when the previous has ended, also when it failed (a maa-cli built without the self-updater exits with an error there). Each command gets its `$ …` line and its exit line. A stop ends the sequence; a command that cannot be started ends the run with `exit_code` `null`. The run's `exit_code` is that of the last command that ran, so `all` with a failed `self update` and a good `update` reports 0; the failure stays in the log.
 
 ## 10. Scheduler
 
-- Wakes every 20 s. A timer fires when it is enabled, the local `HH:MM` matches, and that date+time slot has not fired yet (kept in `state.json`).
-- Idle: start the queue. Busy: skip and log one line, unless `timers.force` is true: then stop the current run, wait for idle, start the queue. A running `update` is never interrupted: the timer is skipped.
+- Wakes every 20 s, and at once when a run ends. A timer fires when it is enabled, the local `HH:MM` matches, and that date+time slot has not fired yet (kept in `state.json`).
+- Idle: start the queue. Busy: skip and log one line, unless `timers.force` is true: then stop the current run, wait for idle, start the queue.
+- A running `update` (manual or automatic) is never interrupted, not even with `timers.force`: the timer is deferred, with one log line, and starts the queue (one more line) at the first tick after the update has ended. If the update still runs 30 minutes after the timer fired, the timer is dropped with a log line. If another run has started by the time the update ends, the ordinary busy rule above applies. One deferral at a time; a later timer replaces it. Waiting never blocks the tick.
 - `next_timer` in `/api/state` is the next enabled slot.
+- Automatic updates (`updates.auto`): a run of kind `update`, label `auto`, executing target `all` (section 9) after a first log line saying it is the automatic update. It is due `interval_hours` after the anchor and starts at the first tick where it is due, the runner is idle and no timer is deferred; it never starts while a run is active.
+- The anchor is set to the current time (to the second) when the option is switched on, and again when an automatic update ends, whatever its result. One that cannot start at all (no maa-cli) counts as ended, with a log line, so it is not retried on every tick. Changing the interval keeps the anchor. Switching off clears it; switching on again sets a new one.
+- The anchor is kept in `state.json` (`update_anchor`, ISO time), so a restart neither starts an update at once nor loses the schedule. A `state.json` without it (older version) while the option is on gets the current time as anchor on load.
+- `next_update` in `/api/state` is the anchor plus the interval, `null` while the option is off. It can lie in the past while the update waits for a run to end.
 
 ## 11. Front end
 

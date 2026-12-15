@@ -23,6 +23,7 @@ export class SettingsView {
     this.versionsLoading = false;
     this.testResult = null;
     this.updateLog = null;
+    this.startingUpdate = false;
 
     this.nav = h("nav", {class: "settings-nav", i18nLabel: "nav.settings"});
     this.content = h("div", {class: "settings-content"});
@@ -30,15 +31,23 @@ export class SettingsView {
 
     config.on("reload", () => this.render());
     config.on("saved", (sent) => {
-      if (sent.timers) runState.refresh().catch(() => {});
+      if (sent.timers || sent.updates) runState.refresh().catch(() => {});
       this.clearErrors();
     });
     config.on("failed", (error) => this.showError(error));
     runState.on("run", (run, previous) => {
       this.renderUpdateButtons();
-      if (previous && previous.kind === "update" && previous.state !== "idle" && run.state === "idle") this.loadVersions();
+      // An update this page did not start (the automatic one): show its output here too.
+      if (run.kind === "update" && run.state !== "idle" && previous && previous.state === "idle" && !this.startingUpdate) this.showUpdateLog(this.logStore.lastSeq);
+      if (previous && previous.kind === "update" && previous.state !== "idle" && run.state === "idle") {
+        this.loadVersions();
+        runState.refresh().catch(() => {});
+      }
     });
-    runState.on("state", () => this.renderNextTimer());
+    runState.on("state", () => {
+      this.renderNextTimer();
+      this.renderNextUpdate();
+    });
     onLangChange(() => this.render());
     this.render();
   }
@@ -292,7 +301,44 @@ export class SettingsView {
     this.updateLogBox = h("div", {class: "update-log"});
     if (this.updateLog) this.updateLogBox.append(this.updateLog.el);
     this.renderUpdateButtons();
-    return this.section("update", this.versionsBox, h("div", {class: "section-actions"}, this.updateButtons, h("span", {class: "spacer"}), refresh), h("p", {class: "help", i18n: "update.help"}), this.updateLogBox);
+    this.nextUpdateLine = h("p", {class: "next-timer"});
+    this.renderNextUpdate();
+    return this.section(
+      "update",
+      this.versionsBox,
+      h("div", {class: "section-actions"}, this.updateButtons, h("span", {class: "spacer"}), refresh),
+      h("p", {class: "help", i18n: "update.help"}),
+      this.check("updates.auto", "settings.update.auto", "settings.update.auto_help"),
+      this.row("updates.interval_hours", "settings.update.interval", this.intervalInput()),
+      this.nextUpdateLine,
+      this.updateLogBox,
+    );
+  }
+
+  // Whole hours from 1 to 168; other input is marked and not saved.
+  intervalInput() {
+    const input = h("input", {type: "number", class: "input input-number", id: nextId("set"), min: "1", max: "168", step: "1", value: String(this.value("updates.interval_hours") ?? 4), inputMode: "numeric"});
+    input.addEventListener("input", () => {
+      const hours = Number(input.value);
+      const ok = /^\s*\d+\s*$/.test(input.value) && hours >= 1 && hours <= 168;
+      input.setAttribute("aria-invalid", String(!ok));
+      if (ok) this.set("updates.interval_hours", hours);
+    });
+    return input;
+  }
+
+  renderNextUpdate() {
+    if (!this.nextUpdateLine) return;
+    const next = runState.nextUpdate;
+    this.nextUpdateLine.hidden = !next;
+    if (next) bindText(this.nextUpdateLine, "settings.update.next", {time: formatTime(next)});
+  }
+
+  showUpdateLog(since) {
+    if (!this.updateLogBox) return;
+    if (this.updateLog) this.updateLog.destroy();
+    this.updateLog = new LogView(this.logStore, {titleKey: "update.log_title", sinceSeq: since, compact: true});
+    this.updateLogBox.replaceChildren(this.updateLog.el);
   }
 
   async loadVersions() {
@@ -348,16 +394,16 @@ export class SettingsView {
     if (!runState.idle) return;
     for (const button of this.updateButtons) button.disabled = true;
     const since = this.logStore.lastSeq;
+    this.startingUpdate = true;
     try {
       const run = await post("/api/update", {target});
-      if (this.updateLog) this.updateLog.destroy();
-      this.updateLog = new LogView(this.logStore, {titleKey: "update.log_title", sinceSeq: since, compact: true});
-      this.updateLogBox.replaceChildren(this.updateLog.el);
+      this.showUpdateLog(since);
       runState.fromResponse(run);
       this.updateLog.el.scrollIntoView({block: "nearest", behavior: "smooth"});
     } catch (error) {
       toast(errorText(error), "error");
     } finally {
+      this.startingUpdate = false;
       this.renderUpdateButtons();
     }
   }

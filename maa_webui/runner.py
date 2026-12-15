@@ -12,7 +12,7 @@ import shlex
 import signal
 import sys
 from collections import deque
-from collections.abc import AsyncIterator, Awaitable, Callable
+from collections.abc import AsyncIterator, Awaitable, Callable, Sequence
 from dataclasses import asdict, dataclass
 from datetime import datetime
 from pathlib import Path
@@ -216,12 +216,25 @@ class Runner:
                 if asyncio.iscoroutine(result):
                     asyncio.ensure_future(result)
 
-    async def launch(self, argv: list[str], env: dict[str, str] | None = None, cwd: Path | None = None) -> None:
+    async def launch(self, argv: list[str], env: dict[str, str] | None = None, cwd: Path | None = None, then: Sequence[list[str]] = ()) -> None:
+        """Start `argv`, then each command of `then` once the previous one has ended, whatever its exit code; a stop ends
+        the sequence. The run's exit code is that of the last command that ran."""
         if self.state not in ("starting", "stopping") or self._proc is not None:
             raise RuntimeError("launch() needs a reserved runner")
         if self._stop_requested:
             self.release("run cancelled before it started", "warn")
             return
+        proc = await self._spawn(argv, env, cwd)
+        if proc is None:
+            self._finish(None)
+            return
+        self._supervisor = asyncio.create_task(self._supervise(proc, [list(command) for command in then], env, cwd))
+        if self._stop_requested:
+            self._begin_stop(proc)
+        else:
+            self._set_state("running")
+
+    async def _spawn(self, argv: list[str], env: dict[str, str] | None, cwd: Path | None) -> asyncio.subprocess.Process | None:
         self.log(f"$ {shlex.join(argv)}")
         try:
             proc = await asyncio.create_subprocess_exec(
@@ -234,16 +247,31 @@ class Runner:
                 start_new_session=True,
             )
         except OSError as exc:
-            self.release(f"cannot start {argv[0]}: {exc.strerror or exc}")
-            return
+            self.log(f"cannot start {argv[0]}: {exc.strerror or exc}", "error")
+            return None
         self._proc = proc
-        self._supervisor = asyncio.create_task(self._supervise(proc))
-        if self._stop_requested:
-            self._begin_stop(proc)
-        else:
-            self._set_state("running")
+        return proc
 
-    async def _supervise(self, proc: asyncio.subprocess.Process) -> None:
+    async def _supervise(self, proc: asyncio.subprocess.Process, rest: list[list[str]], env: dict[str, str] | None, cwd: Path | None) -> None:
+        returncode: int | None = None
+        try:
+            while True:
+                returncode = await self._wait(proc)
+                if not rest or self._stop_requested:
+                    break
+                self._proc = None
+                next_proc = await self._spawn(rest.pop(0), env, cwd)
+                if next_proc is None:
+                    returncode = None
+                    break
+                proc = next_proc
+                if self._stop_requested:
+                    self._begin_stop(proc)
+        finally:
+            self._finish(returncode)
+
+    async def _wait(self, proc: asyncio.subprocess.Process) -> int | None:
+        """Wait for one child and its output, then log how it ended."""
         assert proc.stdout is not None
         reader = asyncio.create_task(self._read(proc.stdout))
         returncode: int | None = None
@@ -270,7 +298,7 @@ class Runner:
                 self.log(f"maa was ended by {name}", "warn" if self._stop_requested else "error")
             else:
                 self.log(f"maa exited with code {returncode}", "warn" if self._stop_requested else "error")
-            self._finish(returncode)
+        return returncode
 
     async def _read(self, stream: asyncio.StreamReader) -> None:
         buffer = b""

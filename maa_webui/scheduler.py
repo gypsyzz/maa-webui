@@ -1,4 +1,6 @@
-"""Timers (DESIGN section 10): wake every 20 s, fire each enabled HH:MM slot once per day, remember fired slots in state.json."""
+"""Timers and automatic updates (DESIGN section 10): wake every 20 s and when a run ends, fire each enabled HH:MM slot
+once per day, start the automatic update when its interval has passed, and keep fired slots and the update anchor in
+state.json."""
 
 from __future__ import annotations
 
@@ -10,7 +12,7 @@ from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Any
 
-from .runner import Runner
+from .runner import Busy, Runner
 from .store import Store
 from .util import ApiError, atomic_write_json, iso, now_local, read_json
 
@@ -18,45 +20,127 @@ log = logging.getLogger("maa_webui.scheduler")
 
 STATE_VERSION = 1
 _KEEP_SLOTS = 64
+DEFER_LIMIT = 30 * 60.0  # seconds a timer waits for a running update
 
 
 def _slot(day: datetime, hhmm: str) -> str:
     return f"{day:%Y-%m-%d}T{hhmm}"
 
 
+def _parse_iso(value: Any) -> datetime | None:
+    if not isinstance(value, str):
+        return None
+    try:
+        parsed = datetime.fromisoformat(value)
+    except ValueError:
+        return None
+    return parsed if parsed.tzinfo is not None else parsed.astimezone()
+
+
 class Scheduler:
-    def __init__(self, store: Store, runner: Runner, start_queue: Callable[[str], Awaitable[Any]], state_path: Path, interval: float = 20.0, clock: Callable[[], datetime] = now_local) -> None:
+    def __init__(
+        self,
+        store: Store,
+        runner: Runner,
+        start_queue: Callable[[str], Awaitable[Any]],
+        state_path: Path,
+        interval: float = 20.0,
+        clock: Callable[[], datetime] = now_local,
+        start_update: Callable[[], Awaitable[Any]] | None = None,
+        defer_limit: float = DEFER_LIMIT,
+    ) -> None:
         self.store = store
         self.runner = runner
         self.start_queue = start_queue
+        self.start_update = start_update
         self.state_path = state_path
         self.interval = interval
         self.clock = clock
+        self.defer_limit = defer_limit
         self.fired: list[str] = []
+        # Automatic updates are due `interval_hours` after the anchor (set on switch-on and after each automatic update).
+        self.update_anchor: datetime | None = None
+        self._auto_running = False
+        # A timer that fired during an update: (HH:MM, deadline). The queue starts when the update ends.
+        self.deferred: tuple[str, datetime] | None = None
+        self._wake = asyncio.Event()
         self._task: asyncio.Task[None] | None = None
+        runner.on_finished.append(self._run_finished)
+
+    def _now(self) -> datetime:
+        """The clock to the second: anchors are stored, shown and compared at that precision."""
+        return self.clock().replace(microsecond=0)
+
+    # state.json ------------------------------------------------------------------------------------------------------
 
     def load_state(self) -> None:
         try:
             doc = read_json(self.state_path)
-            fired = doc.get("fired") if isinstance(doc, dict) else None
-            self.fired = [slot for slot in fired if isinstance(slot, str)] if isinstance(fired, list) else []
         except (OSError, ValueError):
-            self.fired = []
+            doc = None
+        doc = doc if isinstance(doc, dict) else {}
+        fired = doc.get("fired")
+        self.fired = [slot for slot in fired if isinstance(slot, str)] if isinstance(fired, list) else []
+        self.update_anchor = _parse_iso(doc.get("update_anchor"))
+        auto = self.store.config["updates"]["auto"]
+        if auto and self.update_anchor is None:
+            # Switched on before the anchor existed (an older state.json, or config.json edited by hand): start counting now.
+            self.update_anchor = self._now()
+        elif not auto:
+            self.update_anchor = None
+        if doc.get("update_anchor") != iso(self.update_anchor):
+            self._write_state()
 
-    async def _save_state(self) -> None:
+    def _state_doc(self) -> dict[str, Any]:
         self.fired = self.fired[-_KEEP_SLOTS:]
+        return {"version": STATE_VERSION, "fired": list(self.fired), "update_anchor": iso(self.update_anchor)}
+
+    def _write_state(self) -> None:
         try:
-            await asyncio.to_thread(atomic_write_json, self.state_path, {"version": STATE_VERSION, "fired": self.fired})
+            atomic_write_json(self.state_path, self._state_doc())
         except OSError as exc:
             log.warning("cannot write %s: %s", self.state_path, exc)
+
+    async def _save_state(self) -> None:
+        await asyncio.to_thread(self._write_state)
+
+    # Hooks -----------------------------------------------------------------------------------------------------------
+
+    async def config_changed(self, old: dict[str, Any], new: dict[str, Any]) -> None:
+        """Store hook: switching automatic updates on sets a new anchor, switching them off drops it. The interval only moves the due time."""
+        was, now = old["updates"]["auto"], new["updates"]["auto"]
+        if now and not was:
+            self.update_anchor = self._now()
+        elif was and not now:
+            self.update_anchor = None
+        else:
+            return
+        await self._save_state()
+
+    def _run_finished(self, kind: str | None, exit_code: int | None) -> Awaitable[None] | None:
+        """Runner hook: tick again at once (a deferred timer may start), and after an automatic update set the anchor to now."""
+        self._wake.set()
+        if kind == "update" and self._auto_running:
+            self._auto_running = False
+            self.update_anchor = self._now()
+            return self._save_state()
+        return None
+
+    # Ticks -----------------------------------------------------------------------------------------------------------
 
     def _enabled_times(self) -> list[str]:
         timers = self.store.config["timers"]
         return sorted({item["time"] for item in timers["items"] if item["enabled"]})
 
     async def tick(self, now: datetime | None = None) -> bool:
-        """Fire the current slot if due. Returns True when a slot fired (started, forced, or skipped as busy)."""
+        """One scheduler step: a deferred timer, the current timer slot, then the automatic update. Returns True when a slot fired (started, forced, deferred or skipped as busy)."""
         now = now or self.clock()
+        await self._tick_deferred(now)
+        fired = await self._tick_timer(now)
+        await self._tick_update(now)
+        return fired
+
+    async def _tick_timer(self, now: datetime) -> bool:
         hhmm = now.strftime("%H:%M")
         if hhmm not in self._enabled_times():
             return False
@@ -65,14 +149,16 @@ class Scheduler:
             return False
         self.fired.append(slot)
         await self._save_state()
-        await self._fire(hhmm)
+        await self._fire(hhmm, now)
         return True
 
-    async def _fire(self, hhmm: str) -> None:
+    async def _fire(self, hhmm: str, now: datetime) -> None:
         force = self.store.config["timers"]["force"]
         if not self.runner.idle:
             if self.runner.kind == "update":
-                self.runner.log(f"timer {hhmm}: skipped, an update is running", "warn")
+                # Never interrupt an update, not even with timers.force: start the queue once it has ended.
+                self.deferred = (hhmm, now + timedelta(seconds=self.defer_limit))
+                self.runner.log(f"timer {hhmm}: an update is running; the task queue starts when it ends (waiting at most {self.defer_limit / 60:g} min)", "warn")
                 return
             if not force:
                 self.runner.log(f"timer {hhmm}: skipped, a run is active", "warn")
@@ -81,10 +167,61 @@ class Scheduler:
             await self.runner.stop()
             await self.runner.wait_idle()
         self.runner.log(f"timer {hhmm}: starting the task queue")
+        await self._start_queue(hhmm)
+
+    async def _start_queue(self, hhmm: str) -> None:
         try:
             await self.start_queue("timer")
         except ApiError as exc:
             self.runner.log(f"timer {hhmm}: {exc.message}", "error")
+
+    async def _tick_deferred(self, now: datetime) -> None:
+        if self.deferred is None:
+            return
+        hhmm, deadline = self.deferred
+        if self.runner.idle:
+            self.deferred = None
+            self.runner.log(f"timer {hhmm}: the update has ended; starting the task queue")
+            await self._start_queue(hhmm)
+        elif self.runner.kind != "update":
+            # Another run started before this tick: the timer's ordinary busy rules apply.
+            self.deferred = None
+            await self._fire(hhmm, now)
+        elif now >= deadline:
+            self.deferred = None
+            self.runner.log(f"timer {hhmm}: dropped, the update is still running after {self.defer_limit / 60:g} min", "warn")
+
+    async def _tick_update(self, now: datetime) -> None:
+        updates = self.store.config["updates"]
+        if not updates["auto"] or self.start_update is None or self._auto_running:
+            return
+        if self.update_anchor is None:
+            self.update_anchor = now.replace(microsecond=0)
+            await self._save_state()
+            return
+        if now < self.update_anchor + timedelta(hours=updates["interval_hours"]) or not self.runner.idle or self.deferred is not None:
+            return
+        self._auto_running = True
+        try:
+            await self.start_update()
+        except Busy:
+            self._auto_running = False  # a run started in between; try again on a later tick
+        except ApiError as exc:
+            # It could not start (no maa-cli): count it as done, so it is not retried on every tick.
+            self._auto_running = False
+            self.runner.log(f"automatic update: {exc.message}", "error")
+            self.update_anchor = now.replace(microsecond=0)
+            await self._save_state()
+        except BaseException:
+            self._auto_running = False
+            raise
+
+    def next_update(self, now: datetime | None = None) -> str | None:
+        updates = self.store.config["updates"]
+        if not updates["auto"]:
+            return None
+        anchor = self.update_anchor or (now or self.clock()).replace(microsecond=0)
+        return iso((anchor + timedelta(hours=updates["interval_hours"])).astimezone())
 
     def next_timer(self, now: datetime | None = None) -> str | None:
         now = now or self.clock()
@@ -101,13 +238,15 @@ class Scheduler:
 
     async def _loop(self) -> None:
         while True:
+            self._wake.clear()
             try:
                 await self.tick()
             except asyncio.CancelledError:
                 raise
             except Exception:
                 log.exception("scheduler tick failed")
-            await asyncio.sleep(self.interval)
+            with contextlib.suppress(TimeoutError):
+                await asyncio.wait_for(self._wake.wait(), self.interval)
 
     def start(self) -> None:
         if self._task is None:

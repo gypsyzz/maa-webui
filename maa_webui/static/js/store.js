@@ -308,6 +308,7 @@ class RunStore extends Emitter {
     super();
     this.run = {state: "idle", kind: null, label: "", started_at: null, ended_at: null, exit_code: null};
     this.nextTimer = null;
+    this.nextUpdate = null;
     this.boot = null;
     this.streamConnected = false;
   }
@@ -333,6 +334,7 @@ class RunStore extends Emitter {
     const doc = await get("/api/state");
     if (doc.boot) this.boot = doc.boot;
     this.nextTimer = doc.next_timer || null;
+    this.nextUpdate = doc.next_update || null;
     if (!this.streamConnected) this.setRun(doc.run);
     this.emit("state", doc);
   }

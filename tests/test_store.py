@@ -19,6 +19,9 @@ class ConfigValidationTest(unittest.TestCase):
         self.assertEqual(config["connection"]["preset"], "ADB")
         self.assertEqual(config["static_options"], {"gpu_ocr": None})
         self.assertEqual(config["ui"], {"lang": "zh", "hide_closed_stages": True})
+        self.assertEqual(config["updates"], {"auto": False, "interval_hours": 4})
+        for hours in (1, 168):
+            self.assertEqual(merge_config(config, {"updates": {"interval_hours": hours}})["updates"]["interval_hours"], hours)
 
     def test_unknown_top_level_key_rejected(self) -> None:
         with self.assertRaises(ValidationError) as ctx:
@@ -40,6 +43,13 @@ class ConfigValidationTest(unittest.TestCase):
             ({"niuza": {"options": {"x": []}}}, "niuza.options.x"),
             ({"ui": {"lang": "fr"}}, "ui.lang"),
             ({"ui": {"hide_closed_stages": "yes"}}, "ui.hide_closed_stages"),
+            ({"updates": {"auto": "yes"}}, "updates.auto"),
+            ({"updates": {"interval_hours": 0}}, "updates.interval_hours"),
+            ({"updates": {"interval_hours": 169}}, "updates.interval_hours"),
+            ({"updates": {"interval_hours": 4.5}}, "updates.interval_hours"),
+            ({"updates": {"interval_hours": "4"}}, "updates.interval_hours"),
+            ({"updates": {"interval_hours": True}}, "updates.interval_hours"),
+            ({"updates": {"every": 4}}, "updates.every"),
             ({"connection": {"extra": 1}}, "connection.extra"),
             ({"version": 2}, "version"),
         ]
@@ -142,6 +152,28 @@ class StoreTest(TempDirMixin, unittest.TestCase):
         self.assertEqual([task["id"] for task in again.tasks], ids)
         self.assertEqual(again.config, default_config())
         self.assertEqual(json.loads(self.paths.config_json.read_text()), default_config())
+
+    def test_stored_config_without_updates_loads_with_defaults(self) -> None:
+        stored = default_config()
+        del stored["updates"]  # written before automatic updates existed
+        stored["connection"]["address"] = "192.0.2.10:5555"
+        write_json(self.paths.config_json, stored)
+        self.assertEqual(self.store.load(), [])
+        self.assertEqual(self.store.config["updates"], {"auto": False, "interval_hours": 4})
+        self.assertEqual(self.store.config["connection"]["address"], "192.0.2.10:5555")
+        self.assertEqual(json.loads(self.paths.config_json.read_text())["updates"], {"auto": False, "interval_hours": 4})
+
+    def test_config_change_hook_gets_old_and_new(self) -> None:
+        self.store.load()
+        seen: list[tuple[bool, bool]] = []
+
+        async def hook(old: dict, new: dict) -> None:
+            seen.append((old["updates"]["auto"], new["updates"]["auto"]))
+
+        self.store.on_config_change.append(hook)
+        asyncio.run(self.store.update_config({"updates": {"auto": True}}, check_rev=False))
+        asyncio.run(self.store.update_config({"updates": {"auto": True}}, check_rev=False))  # no change: no call
+        self.assertEqual(seen, [(False, True)])
 
     def test_stored_ui_without_hide_closed_stages_loads(self) -> None:
         stored = default_config()

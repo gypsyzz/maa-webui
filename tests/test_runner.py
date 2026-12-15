@@ -78,6 +78,34 @@ class RunnerTest(TempDirMixin, unittest.IsolatedAsyncioTestCase):
         self.assertTrue(record["pgid_is_own"])
         self.assertEqual(record["argv"], ["run", "run", "-p", "default", "--batch"])
 
+    async def test_sequence_runs_the_next_command_after_a_failure(self) -> None:
+        self.runner.reserve("update", "all")
+        await self.runner.launch([self.maa, "self", "update"], env=self.env(FAKE_MAA_NO_SELF_UPDATE="1"), then=[[self.maa, "update"]])
+        await asyncio.wait_for(self.runner.wait_idle(), 10)
+        texts = [line.text for line in self.runner.lines_after(0)]
+        steps = [text for text in texts if text.startswith("$ ") or text.startswith("maa exited")]
+        self.assertEqual(steps, [f"$ {self.maa} self update", "maa exited with code 1", f"$ {self.maa} update", "maa exited with code 0"])
+        self.assertEqual((self.runner.state, self.runner.exit_code), ("idle", 0))  # the last command's exit code
+        self.assertEqual([record["argv"] for record in self.records()], [["self", "update"], ["update"]])
+
+    async def test_stop_ends_the_sequence(self) -> None:
+        render.write_run_files(self.paths, {}, {"client_type": "Official", "tasks": [{"type": "Fight", "params": {}}]})
+        self.runner.reserve("update", "all")
+        await self.runner.launch(render.run_argv(self.maa), env=self.env(FAKE_MAA_HOLD="30"), then=[[self.maa, "update"]])
+        await self.wait_for_text("Connected")
+        await self.runner.stop()
+        await asyncio.wait_for(self.runner.wait_idle(), 10)
+        self.assertNotIn(f"$ {self.maa} update", [line.text for line in self.runner.lines_after(0)])
+        self.assertEqual(len(self.records()), 1)
+        self.assertEqual(self.runner.exit_code, 1)  # the fake's SIGTERM handler exits with 1
+
+    async def test_next_command_that_cannot_start(self) -> None:
+        self.runner.reserve("update", "all")
+        await self.runner.launch([self.maa, "update"], env=self.env(), then=[[str(self.tmp / "missing-maa"), "update"]])
+        await asyncio.wait_for(self.runner.wait_idle(), 10)
+        self.assertIn(f"cannot start {self.tmp / 'missing-maa'}: No such file or directory", [line.text for line in self.runner.lines_after(0)])
+        self.assertIsNone(self.runner.exit_code)
+
     async def test_busy(self) -> None:
         self.runner.reserve("queue", "a")
         with self.assertRaises(Busy) as ctx:

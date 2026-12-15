@@ -16,7 +16,7 @@ from .screenshot import Screenshots
 from .settings import Settings
 from .stages import StageSource
 from .store import Store
-from .updates import MaaInfo, update_argv
+from .updates import MaaInfo, update_argvs
 from .util import ApiError, ValidationError
 
 
@@ -35,7 +35,8 @@ class Controller:
         self.stages = StageSource(self.catalog, self.activity, self.resource, self.maa, lambda: self.store.config["client_type"])
         self.adb = Adb(settings)
         self.screenshots = Screenshots(self.adb)
-        self.scheduler = Scheduler(self.store, self.runner, self.start_queue, self.paths.state_json, interval=settings.scheduler_interval)
+        self.scheduler = Scheduler(self.store, self.runner, self.start_queue, self.paths.state_json, interval=settings.scheduler_interval, start_update=self.start_auto_update)
+        self.store.on_config_change.append(self.scheduler.config_changed)
         self.runner.on_finished.append(self._run_finished)
 
     async def startup(self) -> None:
@@ -134,17 +135,24 @@ class Controller:
         run_doc = render.render_single(config, task, startup_first, fields)
         return await self._start_maa_run("niuza", value, config, run_doc)
 
-    async def start_update(self, target: Any) -> dict[str, Any]:
-        argv = update_argv(self._maa(), target)
-        self.runner.reserve("update", str(target))
+    async def start_update(self, target: Any, automatic: bool = False) -> dict[str, Any]:
+        """A run of kind `update`: the target's commands in order (DESIGN section 9)."""
+        argvs = update_argvs(self._maa(), target)
+        self.runner.reserve("update", "auto" if automatic else str(target))
+        if automatic:
+            self.runner.log(f"automatic update: {' then '.join(' '.join(['maa', *argv[1:]]) for argv in argvs)}")
         self.paths.maa_config_dir.mkdir(parents=True, exist_ok=True)
-        await self.runner.launch(argv, env=self.settings.child_env(), cwd=self.paths.data)
+        await self.runner.launch(argvs[0], env=self.settings.child_env(), cwd=self.paths.data, then=argvs[1:])
         return self.runner.run_obj()
+
+    async def start_auto_update(self) -> dict[str, Any]:
+        """The scheduler's automatic update (DESIGN section 10): maa-cli, then MaaCore and the resource."""
+        return await self.start_update("all", automatic=True)
 
     # State -------------------------------------------------------------------
 
     def state(self) -> dict[str, Any]:
-        return {"boot": self.runner.boot, "run": self.runner.run_obj(), "next_timer": self.scheduler.next_timer()}
+        return {"boot": self.runner.boot, "run": self.runner.run_obj(), "next_timer": self.scheduler.next_timer(), "next_update": self.scheduler.next_update()}
 
     async def catalog_api(self) -> dict[str, Any]:
         catalog = await self.catalog.get()

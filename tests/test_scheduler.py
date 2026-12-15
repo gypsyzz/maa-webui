@@ -3,7 +3,7 @@ from __future__ import annotations
 import asyncio
 import json
 import unittest
-from datetime import datetime
+from datetime import datetime, timedelta
 from typing import Any
 
 from support import TempDirMixin, make_catalog
@@ -14,6 +14,7 @@ from maa_webui.runner import Runner
 from maa_webui.scheduler import Scheduler
 from maa_webui.settings import Paths
 from maa_webui.store import Store
+from maa_webui.util import ApiError
 
 
 def local(hour: int, minute: int, day: int = 15, second: int = 5) -> datetime:
@@ -62,13 +63,48 @@ class SchedulerTest(TempDirMixin, unittest.IsolatedAsyncioTestCase):
         self.assertIn("timer 19:30: skipped, a run is active", [line.text for line in self.runner.lines_after(0)])
         self.runner.release("done", "info")
 
-    async def test_force_never_interrupts_an_update(self) -> None:
-        await self.set_timers([("07:00", True)], force=True)
+    def texts(self) -> list[str]:
+        return [line.text for line in self.runner.lines_after(0)]
+
+    async def test_timer_during_an_update_starts_the_queue_when_it_ends(self) -> None:
+        for force in (False, True):  # timers.force never interrupts an update either
+            with self.subTest(force=force):
+                await self.set_timers([("07:00", True)], force=force)
+                self.started.clear()
+                self.scheduler.fired.clear()
+                self.runner.reserve("update", "core")
+                self.assertTrue(await self.scheduler.tick(local(7, 0)))
+                self.assertEqual((self.started, self.runner.state), ([], "starting"))
+                self.assertIn("timer 07:00: an update is running; the task queue starts when it ends (waiting at most 30 min)", self.texts())
+                await self.scheduler.tick(local(7, 20))  # still updating: keeps waiting, the tick returns at once
+                self.assertEqual(self.started, [])
+                self.runner.release("done", "info")
+                await self.scheduler.tick(local(7, 21))
+                self.assertEqual(self.started, ["timer"])
+                self.assertEqual(self.texts()[-1], "timer 07:00: the update has ended; starting the task queue")
+                self.assertIsNone(self.scheduler.deferred)
+
+    async def test_deferred_timer_dropped_after_the_limit(self) -> None:
         self.runner.reserve("update", "core")
-        self.assertTrue(await self.scheduler.tick(local(7, 0)))
+        await self.scheduler.tick(local(7, 0))
+        await self.scheduler.tick(local(7, 30, second=4))
+        self.assertIsNotNone(self.scheduler.deferred)
+        await self.scheduler.tick(local(7, 30, second=6))
+        self.assertIsNone(self.scheduler.deferred)
+        self.assertIn("timer 07:00: dropped, the update is still running after 30 min", self.texts())
+        self.runner.release("done", "info")
+        await self.scheduler.tick(local(7, 31))
         self.assertEqual(self.started, [])
-        self.assertEqual(self.runner.state, "starting")
-        self.assertIn("timer 07:00: skipped, an update is running", [line.text for line in self.runner.lines_after(0)])
+
+    async def test_deferred_timer_meets_another_run(self) -> None:
+        # The update ended and a task started before the next tick: the ordinary busy rule applies (no force: skipped).
+        self.runner.reserve("update", "core")
+        await self.scheduler.tick(local(7, 0))
+        self.runner.release("done", "info")
+        self.runner.reserve("task", "x")
+        await self.scheduler.tick(local(7, 1))
+        self.assertEqual(self.started, [])
+        self.assertIn("timer 07:00: skipped, a run is active", self.texts())
         self.runner.release("done", "info")
 
     def test_next_timer(self) -> None:
@@ -116,6 +152,162 @@ class ForcedTimerTest(TempDirMixin, unittest.IsolatedAsyncioTestCase):
         finally:
             await asyncio.wait_for(controller.shutdown(), 15)
         self.assertTrue(controller.runner.idle)
+
+
+class AutoUpdateTest(TempDirMixin, unittest.IsolatedAsyncioTestCase):
+    async def asyncSetUp(self) -> None:
+        self.make_tmp()
+        self.paths = Paths(self.tmp / "data")
+        catalog = load_catalog(make_catalog(self.tmp / "catalog"))
+        self.store = Store(self.paths, catalog.task_defaults)
+        self.store.load()
+        self.runner = Runner(self.paths.logs_dir)
+        self.addCleanup(self.runner.close_log)
+        self.now = local(10, 0)
+        self.updates: list[datetime] = []
+        self.fail_with: ApiError | None = None
+        self.scheduler = self.make_scheduler()
+
+    def make_scheduler(self) -> Scheduler:
+        scheduler = Scheduler(self.store, self.runner, self.fake_queue, self.paths.state_json, clock=lambda: self.now, start_update=self.fake_update)
+        self.store.on_config_change[:] = [scheduler.config_changed]
+        return scheduler
+
+    async def fake_queue(self, trigger: str) -> dict[str, Any]:
+        return {}
+
+    async def fake_update(self) -> dict[str, Any]:
+        if self.fail_with:
+            raise self.fail_with
+        self.runner.reserve("update", "auto")
+        self.updates.append(self.now)
+        return {}
+
+    async def set_updates(self, **values: Any) -> None:
+        await self.store.update_config({"updates": values}, check_rev=False)
+
+    async def at(self, hour: int, minute: int = 0) -> None:
+        self.now = local(hour, minute)
+        await self.scheduler.tick(self.now)
+
+    def stored_anchor(self) -> str | None:
+        return json.loads(self.paths.state_json.read_text())["update_anchor"]
+
+    async def test_off_means_never(self) -> None:
+        self.assertIsNone(self.scheduler.next_update())
+        await self.at(23)
+        self.assertEqual(self.updates, [])
+
+    async def test_due_after_the_interval_from_switch_on(self) -> None:
+        await self.set_updates(auto=True)  # at 10:00, interval 4 h
+        self.assertEqual(self.stored_anchor(), local(10, 0).isoformat())
+        self.assertEqual(self.scheduler.next_update(), local(14, 0).isoformat())
+        await self.at(13, 59)
+        self.assertEqual(self.updates, [])
+        await self.at(14, 0)
+        self.assertEqual(self.updates, [local(14, 0)])
+        await self.at(14, 1)  # still running: not started twice
+        self.assertEqual(len(self.updates), 1)
+        self.now = local(14, 7)
+        self.runner.release("done", "info")  # finished, whatever the result: the anchor moves to now
+        self.assertEqual(self.scheduler.next_update(), local(18, 7).isoformat())
+        await asyncio.sleep(0.05)  # the runner hook saves state.json in the background
+        self.assertEqual(self.stored_anchor(), local(14, 7).isoformat())
+        await self.at(18, 6)
+        self.assertEqual(len(self.updates), 1)
+        await self.at(18, 7)
+        self.assertEqual(len(self.updates), 2)
+        self.runner.release("done", "info")
+
+    async def test_interval_change_keeps_the_anchor_and_off_on_sets_a_new_one(self) -> None:
+        await self.set_updates(auto=True)
+        self.now = local(11, 0)
+        await self.set_updates(interval_hours=2)
+        self.assertEqual(self.scheduler.next_update(), local(12, 0).isoformat())
+        await self.at(12, 0)
+        self.assertEqual(self.updates, [local(12, 0)])
+        self.runner.release("done", "info")
+        self.now = local(12, 30)
+        await self.set_updates(auto=False)
+        self.assertIsNone(self.scheduler.next_update())
+        self.assertIsNone(self.stored_anchor())
+        self.now = local(13, 0)
+        await self.set_updates(auto=True)
+        self.assertEqual(self.scheduler.next_update(), local(15, 0).isoformat())
+
+    async def test_restart_keeps_the_schedule(self) -> None:
+        await self.set_updates(auto=True)  # anchor 10:00
+        self.now = local(13, 0)
+        restarted = self.make_scheduler()
+        restarted.load_state()
+        self.scheduler = restarted
+        await self.at(13, 0)
+        self.assertEqual(self.updates, [])  # a restart does not trigger an update
+        self.assertEqual(restarted.next_update(), local(14, 0).isoformat())
+        await self.at(14, 0)
+        self.assertEqual(self.updates, [local(14, 0)])
+        self.runner.release("done", "info")
+
+    async def test_old_state_json_without_anchor(self) -> None:
+        self.store.on_config_change.clear()  # switched on without the scheduler seeing it (e.g. config.json edited by hand)
+        await self.set_updates(auto=True)
+        self.paths.state_json.write_text(json.dumps({"version": 1, "fired": ["2026-12-15T07:00"]}))
+        self.now = local(9, 30)
+        restarted = self.make_scheduler()
+        restarted.load_state()
+        self.assertEqual(restarted.fired, ["2026-12-15T07:00"])
+        self.assertEqual(restarted.next_update(), local(13, 30).isoformat())
+        self.assertEqual(self.stored_anchor(), local(9, 30).isoformat())
+
+    async def test_waits_for_a_running_task(self) -> None:
+        await self.set_updates(auto=True)
+        self.runner.reserve("task", "x")
+        await self.at(14, 0)
+        await self.at(15, 0)
+        self.assertEqual(self.updates, [])
+        self.runner.release("done", "info")
+        await self.at(15, 1)
+        self.assertEqual(self.updates, [local(15, 1)])
+        self.runner.release("done", "info")
+
+    async def test_a_failed_start_counts_as_done(self) -> None:
+        await self.set_updates(auto=True)
+        self.fail_with = ApiError(503, "maa-cli not found")
+        await self.at(14, 0)
+        await self.at(14, 1)
+        self.assertEqual([line.text for line in self.runner.lines_after(0)], ["automatic update: maa-cli not found"])
+        self.assertEqual(self.scheduler.next_update(), local(18, 0).isoformat())
+
+
+class AutoUpdateControllerTest(TempDirMixin, unittest.IsolatedAsyncioTestCase):
+    async def test_automatic_update_runs_both_commands_even_when_the_first_fails(self) -> None:
+        self.make_tmp()
+        settings = self.make_settings(extra_env={"FAKE_MAA_SLEEP": "0.01", "FAKE_MAA_NO_SELF_UPDATE": "1", "FAKE_MAA_RECORD": str(self.tmp / "record.jsonl")})
+        controller = Controller(settings)
+        await controller.startup()
+        try:
+            await controller.store.update_config({"updates": {"auto": True, "interval_hours": 1}}, check_rev=False)
+            self.assertIsNotNone(controller.state()["next_update"])
+            due = datetime.fromisoformat(controller.state()["next_update"])
+            await controller.scheduler.tick(due - timedelta(minutes=1))
+            self.assertTrue(controller.runner.idle)
+            controller.scheduler.clock = lambda: due + timedelta(minutes=2)  # when the update finishes
+            await controller.scheduler.tick(due)
+            self.assertEqual((controller.runner.kind, controller.runner.label), ("update", "auto"))
+            await asyncio.wait_for(controller.runner.wait_idle(), 15)
+            self.assertEqual(controller.runner.exit_code, 0)  # the run reports its last command, `maa update`
+            texts = [line.text for line in controller.runner.lines_after(0)]
+            start = texts.index("automatic update: maa self update then maa update")
+            steps = [text for text in texts[start:] if text.startswith("$ ") or text.startswith("maa exited")]
+            self.assertEqual([step.split(" ", 1)[0] for step in steps], ["$", "maa", "$", "maa"])
+            self.assertTrue(steps[0].endswith("self update") and steps[2].endswith(" update") and not steps[2].endswith("self update"))
+            self.assertEqual((steps[1], steps[3]), ("maa exited with code 1", "maa exited with code 0"))
+            self.assertIn("Error: this maa-cli was built without the self-updater", texts)
+            self.assertEqual([record["argv"] for record in self.records()], [["self", "update"], ["update"]])
+            await asyncio.sleep(0.05)
+            self.assertEqual(datetime.fromisoformat(controller.state()["next_update"]), due + timedelta(hours=1, minutes=2))  # anchor reset when it finished
+        finally:
+            await asyncio.wait_for(controller.shutdown(), 15)
 
 
 if __name__ == "__main__":
