@@ -1,0 +1,147 @@
+from __future__ import annotations
+
+import asyncio
+import os
+import time
+import unittest
+
+from support import TempDirMixin, make_catalog, make_fake_maa, make_resource, write_json
+
+from maa_webui.catalog import CatalogLoader, load_catalog
+from maa_webui.constants import TASK_TYPES
+from maa_webui.resource import ResourceIndex
+from maa_webui.settings import Settings
+from maa_webui.updates import MaaInfo
+
+
+class CatalogLoaderTest(TempDirMixin, unittest.TestCase):
+    def setUp(self) -> None:
+        self.make_tmp()
+
+    def test_empty_or_missing_directory(self) -> None:
+        for directory in (self.tmp / "missing", self.tmp):
+            catalog = load_catalog(directory)
+            self.assertEqual(catalog.tasks, {})
+            self.assertEqual(catalog.order, [])
+            self.assertEqual(catalog.minigames, {"categories": [], "event_shop_presets": [], "entries": []})
+            self.assertEqual(catalog.i18n, {"zh": {}, "en": {}})
+            self.assertEqual(len(catalog.problems), 1)  # only "no schema for ..."
+
+    def test_fixture_catalog_is_clean_apart_from_missing_types(self) -> None:
+        catalog = load_catalog(make_catalog(self.tmp / "catalog"))
+        self.assertEqual([problem for problem in catalog.problems if not problem.startswith("tasks: no schema")], [])
+        self.assertEqual(catalog.order[:3], ["StartUp", "Fight", "Recruit"])
+        self.assertEqual(catalog.task_defaults("Fight"), {"stage": "", "medicine": 0})
+        self.assertIsNone(catalog.task_defaults("Copilot"))
+        self.assertEqual(len(catalog.minigames["entries"]), 6)
+        self.assertFalse(catalog.entry("GreenTicket@Store@Begin")["spends_currency"] is None)
+
+    def test_invalid_parts_dropped_and_reported(self) -> None:
+        root = make_catalog(self.tmp / "catalog")
+        write_json(root / "tasks" / "Mall.json", {"type": "Shop", "label": {"zh": "x", "en": "y"}, "addable": True, "defaults": {}, "fields": []})
+        write_json(
+            root / "tasks" / "Award.json",
+            {
+                "type": "Award",
+                "label": {"zh": "领取", "en": "Award"},
+                "addable": True,
+                "defaults": {},
+                "fields": [
+                    {"key": "a", "kind": "enum", "label": {"zh": "a", "en": "a"}, "default": 1},
+                    {"key": "b", "kind": "bool", "label": {"zh": "b"}, "default": False},
+                    {"key": "c", "kind": "bool", "label": {"zh": "c", "en": "c"}, "default": False, "show_if": {"key": "zzz", "eq": 1}, "colour": "red"},
+                ],
+            },
+        )
+        (root / "tasks" / "Depot.json").write_text("{ not json", encoding="utf-8")
+        write_json(root / "i18n" / "en.json", {"page.farm": "Farming"})
+        write_json(root / "tasks" / "_order.json", ["Fight", "Nope"])
+        catalog = load_catalog(root)
+        problems = "\n".join(catalog.problems)
+        self.assertNotIn("Mall", catalog.tasks)
+        self.assertIn("tasks/Mall.json: 'type' must equal the file name", problems)
+        self.assertEqual([field["key"] for field in catalog.tasks["Award"]["fields"]], ["c"])
+        self.assertIn("tasks/Award.a: kind 'enum' needs 'options' (dropped)", problems)
+        self.assertIn("tasks/Award.b:", problems)
+        self.assertIn("'key' 'zzz' is not a field", problems)
+        self.assertIn("unknown key 'colour'", problems)
+        self.assertIn("tasks/Depot.json: cannot read", problems)
+        self.assertIn("keys only in zh.json: page.niuza", problems)
+        self.assertIn("'Nope' is not a loaded task type", problems)
+        self.assertEqual(catalog.order[0], "Fight")
+        self.assertIn("StartUp", catalog.order)
+
+    def test_loader_reloads_on_change(self) -> None:
+        root = make_catalog(self.tmp / "catalog")
+        loader = CatalogLoader(root)
+        first = loader.get_sync()
+        self.assertIs(loader.get_sync(), first)
+        path = root / "tasks" / "Fight.json"
+        write_json(path, {"type": "Fight", "label": {"zh": "战", "en": "Fight"}, "addable": True, "defaults": {"stage": "1-7"}, "fields": []})
+        stamp = time.time() + 5
+        os.utime(path, (stamp, stamp))
+        second = asyncio.run(loader.get())
+        self.assertIsNot(second, first)
+        self.assertEqual(second.task_defaults("Fight"), {"stage": "1-7"})
+
+
+class CliTypesTest(TempDirMixin, unittest.TestCase):
+    def setUp(self) -> None:
+        self.make_tmp()
+
+    def info(self, maa_bin: str) -> MaaInfo:
+        settings = Settings(data_dir=self.tmp / "data", maa_bin=maa_bin, resource_dir=make_resource(self.tmp / "resource"), command_timeout=10)
+        return MaaInfo(settings, ResourceIndex(settings.resource_dirs))
+
+    def test_scan_and_cache_by_mtime(self) -> None:
+        bin_dir = self.tmp / "bin"
+        bin_dir.mkdir()
+        maa = make_fake_maa(bin_dir, known_types=("StartUp", "Fight", "Custom"))
+        info = self.info(str(maa))
+        types, found = asyncio.run(info.cli_types())
+        self.assertTrue(found)
+        self.assertEqual(types, ["StartUp", "Fight", "Custom"])
+        make_fake_maa(bin_dir, known_types=("StartUp", "Fight", "Custom", "StrongholdProtocol"))
+        stamp = time.time() + 5
+        os.utime(maa, (stamp, stamp))
+        types, _ = asyncio.run(info.cli_types())
+        self.assertIn("StrongholdProtocol", types)
+
+    def test_missing_binary_assumes_all_types_and_versions_say_so(self) -> None:
+        info = self.info(str(self.tmp / "no-such-maa"))
+        types, found = asyncio.run(info.cli_types())
+        self.assertFalse(found)
+        self.assertEqual(types, list(TASK_TYPES))
+        versions = asyncio.run(info.versions())
+        self.assertEqual(versions["maa_cli"], "")
+        self.assertIn("maa-cli not found", versions["notes"][0])
+        self.assertEqual(versions["resource"], {"last_updated": "2026-01-02 03:04:05.000", "activity": "Test Event"})
+
+    def test_versions_from_fake(self) -> None:
+        bin_dir = self.tmp / "bin"
+        bin_dir.mkdir()
+        info = self.info(str(make_fake_maa(bin_dir)))
+        versions = asyncio.run(info.versions())
+        self.assertEqual((versions["maa_cli"], versions["maa_core"], versions["notes"]), ("v0.0.0-fake", "v0.0.0-fake", []))
+
+
+class ResourceTest(TempDirMixin, unittest.TestCase):
+    def test_stages_and_overlay(self) -> None:
+        self.make_tmp()
+        base = make_resource(self.tmp / "maa" / "resource")
+        settings = Settings(resource_dir=base)
+        index = ResourceIndex(settings.resource_dirs)
+        self.assertEqual(index.stages_sync(), ["AB-8", "AB-F3", "1-7", "CE-6"])
+        overlay = self.tmp / "maa" / "MaaResource" / "resource"
+        write_json(overlay / "stages.json", [{"code": "ZZ-1"}])
+        write_json(overlay / "version.json", {"activity": {"name": "Newer"}, "last_updated": "2026-02-01 00:00:00.000"})
+        write_json(overlay / "tasks" / "hotfix" / "x.json", {"Hotfix@Task": {}})
+        self.assertEqual(settings.resource_dirs(), [base, overlay])
+        self.assertEqual(index.stages_sync()[-1], "ZZ-1")
+        self.assertEqual(index.version_sync()["activity"], "Newer")
+        self.assertIn("Hotfix@Task", index.task_names_sync())
+        self.assertIn("SS@Store@Begin", index.task_names_sync())
+
+
+if __name__ == "__main__":
+    unittest.main()

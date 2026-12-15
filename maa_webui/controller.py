@@ -1,0 +1,153 @@
+"""Wires the pieces together: starting queue / task / 牛杂 / update runs, used by the HTTP routes and the scheduler."""
+
+from __future__ import annotations
+
+import asyncio
+from typing import Any
+
+from . import render
+from .catalog import CatalogLoader
+from .connection import Adb
+from .niuza import ActivitySource, Niuza, build_task
+from .resource import ResourceIndex
+from .runner import Runner
+from .scheduler import Scheduler
+from .screenshot import Screenshots
+from .settings import Settings
+from .store import Store
+from .updates import MaaInfo, update_argv
+from .util import ApiError, ValidationError
+
+
+class Controller:
+    def __init__(self, settings: Settings) -> None:
+        self.settings = settings
+        self.paths = settings.paths
+        self.catalog = CatalogLoader(settings.catalog_dir)
+        self.resource = ResourceIndex(settings.resource_dirs)
+        self.runner = Runner(self.paths.logs_dir, ring_size=settings.ring_size, stop_timeout=settings.stop_timeout)
+        self.store = Store(self.paths, lambda task_type: self.catalog.get_sync().task_defaults(task_type))
+        self.maa = MaaInfo(settings, self.resource)
+        self.niuza = Niuza(ActivitySource(settings.activity_url, self.paths.activity_json, settings.activity_ttl, settings.activity_retry), self.resource)
+        self.adb = Adb(settings)
+        self.screenshots = Screenshots(self.adb)
+        self.scheduler = Scheduler(self.store, self.runner, self.start_queue, self.paths.state_json, interval=settings.scheduler_interval)
+        self.runner.on_finished.append(self._run_finished)
+
+    async def startup(self) -> None:
+        warnings = await asyncio.to_thread(self._load)
+        for warning in warnings:
+            self.runner.log(warning, "warn")
+        problems = (await self.catalog.get()).problems
+        if problems:
+            self.runner.log(f"catalog: {len(problems)} problem(s); see /api/catalog", "warn")
+        if self.settings.start_scheduler:
+            self.scheduler.start()
+
+    def _load(self) -> list[str]:
+        for directory in (self.paths.data, self.paths.maa_config_dir, self.paths.maa_state_dir, self.paths.cache_dir, self.paths.logs_dir):
+            directory.mkdir(parents=True, exist_ok=True)
+        warnings = self.store.load()
+        self.scheduler.load_state()
+        return warnings
+
+    async def shutdown(self) -> None:
+        await self.scheduler.stop()
+        await self.runner.shutdown()
+
+    def _run_finished(self, kind: str | None, exit_code: int | None) -> None:
+        if kind == "update":
+            self.maa.invalidate()
+
+    # Runs --------------------------------------------------------------------
+
+    def _maa(self) -> str:
+        found = self.settings.resolve_maa()
+        if found is None:
+            raise ApiError(503, f"maa-cli not found ({self.settings.maa_bin}); set MAA_WEBUI_MAA_BIN or run scripts/install.sh")
+        return str(found)
+
+    async def _start_maa_run(self, kind: str, label: str, config: dict[str, Any], run_doc: dict[str, Any]) -> dict[str, Any]:
+        maa = self._maa()
+        self.runner.reserve(kind, label)
+        try:
+            await asyncio.to_thread(render.write_run_files, self.paths, render.render_profile(config), run_doc)
+        except OSError as exc:
+            self.runner.release(f"cannot write the maa-cli files: {exc}")
+            raise ApiError(500, f"cannot write the maa-cli files: {exc}") from exc
+        names = ", ".join(task.get("name") or task["type"] for task in run_doc["tasks"])
+        self.runner.log(f"run ({kind}): {names}")
+        await self.runner.launch(render.run_argv(maa), env=self.settings.child_env(), cwd=self.paths.data)
+        return self.runner.run_obj()
+
+    async def start_queue(self, trigger: str = "api") -> dict[str, Any]:
+        config = self.store.config
+        tasks = self.store.tasks
+        if not any(task["enabled"] for task in tasks):
+            raise ApiError(400, "no task is enabled")
+        run_doc = render.render_queue(config, tasks, (await self.catalog.get()).fields_by_type())
+        label = ", ".join(task.get("name") or task["type"] for task in tasks if task["enabled"])
+        return await self._start_maa_run("queue", label, config, run_doc)
+
+    async def start_task(self, task_id: Any, startup_first: Any) -> dict[str, Any]:
+        if not isinstance(task_id, str) or not task_id:
+            raise ValidationError("id is required", "id")
+        if not isinstance(startup_first, bool):
+            raise ValidationError("startup_first must be true or false", "startup_first")
+        task = self.store.find_task(task_id)
+        if task is None:
+            raise ApiError(404, f"no task with id {task_id!r}", "id")
+        config = self.store.config
+        run_doc = render.render_single(config, task, startup_first, (await self.catalog.get()).fields_by_type())
+        return await self._start_maa_run("task", task["name"] or task["type"], config, run_doc)
+
+    async def start_niuza(self, value: Any, options: Any, startup_first: Any) -> dict[str, Any]:
+        if not isinstance(value, str) or not value:
+            raise ValidationError("value is required", "value")
+        config = self.store.config
+        if options is None:
+            options = config["niuza"]["options"].get(value, {})
+        if startup_first is None:
+            startup_first = config["niuza"]["startup_first"]
+        if not isinstance(startup_first, bool):
+            raise ValidationError("startup_first must be true or false", "startup_first")
+        if not isinstance(options, dict):
+            raise ValidationError("options must be an object", "options")
+        if not self.runner.idle:
+            raise ApiError(409, "a run is already active")
+        catalog = await self.catalog.get()
+        cli_types, _ = await self.maa.cli_types()
+        listing = await self.niuza.entries(catalog, config["client_type"], cli_types)
+        entry = next((item for item in listing["entries"] if item["value"] == value), None)
+        if entry is None:
+            raise ApiError(404, f"unknown 牛杂 entry {value!r}", "value")
+        if not entry["usable"]:
+            raise ApiError(400, f"{value} cannot run: {entry['reason']}", "value")
+        task = build_task(entry, options, config["client_type"], catalog)
+        config = (await self.store.update_config({"niuza": {"selected": value, "startup_first": startup_first, "options": {value: options}}}, check_rev=False))["config"]
+        # Only `build: task` entries carry user params of a task type; the other builds are fixed Custom tasks.
+        fields = catalog.fields_by_type() if entry["build"] == "task" else None
+        run_doc = render.render_single(config, task, startup_first, fields)
+        return await self._start_maa_run("niuza", value, config, run_doc)
+
+    async def start_update(self, target: Any) -> dict[str, Any]:
+        argv = update_argv(self._maa(), target)
+        self.runner.reserve("update", str(target))
+        self.paths.maa_config_dir.mkdir(parents=True, exist_ok=True)
+        await self.runner.launch(argv, env=self.settings.child_env(), cwd=self.paths.data)
+        return self.runner.run_obj()
+
+    # State -------------------------------------------------------------------
+
+    def state(self) -> dict[str, Any]:
+        return {"boot": self.runner.boot, "run": self.runner.run_obj(), "next_timer": self.scheduler.next_timer()}
+
+    async def catalog_api(self) -> dict[str, Any]:
+        catalog = await self.catalog.get()
+        cli_types, _ = await self.maa.cli_types()
+        return {**catalog.to_api(), "cli_types": cli_types}
+
+    async def niuza_api(self, force: bool = False) -> dict[str, Any]:
+        catalog = await self.catalog.get()
+        cli_types, _ = await self.maa.cli_types()
+        return await self.niuza.entries(catalog, self.store.config["client_type"], cli_types, force=force)

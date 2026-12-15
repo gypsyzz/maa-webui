@@ -1,0 +1,181 @@
+from __future__ import annotations
+
+import asyncio
+import json
+import unittest
+
+from support import TempDirMixin, make_catalog, write_json
+
+from maa_webui.catalog import load_catalog
+from maa_webui.settings import Paths
+from maa_webui.store import Store, default_config, merge_config, parse_task_file, validate_config, validate_tasks
+from maa_webui.util import ApiError, ValidationError, content_rev
+
+
+class ConfigValidationTest(unittest.TestCase):
+    def test_defaults_are_valid_and_have_eight_timers(self) -> None:
+        config = validate_config(default_config())
+        self.assertEqual(len(config["timers"]["items"]), 8)
+        self.assertEqual(config["connection"]["preset"], "ADB")
+
+    def test_unknown_top_level_key_rejected(self) -> None:
+        with self.assertRaises(ValidationError) as ctx:
+            merge_config(default_config(), {"bogus": 1})
+        self.assertEqual(ctx.exception.field, "bogus")
+
+    def test_wrong_type_reports_path(self) -> None:
+        cases = [
+            ({"connection": {"preset": "USB"}}, "connection.preset"),
+            ({"instance_options": {"adb_lite_enabled": "yes"}}, "instance_options.adb_lite_enabled"),
+            ({"static_options": {"gpu_ocr": True}}, "static_options.gpu_ocr"),
+            ({"static_options": {"gpu_ocr": -1}}, "static_options.gpu_ocr"),
+            ({"client_type": "CN"}, "client_type"),
+            ({"post_action": "shutdown"}, "post_action"),
+            ({"timers": {"items": []}}, "timers.items"),
+            ({"timers": {"items": [{"enabled": False, "time": "7:00"}] * 8}}, "timers.items.0.time"),
+            ({"timers": {"items": [{"enabled": "no", "time": "07:00"}] * 8}}, "timers.items.0.enabled"),
+            ({"niuza": {"options": {"x": []}}}, "niuza.options.x"),
+            ({"ui": {"lang": "fr"}}, "ui.lang"),
+            ({"connection": {"extra": 1}}, "connection.extra"),
+            ({"version": 2}, "version"),
+        ]
+        for partial, field in cases:
+            with self.subTest(field=field), self.assertRaises(ValidationError) as ctx:
+                merge_config(default_config(), partial)
+            self.assertEqual(ctx.exception.field, field)
+
+    def test_partial_merge_keeps_other_keys(self) -> None:
+        merged = merge_config(default_config(), {"connection": {"address": "192.0.2.10:5555"}, "static_options": {"gpu_ocr": 0}})
+        self.assertEqual(merged["connection"]["address"], "192.0.2.10:5555")
+        self.assertEqual(merged["connection"]["preset"], "ADB")
+        self.assertEqual(merged["static_options"], {"cpu_ocr": True, "gpu_ocr": 0})
+
+    def test_niuza_options_merge_per_entry(self) -> None:
+        config = merge_config(default_config(), {"niuza": {"options": {"a": {"x": 1}, "b": {"y": 2}}}})
+        config = merge_config(config, {"niuza": {"options": {"a": {"z": 3}, "b": None}}})
+        self.assertEqual(config["niuza"]["options"], {"a": {"z": 3}})
+
+
+class QueueValidationTest(unittest.TestCase):
+    def test_ids_assigned_and_defaults_filled(self) -> None:
+        tasks = validate_tasks([{"type": "Fight"}, {"id": "abc", "type": "Mall", "enabled": False}])
+        self.assertEqual(tasks[1]["id"], "abc")
+        self.assertRegex(tasks[0]["id"], r"^[a-z0-9]{6}$")
+        self.assertEqual(tasks[0], {"id": tasks[0]["id"], "type": "Fight", "name": "", "enabled": True, "params": {}})
+
+    def test_errors_carry_paths(self) -> None:
+        cases = [
+            ([{"type": "Nope"}], "tasks.0.type"),
+            ([{"type": "Fight", "params": []}], "tasks.0.params"),
+            ([{"type": "Fight", "enabled": 1}], "tasks.0.enabled"),
+            ([{"type": "Fight", "id": "a"}, {"type": "Fight", "id": "a"}], "tasks.1.id"),
+            ([{"type": "Fight", "extra": 1}], "tasks.0.extra"),
+            ([{"name": "x"}], "tasks.0.type"),
+        ]
+        for tasks, field in cases:
+            with self.subTest(field=field), self.assertRaises(ValidationError) as ctx:
+                validate_tasks(tasks)
+            self.assertEqual(ctx.exception.field, field)
+
+    def test_unknown_params_kept(self) -> None:
+        tasks = validate_tasks([{"type": "Fight", "params": {"stage": "1-7", "future_key": {"a": 1}}}])
+        self.assertEqual(tasks[0]["params"]["future_key"], {"a": 1})
+
+
+class TaskFileImportTest(unittest.TestCase):
+    def test_reads_type_name_params_and_warns(self) -> None:
+        text = json.dumps(
+            {
+                "$schema": "x",
+                "client_type": "Official",
+                "tasks": [
+                    {"type": "StartUp", "params": {"start_game_enabled": True}},
+                    {"type": "Fight", "name": "Daily", "strategy": "merge", "variants": [{"params": {"stage": "1-7"}}], "params": {"medicine": 1}},
+                ],
+            }
+        )
+        tasks, warnings = parse_task_file(text)
+        self.assertEqual([task["type"] for task in tasks], ["StartUp", "Fight"])
+        self.assertEqual(tasks[1]["name"], "Daily")
+        self.assertEqual(tasks[1]["params"], {"medicine": 1})
+        self.assertTrue(any("variants and strategy ignored" in warning for warning in warnings))
+        self.assertTrue(any("client_type" in warning for warning in warnings))
+
+    def test_errors(self) -> None:
+        for text, field in [("{", "text"), ('{"tasks": {}}', "tasks"), ('{"tasks": [{"type": "X"}]}', "tasks.0.type"), ('{"tasks": [{"type": "Fight", "params": 3}]}', "tasks.0.params")]:
+            with self.subTest(text=text), self.assertRaises(ValidationError) as ctx:
+                parse_task_file(text)
+            self.assertEqual(ctx.exception.field, field)
+
+
+class StoreTest(TempDirMixin, unittest.TestCase):
+    def setUp(self) -> None:
+        self.make_tmp()
+        self.catalog = load_catalog(make_catalog(self.tmp / "catalog"))
+        self.paths = Paths(self.tmp / "data")
+        self.store = Store(self.paths, self.catalog.task_defaults)
+
+    def test_first_start_seeds_default_queue_from_catalog(self) -> None:
+        self.assertEqual(self.store.load(), [])
+        tasks = self.store.tasks
+        self.assertEqual([task["type"] for task in tasks], ["StartUp", "Fight", "Recruit", "Infrast", "Mall", "Award", "Roguelike", "Reclamation"])
+        self.assertEqual([task["enabled"] for task in tasks], [True] * 6 + [False] * 2)
+        self.assertEqual(tasks[1]["params"], {"stage": "", "medicine": 0})
+        self.assertEqual(len({task["id"] for task in tasks}), 8)
+        stored = json.loads(self.paths.queue_json.read_text())
+        self.assertEqual(stored, {"version": 1, "tasks": tasks})
+        self.assertEqual(json.loads(self.paths.config_json.read_text()), default_config())
+
+    def test_reload_keeps_ids_and_fills_missing_config_keys(self) -> None:
+        self.store.load()
+        ids = [task["id"] for task in self.store.tasks]
+        config = default_config()
+        del config["ui"]
+        del config["connection"]["config"]
+        write_json(self.paths.config_json, config)
+        again = Store(self.paths, self.catalog.task_defaults)
+        self.assertEqual(again.load(), [])
+        self.assertEqual([task["id"] for task in again.tasks], ids)
+        self.assertEqual(again.config, default_config())
+
+    def test_invalid_config_set_aside(self) -> None:
+        write_json(self.paths.config_json, {"bogus": True})
+        warnings = self.store.load()
+        self.assertEqual(len(warnings), 1)
+        self.assertIn("config.json was invalid", warnings[0])
+        self.assertEqual(self.store.config, default_config())
+        self.assertTrue(any(path.name.startswith("config.json.invalid-") for path in self.paths.data.iterdir()))
+
+    def test_rev_conflict_and_update(self) -> None:
+        self.store.load()
+        rev = self.store.config_rev
+        self.assertEqual(rev, content_rev(default_config()))
+        doc = asyncio.run(self.store.update_config({"client_type": "YoStarEN"}, rev))
+        self.assertEqual(doc["config"]["client_type"], "YoStarEN")
+        self.assertNotEqual(doc["rev"], rev)
+        with self.assertRaises(ApiError) as ctx:
+            asyncio.run(self.store.update_config({"client_type": "txwy"}, rev))
+        self.assertEqual(ctx.exception.status, 409)
+        self.assertEqual(json.loads(self.paths.config_json.read_text())["client_type"], "YoStarEN")
+
+    def test_queue_put_and_import(self) -> None:
+        self.store.load()
+        rev = self.store.queue_rev
+        tasks = self.store.tasks[:2]
+        tasks.append({"type": "Mall", "name": "shop"})
+        doc = asyncio.run(self.store.set_tasks(tasks, rev))
+        self.assertEqual(len(doc["tasks"]), 3)
+        self.assertEqual(doc["tasks"][0]["id"], tasks[0]["id"])
+        with self.assertRaises(ApiError) as ctx:
+            asyncio.run(self.store.set_tasks(tasks, rev))
+        self.assertEqual(ctx.exception.status, 409)
+        imported, _ = parse_task_file('{"tasks": [{"type": "Award"}]}')
+        doc = asyncio.run(self.store.import_tasks(imported, "append"))
+        self.assertEqual([task["type"] for task in doc["tasks"]], ["StartUp", "Fight", "Mall", "Award"])
+        doc = asyncio.run(self.store.import_tasks(imported, "replace"))
+        self.assertEqual([task["type"] for task in doc["tasks"]], ["Award"])
+        self.assertFalse(any(path.suffix == ".tmp" for path in self.paths.data.iterdir()))
+
+
+if __name__ == "__main__":
+    unittest.main()

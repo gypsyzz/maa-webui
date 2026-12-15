@@ -1,0 +1,18 @@
+# User unit for maa-webui. scripts/install.sh replaces @ROOT@ with the project directory
+# and installs the result as ~/.config/systemd/user/maa-webui.service.
+[Unit]
+Description=maa-webui (web UI for maa-cli)
+
+[Service]
+Type=simple
+WorkingDirectory=@ROOT@
+ExecStart="@ROOT@/scripts/run.sh"
+Restart=on-failure
+RestartSec=5
+# The app stops a running maa itself (SIGTERM to its process group, SIGKILL after 20 s):
+# signal only the main process first and give it time before systemd kills the rest.
+KillMode=mixed
+TimeoutStopSec=45
+
+[Install]
+WantedBy=default.target

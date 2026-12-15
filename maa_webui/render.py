@@ -1,0 +1,97 @@
+"""config + queue -> maa-cli files (DESIGN section 5)."""
+
+from __future__ import annotations
+
+from collections.abc import Mapping
+from typing import Any
+
+from .settings import Paths
+from .util import atomic_write_json, deep_copy, get_path, has_path, json_equal, remove_path
+
+PROFILE_SECTIONS = ("connection", "instance_options", "static_options")
+
+# Catalog fields per task type, used to leave out params whose `show_if` is false.
+FieldMap = Mapping[str, list[dict[str, Any]]]
+
+
+def render_profile(config: dict[str, Any]) -> dict[str, Any]:
+    """profiles/default.json: the three sections copied over, without empty strings and nulls."""
+    profile: dict[str, Any] = {}
+    for section in PROFILE_SECTIONS:
+        values = {key: deep_copy(value) for key, value in config[section].items() if value is not None and value != ""}
+        if values:
+            profile[section] = values
+    return profile
+
+
+def condition_true(cond: Any, params: dict[str, Any], fields: Mapping[str, dict[str, Any]]) -> bool:
+    """Evaluate a `show_if` condition (DESIGN 6.1) against params; an absent key takes its field's `default`."""
+    if not isinstance(cond, dict):
+        return True
+    if "all" in cond:
+        return all(condition_true(sub, params, fields) for sub in cond["all"] or [])
+    if "any" in cond:
+        return any(condition_true(sub, params, fields) for sub in cond["any"] or [])
+    key = cond.get("key")
+    if not isinstance(key, str):
+        return True
+    if has_path(params, key):
+        value = get_path(params, key)
+    else:
+        value = deep_copy(fields[key].get("default")) if key in fields else None
+    if "eq" in cond:
+        return json_equal(value, cond["eq"])
+    if "ne" in cond:
+        return not json_equal(value, cond["ne"])
+    if "in" in cond and isinstance(cond["in"], list):
+        return any(json_equal(value, option) for option in cond["in"])
+    return True
+
+
+def visible_params(params: dict[str, Any], fields: list[dict[str, Any]]) -> dict[str, Any]:
+    """Params without the ones whose catalog field is hidden by `show_if`. Conditions see the unpruned params."""
+    by_key = {item["key"]: item for item in fields}
+    result = deep_copy(params)
+    for item in fields:
+        if "show_if" in item and not condition_true(item["show_if"], params, by_key):
+            remove_path(result, item["key"])
+    return result
+
+
+def task_entry(task: dict[str, Any], fields: FieldMap | None = None) -> dict[str, Any]:
+    entry: dict[str, Any] = {"type": task["type"]}
+    if task.get("name"):
+        entry["name"] = task["name"]
+    params = task.get("params") or {}
+    type_fields = fields.get(task["type"]) if fields else None
+    entry["params"] = visible_params(params, type_fields) if type_fields else deep_copy(params)
+    return entry
+
+
+def startup_entry() -> dict[str, Any]:
+    return {"type": "StartUp", "params": {"start_game_enabled": True}}
+
+
+def render_queue(config: dict[str, Any], tasks: list[dict[str, Any]], fields: FieldMap | None = None) -> dict[str, Any]:
+    """tasks/run.json for a queue run: enabled tasks in order, plus CloseDown for `post_action: exit_game`."""
+    entries = [task_entry(task, fields) for task in tasks if task.get("enabled")]
+    if config["post_action"] == "exit_game" and not (entries and entries[-1]["type"] == "CloseDown"):
+        entries.append({"type": "CloseDown", "params": {}})
+    return {"client_type": config["client_type"], "tasks": entries}
+
+
+def render_single(config: dict[str, Any], entry: dict[str, Any], startup_first: bool, fields: FieldMap | None = None) -> dict[str, Any]:
+    """tasks/run.json for a one-off run of one task (queue task or 牛杂), optionally with StartUp in front."""
+    entries = [startup_entry()] if startup_first else []
+    entries.append(task_entry(entry, fields))
+    return {"client_type": config["client_type"], "tasks": entries}
+
+
+def write_run_files(paths: Paths, profile: dict[str, Any], run: dict[str, Any]) -> None:
+    paths.maa_state_dir.mkdir(parents=True, exist_ok=True)
+    atomic_write_json(paths.profile_json, profile)
+    atomic_write_json(paths.run_json, run)
+
+
+def run_argv(maa: str) -> list[str]:
+    return [maa, "run", "run", "-p", "default", "--batch"]

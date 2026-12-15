@@ -1,0 +1,359 @@
+from __future__ import annotations
+
+import json
+import os
+import time
+import unittest
+import warnings
+from typing import Any
+from unittest import mock
+
+from support import TempDirMixin
+
+with warnings.catch_warnings():
+    warnings.simplefilter("ignore")  # starlette suggests httpx2 for the test client; httpx works
+    from starlette.testclient import TestClient
+
+from maa_webui.app import create_app
+from maa_webui.guards import PAGE_CSP, SECURITY_HEADERS
+from maa_webui.settings import PACKAGE_DIR
+
+BASE = "http://127.0.0.1:3001"
+WRITE = {"X-MAA-WebUI": "1"}
+
+
+def static_url() -> str:
+    """Some file the front end ships under static/ (the front end owns that directory)."""
+    first = min(path for path in (PACKAGE_DIR / "static").rglob("*") if path.is_file())
+    return "/static/" + first.relative_to(PACKAGE_DIR / "static").as_posix()
+
+
+class ApiTestCase(TempDirMixin, unittest.TestCase):
+    settings_overrides: dict[str, Any] = {}
+
+    def setUp(self) -> None:
+        self.make_tmp()
+        self.settings = self.make_settings(**self.settings_overrides)
+        self.client = TestClient(create_app(self.settings), base_url=BASE)
+        self.client.__enter__()
+        self.addCleanup(self.client.__exit__, None, None, None)
+
+    def post(self, path: str, body: Any = None, **kwargs: Any) -> Any:
+        headers = {**WRITE, **kwargs.pop("headers", {})}
+        if body is None:
+            return self.client.post(path, headers=headers, **kwargs)
+        return self.client.post(path, json=body, headers=headers, **kwargs)
+
+    def put(self, path: str, body: Any) -> Any:
+        return self.client.put(path, json=body, headers=WRITE)
+
+    def wait_idle(self, timeout: float = 10.0) -> dict[str, Any]:
+        deadline = time.monotonic() + timeout
+        while True:
+            run = self.client.get("/api/state").json()["run"]
+            if run["state"] == "idle":
+                return run
+            if time.monotonic() > deadline:
+                self.fail(f"run did not finish: {run}")
+            time.sleep(0.05)
+
+    def wait_line(self, text: str, timeout: float = 10.0) -> None:
+        deadline = time.monotonic() + timeout
+        while not any(text in line["text"] for line in self.client.get("/api/log").json()["lines"]):
+            if time.monotonic() > deadline:
+                self.fail(f"no log line containing {text!r}")
+            time.sleep(0.05)
+
+
+class GuardTest(ApiTestCase):
+    settings_overrides = {"allowed_hosts": ("maa.example", "192.0.2.5:8080")}
+
+    def test_host_header(self) -> None:
+        for host in ("127.0.0.1:3001", "localhost:3001", "[::1]:3001", "maa.example", "192.0.2.5:8080", "LOCALHOST:3001"):
+            with self.subTest(host=host):
+                self.assertEqual(self.client.get("/api/state", headers={"Host": host}).status_code, 200)
+        for host in ("evil.example:3001", "127.0.0.1", "127.0.0.1:3002", "192.0.2.5:3001", ""):
+            with self.subTest(host=host):
+                response = self.client.get("/api/state", headers={"Host": host})
+                self.assertEqual(response.status_code, 421)
+                self.assertIn("error", response.json())
+        self.assertEqual(self.client.get("/", headers={"Host": "evil.example"}).status_code, 421)
+        self.assertEqual(self.client.get(static_url(), headers={"Host": "evil.example"}).status_code, 421)
+
+    def test_origin(self) -> None:
+        self.assertEqual(self.client.get("/api/state", headers={"Origin": "http://127.0.0.1:3001"}).status_code, 200)
+        self.assertEqual(self.client.get("/api/state", headers={"Origin": "https://maa.example"}).status_code, 200)
+        for origin in ("http://evil.example", "http://127.0.0.1:3002", "null", "file://", "http://maa.example.evil.example"):
+            with self.subTest(origin=origin):
+                self.assertEqual(self.client.get("/api/state", headers={"Origin": origin}).status_code, 403)
+                self.assertEqual(self.post("/api/stop", headers={"Origin": origin}).status_code, 403)
+
+    def test_custom_header_and_content_type(self) -> None:
+        self.assertEqual(self.client.post("/api/stop").status_code, 403)
+        self.assertEqual(self.client.post("/api/stop", headers={"X-MAA-WebUI": "0"}).status_code, 403)
+        self.assertEqual(self.client.put("/api/config", json={"config": {}}).status_code, 403)
+        self.assertEqual(self.post("/api/stop").status_code, 200)
+        response = self.client.post("/api/run", content=b'{"kind": "queue"}', headers={**WRITE, "Content-Type": "text/plain"})
+        self.assertEqual(response.status_code, 415)
+        response = self.client.post("/api/run", data={"kind": "queue"}, headers=WRITE)
+        self.assertEqual(response.status_code, 415)
+        response = self.client.put("/api/config", content=b"{}", headers={**WRITE, "Content-Type": "application/json; charset=utf-8"})
+        self.assertEqual(response.status_code, 400)  # passes the guard; fails on the missing "config"
+        self.assertEqual(response.json()["field"], "config")
+
+    def test_options_preflight_refused(self) -> None:
+        self.assertEqual(self.client.options("/api/run", headers={"Origin": "http://evil.example"}).status_code, 403)
+
+
+class PagesTest(ApiTestCase):
+    """Checks the template context, not the markup: the front end owns templates/index.html."""
+
+    def test_pages_share_one_shell(self) -> None:
+        for path, view in (("/", "farm"), ("/niuza", "niuza"), ("/settings", "settings")):
+            with self.subTest(path=path):
+                response = self.client.get(path)
+                self.assertEqual(response.status_code, 200)
+                self.assertEqual(response.template.name, "index.html")
+                self.assertEqual((response.context["initial_view"], response.context["lang"]), (view, "zh"))
+                self.assertEqual(response.headers["content-security-policy"], PAGE_CSP)
+        self.assertEqual(self.client.get("/?lang=en").context["lang"], "en")
+        self.assertEqual(self.client.get("/?lang=fr").context["lang"], "zh")
+        self.assertEqual(self.client.get(static_url()).status_code, 200)
+        self.assertEqual(self.client.get("/nope").status_code, 404)
+
+
+class HeadersTest(ApiTestCase):
+    def assert_security_headers(self, response: Any) -> None:
+        for name, value in SECURITY_HEADERS.items():
+            self.assertEqual(response.headers.get(name), value, name)
+
+    def test_security_headers_everywhere(self) -> None:
+        responses = {
+            "page": self.client.get("/"),
+            "api": self.client.get("/api/state"),
+            "static": self.client.get(static_url()),
+            "not found": self.client.get("/nope"),
+            "api error": self.client.get("/api/options/nope"),
+            "post": self.post("/api/stop"),
+            "png": self.client.get("/api/screenshot.png"),
+            "guard 421": self.client.get("/api/state", headers={"Host": "evil.example"}),
+            "guard 403": self.client.post("/api/stop"),
+            "guard 415": self.client.post("/api/run", content=b"x", headers={**WRITE, "Content-Type": "text/plain"}),
+        }
+        for name, response in responses.items():
+            with self.subTest(name):
+                self.assert_security_headers(response)
+        self.assertEqual([response.status_code for response in responses.values()], [200, 200, 200, 404, 404, 200, 200, 421, 403, 415])
+        self.assertNotIn("content-security-policy", responses["api"].headers)
+        self.assertNotIn("content-security-policy", responses["static"].headers)
+
+    def test_sec_fetch_site(self) -> None:
+        cross = {"Sec-Fetch-Site": "cross-site"}
+        navigate = {**cross, "Sec-Fetch-Mode": "navigate"}
+        for path in ("/", "/niuza", "/settings"):
+            with self.subTest(path=path):
+                self.assertEqual(self.client.get(path, headers=navigate).status_code, 200)
+                self.assertEqual(self.client.get(path, headers=cross).status_code, 403)
+                self.assertEqual(self.client.get(path, headers={**cross, "Sec-Fetch-Mode": "no-cors"}).status_code, 403)
+        self.assertEqual(self.client.get("/api/state", headers=navigate).status_code, 403)
+        self.assertEqual(self.client.get(static_url(), headers=navigate).status_code, 403)
+        self.assertEqual(self.client.get("/api/state", headers={**cross, "Sec-Fetch-Mode": "cors"}).status_code, 403)
+        self.assertEqual(self.post("/api/stop", headers=navigate).status_code, 403)
+        self.assertEqual(self.client.post("/", headers={**navigate, **WRITE}).status_code, 403)
+        response = self.client.get("/api/state", headers=cross)
+        self.assertEqual(response.json(), {"error": "cross-site request refused"})
+        for site in ("same-origin", "same-site", "none"):
+            with self.subTest(site=site):
+                self.assertEqual(self.client.get("/api/state", headers={"Sec-Fetch-Site": site}).status_code, 200)
+                self.assertEqual(self.post("/api/stop", headers={"Sec-Fetch-Site": site}).status_code, 200)
+
+    def test_boot_id(self) -> None:
+        state = self.client.get("/api/state").json()
+        log = self.client.get("/api/log").json()
+        self.assertRegex(state["boot"], r"^[0-9a-f]{16}$")
+        self.assertEqual(log["boot"], state["boot"])
+        self.assertGreater(log["last_seq"], 0)
+        last = log["last_seq"]
+        self.assertEqual(self.client.get(f"/api/log?after={last}&boot={state['boot']}").json()["lines"], [])
+        self.assertEqual(len(self.client.get(f"/api/log?after={last}&boot=0123456789abcdef").json()["lines"]), last)
+        self.assertEqual(len(self.client.get(f"/api/log?after={last + 100}").json()["lines"]), last)
+        other = TestClient(create_app(self.make_settings(data_dir=self.tmp / "data2")), base_url=BASE)
+        with other:
+            self.assertNotEqual(other.get("/api/state").json()["boot"], state["boot"])
+
+
+class ConfigQueueApiTest(ApiTestCase):
+    def test_config_get_put(self) -> None:
+        doc = self.client.get("/api/config").json()
+        self.assertEqual(doc["config"]["client_type"], "Official")
+        response = self.put("/api/config", {"config": {"connection": {"address": "192.0.2.7:5555"}, "ui": {"lang": "en"}}, "rev": doc["rev"]})
+        self.assertEqual(response.status_code, 200)
+        new = response.json()
+        self.assertEqual(new["config"]["connection"], {"preset": "ADB", "adb_path": "adb", "address": "192.0.2.7:5555", "config": ""})
+        self.assertNotEqual(new["rev"], doc["rev"])
+        stale = self.put("/api/config", {"config": {"client_type": "txwy"}, "rev": doc["rev"]})
+        self.assertEqual(stale.status_code, 409)
+        bad = self.put("/api/config", {"config": {"timers": {"items": [{"enabled": True, "time": "25:00"}] * 8}}, "rev": new["rev"]})
+        self.assertEqual(bad.status_code, 400)
+        self.assertEqual(bad.json()["field"], "timers.items.0.time")
+        self.assertEqual(self.put("/api/config", {"config": {"x": 1}, "rev": new["rev"]}).json()["field"], "x")
+        self.assertEqual(self.put("/api/config", {"config": {}}).json()["field"], "rev")
+        self.assertEqual(self.client.get("/").context["lang"], "en")
+
+    def test_queue_put_and_import(self) -> None:
+        doc = self.client.get("/api/queue").json()
+        self.assertEqual(len(doc["tasks"]), 8)
+        tasks = doc["tasks"][:3]
+        tasks[0]["name"] = "wake"
+        response = self.put("/api/queue", {"tasks": tasks, "rev": doc["rev"]})
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.json()["tasks"][0]["name"], "wake")
+        self.assertEqual(self.put("/api/queue", {"tasks": tasks, "rev": doc["rev"]}).status_code, 409)
+        bad = self.put("/api/queue", {"tasks": [{"type": "Fly"}], "rev": response.json()["rev"]})
+        self.assertEqual((bad.status_code, bad.json()["field"]), (400, "tasks.0.type"))
+        text = json.dumps({"tasks": [{"type": "Fight", "name": "CE", "params": {"stage": "CE-6"}, "variants": []}]})
+        imported = self.post("/api/queue/import", {"text": text, "mode": "append"}).json()
+        self.assertEqual([task["type"] for task in imported["tasks"]], ["StartUp", "Fight", "Recruit", "Fight"])
+        self.assertEqual(imported["tasks"][-1]["params"], {"stage": "CE-6"})
+        self.assertEqual(len(imported["warnings"]), 1)
+        self.assertEqual(self.post("/api/queue/import", {"text": "[", "mode": "append"}).json()["field"], "text")
+        self.assertEqual(self.post("/api/queue/import", {"text": "[]", "mode": "merge"}).json()["field"], "mode")
+        self.assertEqual(self.post("/api/queue/import", {"text": text, "mode": "replace"}).json()["tasks"][0]["name"], "CE")
+
+    def test_catalog_options_versions(self) -> None:
+        catalog = self.client.get("/api/catalog").json()
+        self.assertEqual(set(catalog), {"tasks", "order", "minigames", "i18n", "cli_types", "problems"})
+        self.assertIn("Fight", catalog["tasks"])
+        self.assertEqual(catalog["cli_types"][0], "StartUp")
+        options = self.client.get("/api/options/stages").json()["options"]
+        self.assertEqual(options[0], {"value": "AB-8", "label": "AB-8"})
+        self.assertEqual(self.client.get("/api/options/nope").status_code, 404)
+        versions = self.client.get("/api/versions").json()
+        self.assertEqual((versions["maa_cli"], versions["maa_core"]), ("v0.0.0-fake", "v0.0.0-fake"))
+        self.assertEqual(versions["resource"]["activity"], "Test Event")
+        log = self.client.get("/api/log?after=0").json()
+        self.assertEqual(log["last_seq"], len(log["lines"]))
+        self.assertEqual(self.client.get("/api/log?after=x").status_code, 400)
+
+    def test_device_endpoints_with_fake_adb(self) -> None:
+        response = self.client.get("/api/screenshot.png")
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.headers["content-type"], "image/png")
+        self.assertTrue(response.content.startswith(b"\x89PNG"))
+        result = self.post("/api/connection/test").json()
+        self.assertTrue(result["ok"])
+        self.assertEqual([step["name"] for step in result["steps"]], ["adb", "connect", "device", "boot_completed"])
+        with mock.patch.dict(os.environ, {"FAKE_ADB_MODE": "offline"}):
+            time.sleep(1.1)  # past the one-second screenshot reuse
+            response = self.client.get("/api/screenshot.png")
+            self.assertEqual(response.status_code, 503)
+            self.assertIn("error", response.json())
+            result = self.post("/api/connection/test").json()
+            self.assertFalse(result["ok"])
+            self.assertEqual(result["steps"][-1]["name"], "connect")
+        with mock.patch.dict(os.environ, {"FAKE_ADB_MODE": "booting"}):
+            result = self.post("/api/connection/test").json()
+            self.assertEqual((result["ok"], result["steps"][-1]["detail"]), (False, "sys.boot_completed=(empty)"))
+
+
+class RunApiTest(ApiTestCase):
+    def test_queue_run_and_conflict(self) -> None:
+        tasks = self.client.get("/api/queue").json()
+        tasks["tasks"][1]["name"] = "Daily"
+        tasks["tasks"][1]["params"]["drops"] = {"30012": 5}  # shown only when medicine != 0
+        self.put("/api/queue", tasks)
+        config = self.client.get("/api/config").json()
+        self.put("/api/config", {"config": {"post_action": "exit_game", "static_options": {"gpu_ocr": 0}}, "rev": config["rev"]})
+        with mock.patch.dict(os.environ, {"FAKE_MAA_HOLD": "0.5"}):
+            run = self.post("/api/run", {"kind": "queue"})
+            self.assertEqual(run.status_code, 200)
+            self.assertIn(run.json()["state"], ("starting", "running"))
+            self.assertEqual(run.json()["kind"], "queue")
+            self.assertEqual(self.post("/api/run", {"kind": "queue"}).status_code, 409)
+            self.assertEqual(self.post("/api/update", {"target": "hot-update"}).status_code, 409)
+            run = self.wait_idle()
+        self.assertEqual(run["exit_code"], 0)
+        record = next(record for record in self.records() if "run" in record)
+        data = self.settings.data_dir
+        self.assertEqual(record["argv"], ["run", "run", "-p", "default", "--batch"])
+        self.assertEqual((record["MAA_CONFIG_DIR"], record["MAA_STATE_DIR"]), (str(data / "maa"), str(data / "state")))
+        self.assertEqual([task["type"] for task in record["run"]["tasks"]], ["StartUp", "Fight", "Recruit", "Infrast", "Mall", "Award", "CloseDown"])
+        self.assertEqual(record["run"]["tasks"][1]["name"], "Daily")
+        self.assertEqual(record["run"]["tasks"][1]["params"], {"stage": "", "medicine": 0})
+        self.assertEqual(self.client.get("/api/queue").json()["tasks"][1]["params"]["drops"], {"30012": 5})
+        self.assertEqual(record["profile"]["static_options"], {"cpu_ocr": True, "gpu_ocr": 0})
+        self.assertNotIn("config", record["profile"]["connection"])
+        texts = [line["text"] for line in self.client.get("/api/log").json()["lines"]]
+        self.assertIn("Daily Completed", texts)
+        self.assertEqual(texts[-1], "maa exited with code 0")
+
+    def test_task_run_stop_and_update(self) -> None:
+        task = self.client.get("/api/queue").json()["tasks"][6]  # Roguelike, disabled: one-off runs ignore the flag
+        with mock.patch.dict(os.environ, {"FAKE_MAA_HOLD": "30"}):
+            run = self.post("/api/run", {"kind": "task", "id": task["id"], "startup_first": True}).json()
+            self.assertEqual((run["kind"], run["label"]), ("task", "Roguelike"))
+            self.wait_line("colored warning")
+            stopped = self.post("/api/stop").json()
+            self.assertEqual(stopped["state"], "stopping")
+            run = self.wait_idle()
+        self.assertEqual(run["exit_code"], 1)
+        record = next(record for record in self.records() if "run" in record)
+        self.assertEqual(record["run"]["tasks"], [{"type": "StartUp", "params": {"start_game_enabled": True}}, {"type": "Roguelike", "params": {"theme": "Sami"}}])
+        self.assertEqual(self.post("/api/run", {"kind": "task", "id": "nope"}).status_code, 404)
+        self.assertEqual(self.post("/api/run", {"kind": "task", "id": task["id"], "startup_first": "yes"}).json()["field"], "startup_first")
+        self.assertEqual(self.post("/api/run", {"kind": "dance"}).json()["field"], "kind")
+
+        self.assertEqual(self.post("/api/update", {"target": "everything"}).json()["field"], "target")
+        for target, argv in (("hot-update", ["hot-update"]), ("core", ["update"]), ("cli", ["self", "update"])):
+            run = self.post("/api/update", {"target": target}).json()
+            self.assertEqual((run["kind"], run["label"]), ("update", target))
+            self.assertEqual(self.wait_idle()["exit_code"], 0)
+            self.assertEqual(self.records()[-1]["argv"], argv)
+
+    def test_niuza_run(self) -> None:
+        listing = self.client.get("/api/niuza").json()
+        self.assertEqual(listing["source"], "none")
+        usable = {entry["value"]: entry["usable"] for entry in listing["entries"]}
+        self.assertTrue(usable["SS@Store@Begin"])
+        self.assertFalse(usable["Missing@Thing"])
+        self.assertEqual(self.post("/api/niuza/refresh").json()["source"], "none")
+        options = {"custom": "家具;招聘许可", "presets": ["lmd"]}
+        run = self.post("/api/run", {"kind": "niuza", "value": "SS@Store@Begin", "options": options, "startup_first": True}).json()
+        self.assertEqual(run["kind"], "niuza")
+        self.wait_idle()
+        record = next(record for record in self.records() if "run" in record)
+        self.assertEqual(record["run"]["tasks"][1], {"type": "Custom", "params": {"task_names": ["SS@Store@Begin"], "params": {"event_shop": {"blacklist": ["家具", "招聘许可", "龙门币"]}}}})
+        niuza = self.client.get("/api/config").json()["config"]["niuza"]
+        self.assertEqual(niuza, {"selected": "SS@Store@Begin", "startup_first": True, "options": {"SS@Store@Begin": options}})
+        # Without options the stored ones are used.
+        self.post("/api/run", {"kind": "niuza", "value": "SS@Store@Begin"})
+        self.wait_idle()
+        self.assertEqual(self.records()[-1]["run"]["tasks"][1]["params"]["params"]["event_shop"]["blacklist"], ["家具", "招聘许可", "龙门币"])
+        # build: task entries are pruned by the schema of their task type.
+        self.post("/api/run", {"kind": "niuza", "value": "StrongholdProtocol@Farm@Begin", "options": {"mode": "score", "target": 6, "runs": 2}})
+        self.wait_idle()
+        self.assertEqual(self.records()[-1]["run"]["tasks"][-1], {"type": "StrongholdProtocol", "params": {"mode": "score", "runs": 2}})
+        self.assertEqual(self.client.get("/api/config").json()["config"]["niuza"]["options"]["StrongholdProtocol@Farm@Begin"]["target"], 6)
+        response = self.post("/api/run", {"kind": "niuza", "value": "Missing@Thing"})
+        self.assertEqual((response.status_code, response.json()["field"]), (400, "value"))
+        self.assertEqual(self.post("/api/run", {"kind": "niuza", "value": "Nope"}).status_code, 404)
+
+
+class MissingMaaTest(ApiTestCase):
+    def setUp(self) -> None:
+        self.settings_overrides = {"maa_bin": "/nonexistent/maa"}
+        super().setUp()
+
+    def test_runs_refused_and_versions_explain(self) -> None:
+        response = self.post("/api/run", {"kind": "queue"})
+        self.assertEqual(response.status_code, 503)
+        self.assertIn("maa-cli not found", response.json()["error"])
+        self.assertEqual(self.client.get("/api/state").json()["run"]["state"], "idle")
+        versions = self.client.get("/api/versions").json()
+        self.assertEqual(versions["maa_cli"], "")
+        self.assertTrue(versions["notes"])
+        self.assertEqual(len(self.client.get("/api/catalog").json()["cli_types"]), 20)
+
+
+if __name__ == "__main__":
+    unittest.main()

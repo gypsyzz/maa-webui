@@ -1,0 +1,56 @@
+"""Enumerations shared by the store, the catalog and the renderer."""
+
+from __future__ import annotations
+
+# maa-cli task types, in maa-cli's order (crates/maa-types/src/task_type.rs).
+TASK_TYPES: tuple[str, ...] = (
+    "StartUp",
+    "CloseDown",
+    "Fight",
+    "Recruit",
+    "Infrast",
+    "Mall",
+    "Award",
+    "Roguelike",
+    "Copilot",
+    "SSSCopilot",
+    "ParadoxCopilot",
+    "Depot",
+    "OperBox",
+    "Reclamation",
+    "Custom",
+    "SingleStep",
+    "VideoRecognition",
+    "SwitchTheme",
+    "OperProgress",
+    "StrongholdProtocol",
+)
+
+CONNECTION_PRESETS: tuple[str, ...] = ("ADB", "PlayCover", "MuMuPro", "Waydroid")
+TOUCH_MODES: tuple[str, ...] = ("ADB", "MiniTouch", "MaaTouch", "MacPlayTools", "MaaFwAdb")
+CLIENT_TYPES: tuple[str, ...] = ("Official", "Bilibili", "txwy", "YoStarEN", "YoStarJP", "YoStarKR")
+POST_ACTIONS: tuple[str, ...] = ("none", "exit_game")
+UI_LANGS: tuple[str, ...] = ("zh", "en")
+TIMER_COUNT = 8
+
+# First-start queue (DESIGN section 4): type and enabled flag.
+DEFAULT_QUEUE: tuple[tuple[str, bool], ...] = (
+    ("StartUp", True),
+    ("Fight", True),
+    ("Recruit", True),
+    ("Infrast", True),
+    ("Mall", True),
+    ("Award", True),
+    ("Roguelike", False),
+    ("Reclamation", False),
+)
+
+FIELD_KINDS: tuple[str, ...] = ("bool", "int", "float", "string", "text", "enum", "multi", "ordered_multi", "list", "int_list", "json")
+OPTION_KINDS: tuple[str, ...] = ("enum", "multi", "ordered_multi")
+OPTION_SOURCES: tuple[str, ...] = ("stages",)
+MINIGAME_BUILDS: tuple[str, ...] = ("plain", "event_shop", "auto_raise_potential", "secret_front", "task")
+UPDATE_TARGETS: dict[str, tuple[str, ...]] = {
+    "hot-update": ("hot-update",),
+    "core": ("update",),
+    "cli": ("self", "update"),
+}
