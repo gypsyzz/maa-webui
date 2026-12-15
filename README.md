@@ -1,0 +1,99 @@
+简体中文 | [English](README.en.md)
+
+# maa-webui
+
+仿 [MAA](https://github.com/MaaAssistantArknights/MaaAssistantArknights) 桌面 GUI 的网页界面，底层调用 [maa-cli](https://github.com/MaaAssistantArknights/maa-cli)。适合没有官方图形界面的 Linux 主机：在浏览器里编辑任务、一键长草、跑牛杂、设置定时执行。
+
+一个实例管理一台设备。
+
+![一键长草](docs/images/farm.png)
+
+![牛杂](docs/images/niuza.png)
+
+## 功能
+
+- **一键长草**：任务列表（勾选、拖动排序、添加、重命名、复制、删除、导入 maa-cli 任务文件），每种任务都有与 GUI 对应的设置表单（常规设置 / 高级设置 / JSON），实时日志，设备截图。
+- **牛杂**：活动商店、绿票 / 黄票商店、生息演算商店、自动提升潜能、缺口材料合成、刷傀影皇冠、隐秘战线、生息演算、卫戍协议，以及从 MAA 接口取得的当期活动小游戏。
+- **设置**：连接设置、游戏设置（客户端类型）、定时执行（8 个定时器）、性能设置、软件更新（maa-cli、MaaCore、资源）、界面语言（中文 / English）。
+
+界面文案和任务参数与 GUI 保持一致，但表单直接对应 MaaCore 的任务参数。GUI 在此之上的逻辑没有照搬：按开放日自动换关、基建排班表按时间轮换、账号切换、自动战斗页、仓库 / 干员识别结果页、远程控制、外部通知、像素画。
+
+## 安装
+
+需要 Linux（或 macOS）、Python 3.11 以上、`adb`、`curl` 和 `tar`。
+
+```bash
+git clone https://github.com/gypsyzz/maa-webui.git
+cd maa-webui
+scripts/install.sh
+```
+
+脚本可以重复执行，每一步都会先检查现状：
+
+1. 创建 `.venv` 并安装 `requirements.txt`。
+2. 查找 maa-cli：`local.env` 里的 `MAA_WEBUI_MAA_BIN`、`data/bin/maa`、`PATH` 上的 `maa`；都没有时从 GitHub 下载最新发布版，按发布接口给出的 SHA-256 校验后解压到 `data/bin/maa`。
+3. 没有安装 MaaCore 时执行 `maa install`。
+4. 没有 `local.env` 时从 `local.env.example` 复制一份。
+5. 安装并启动用户级 systemd 服务 `maa-webui.service`。加 `--no-service` 可跳过这一步，之后用 `scripts/run.sh` 在前台启动。
+
+装好后打开 <http://127.0.0.1:3001/>。想让服务在未登录时也运行，执行一次 `loginctl enable-linger "$USER"`。
+
+## 配置
+
+机器相关的设置写在 `local.env`（不进版本库），改完后重启服务。
+
+| 变量 | 默认值 | 含义 |
+|---|---|---|
+| `MAA_WEBUI_HOST` | `127.0.0.1` | 监听地址 |
+| `MAA_WEBUI_PORT` | `3001` | 监听端口 |
+| `MAA_WEBUI_ALLOWED_HOSTS` | 空 | 额外接受的 `Host` 值，逗号分隔，如 `192.0.2.10:3001` |
+| `MAA_WEBUI_DATA` | `data` | 数据目录 |
+| `MAA_WEBUI_MAA_BIN` | `data/bin/maa`，否则 `PATH` 上的 `maa` | maa-cli 可执行文件 |
+| `MAA_WEBUI_ADB_BIN` | `adb` | 截图和连接测试使用的 adb |
+| `MAA_WEBUI_RESOURCE_DIR` | maa-cli 数据目录下的 `resource` | 已安装的 MAA 资源（只读） |
+| `MAA_WEBUI_ACTIVITY_URL` | MAA 接口的 `StageActivityV2.json` | 当期活动列表 |
+
+连接地址、触控模式、客户端类型、定时器等在网页的「设置」里修改，保存在 `data/config.json`。
+
+### 从其他设备访问
+
+把 `MAA_WEBUI_HOST` 设为本机的局域网地址（或 `0.0.0.0`），并把浏览器里实际输入的 `主机:端口` 写进 `MAA_WEBUI_ALLOWED_HOSTS`。
+
+**没有登录。** 能访问这个端口的人都可以启动任务，包括会消耗游戏内资源的商店兑换。只在可信的局域网里使用，不要暴露到公网。为挡住来自其他网站的请求，服务端会检查 `Host` 和 `Origin`，拒绝跨站请求，写操作必须带自定义请求头。
+
+## 使用须知
+
+- **不检查其他控制端。** 如果另一份 MAA（GUI、maa-cli、别的脚本）同时在操作同一台设备，两边会互相干扰。什么时候运行由你决定，定时器也一样。
+- **商店类牛杂会消耗游戏内资源**（活动代币、凭证、信物、龙门币），开始前会要求确认。
+- 运行由网页服务的子进程执行。重启服务会结束正在进行的任务，就像关闭 GUI 一样。
+- 一个实例对应一台设备。要管理第二台设备，另外克隆一份，用不同的端口，并自行准备服务单元（安装脚本的服务名是固定的）。
+- 联网：除了 maa-cli 自己的更新，网页服务只会请求一个地址，即上表中的当期活动列表。
+
+## 数据目录
+
+```text
+data/
+  config.json          设置
+  queue.json           任务列表
+  maa/                 交给 maa-cli 的配置目录（每次运行前生成）
+  state/               maa-cli 的状态目录（MaaCore 调试日志）
+  cache/activity.json  当期活动列表缓存
+  logs/                运行日志，按日期分文件
+  bin/maa              maa-cli（仅当由安装脚本下载时）
+```
+
+MaaCore 和资源使用 maa-cli 的默认数据目录，与本机上其他使用 maa-cli 的程序共用。
+
+## 开发
+
+```bash
+.venv/bin/python -m unittest discover -s tests   # 后端与目录数据，使用假的 maa 和 adb
+node --test tests/js/                            # 前端的纯逻辑
+.venv/bin/ruff check .
+```
+
+后端、目录数据和前端之间的约定见 [docs/DESIGN.md](docs/DESIGN.md)。添加或修改任务表单只需要改 `maa_webui/catalog/tasks/` 下的 JSON。
+
+## 许可与致谢
+
+本项目以 [AGPL-3.0](LICENSE) 发布。界面文案、任务参数表和牛杂条目改编自 [MaaAssistantArknights](https://github.com/MaaAssistantArknights/MaaAssistantArknights)（AGPL-3.0），运行依赖 [maa-cli](https://github.com/MaaAssistantArknights/maa-cli)。本项目与 MAA 团队没有隶属关系。

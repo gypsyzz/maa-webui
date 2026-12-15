@@ -1,0 +1,99 @@
+[简体中文](README.md) | English
+
+# maa-webui
+
+A web UI laid out like the [MAA](https://github.com/MaaAssistantArknights/MaaAssistantArknights) desktop GUI, driving [maa-cli](https://github.com/MaaAssistantArknights/maa-cli). It is meant for Linux hosts, where there is no official graphical interface: edit tasks, start the daily routine, run the mini-game and shop helpers, and set timers from a browser.
+
+One instance manages one device.
+
+![Farming view](docs/images/farm.png)
+
+![Mini-games view](docs/images/niuza.png)
+
+## Features
+
+- **Farming (一键长草):** the task list (enable, drag to reorder, add, rename, duplicate, delete, import a maa-cli task file), a settings form for every task type that mirrors the GUI (General / Advanced / JSON), a live log and a device screenshot.
+- **Mini-games (牛杂):** event shop, green and yellow certificate shops, Reclamation Algorithm shop, auto raise potential, missing material synthesis, Phantom crown reroll, Hidden Front, Reclamation Algorithm, Stronghold Protocol, plus the current event's mini-games fetched from the MAA API.
+- **Settings:** connection, game (client type), timers (8 slots), performance, updates (maa-cli, MaaCore, resources), UI language (中文 / English).
+
+Labels and task parameters follow the GUI, but each form maps directly onto MaaCore's task parameters. The GUI's own logic on top of that is not reproduced: stage fallback by open day, infrastructure plan rotation by time, account switching, the Copilot page, depot and operator recognition result pages, remote control, external notifications, pixel paint.
+
+## Install
+
+Needs Linux (or macOS), Python 3.11 or newer, `adb`, `curl` and `tar`.
+
+```bash
+git clone https://github.com/gypsyzz/maa-webui.git
+cd maa-webui
+scripts/install.sh
+```
+
+The script can be run again; every step checks what is already there:
+
+1. Create `.venv` and install `requirements.txt`.
+2. Find maa-cli: `MAA_WEBUI_MAA_BIN` in `local.env`, `data/bin/maa`, or `maa` on `PATH`. If none exists, download the latest release from GitHub, verify it against the SHA-256 the release API reports, and unpack it to `data/bin/maa`.
+3. Run `maa install` when MaaCore is not installed.
+4. Copy `local.env.example` to `local.env` when it is missing.
+5. Install and start the user systemd service `maa-webui.service`. `--no-service` skips this; start the app in the foreground with `scripts/run.sh` instead.
+
+Then open <http://127.0.0.1:3001/>. To keep the service running while you are logged out, run `loginctl enable-linger "$USER"` once.
+
+## Configuration
+
+Machine-specific settings go into `local.env` (not committed). Restart the service after changing it.
+
+| Variable | Default | Meaning |
+|---|---|---|
+| `MAA_WEBUI_HOST` | `127.0.0.1` | bind address |
+| `MAA_WEBUI_PORT` | `3001` | bind port |
+| `MAA_WEBUI_ALLOWED_HOSTS` | empty | extra accepted `Host` values, comma-separated, e.g. `192.0.2.10:3001` |
+| `MAA_WEBUI_DATA` | `data` | data directory |
+| `MAA_WEBUI_MAA_BIN` | `data/bin/maa`, else `maa` on `PATH` | maa-cli binary |
+| `MAA_WEBUI_ADB_BIN` | `adb` | adb used for screenshots and the connection test |
+| `MAA_WEBUI_RESOURCE_DIR` | `resource` in maa-cli's data directory | installed MAA resource, read-only |
+| `MAA_WEBUI_ACTIVITY_URL` | `StageActivityV2.json` on the MAA API | current-event list |
+
+Device address, touch mode, client type, timers and the rest are edited on the Settings view and stored in `data/config.json`.
+
+### Access from other devices
+
+Set `MAA_WEBUI_HOST` to the machine's LAN address (or `0.0.0.0`) and list the `host:port` you type into the browser in `MAA_WEBUI_ALLOWED_HOSTS`.
+
+**There is no login.** Anyone who can reach the port can start tasks, including shop exchanges that spend in-game resources. Use it on a trusted LAN only and never expose it to the internet. To keep other websites from driving it, the server checks `Host` and `Origin`, refuses cross-site requests, and requires a custom header on every write.
+
+## Good to know
+
+- **Other controllers are not checked.** If another MAA (the GUI, maa-cli, a script) drives the same device at the same time, the two will interfere. When to run is your call, and that includes the timers.
+- **Shop entries spend in-game resources** (event tokens, certificates, tokens, LMD). They ask for confirmation first.
+- A run is a child process of the web service. Restarting the service ends a running task, like closing the GUI.
+- One instance is one device. For a second device, clone again, use another port, and provide your own service unit (the install script's unit name is fixed).
+- Network: apart from maa-cli's own updates, the web service requests exactly one URL, the current-event list in the table above.
+
+## Data directory
+
+```text
+data/
+  config.json          settings
+  queue.json           task list
+  maa/                 config directory handed to maa-cli (generated before every run)
+  state/               maa-cli's state directory (MaaCore debug logs)
+  cache/activity.json  cached current-event list
+  logs/                run output, one file per day
+  bin/maa              maa-cli, only when the install script downloaded it
+```
+
+MaaCore and the resources live in maa-cli's default data directory and are shared with anything else on the machine that uses maa-cli.
+
+## Development
+
+```bash
+.venv/bin/python -m unittest discover -s tests   # backend and catalog, with a fake maa and a fake adb
+node --test tests/js/                            # front-end logic
+.venv/bin/ruff check .
+```
+
+The contract between backend, catalog and front end is in [docs/DESIGN.md](docs/DESIGN.md). Adding or changing a task form only means editing the JSON under `maa_webui/catalog/tasks/`.
+
+## Licence and credits
+
+Released under [AGPL-3.0](LICENSE). Labels, task parameter lists and mini-game entries are adapted from [MaaAssistantArknights](https://github.com/MaaAssistantArknights/MaaAssistantArknights) (AGPL-3.0); it runs on [maa-cli](https://github.com/MaaAssistantArknights/maa-cli). This project is not affiliated with the MAA team.
