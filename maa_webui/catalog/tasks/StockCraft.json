@@ -7,7 +7,7 @@
   "addable": true,
   "help": {
     "zh": "先识别仓库，再在加工站合成；缺少的下级材料顺带合成。金色先做（会用掉紫色），卷3先于卷2。没有满心情的加工站干员时停止。",
-    "en": "Scans the depot first, then crafts in the workshop; missing ingredients are crafted on the way. Gold goes first (it uses up purple), 卷3 before 卷2. Stops when no workshop operator with full morale is left."
+    "en": "Scans the depot first, then crafts in the workshop; missing ingredients are crafted on the way. Gold goes first (it uses up purple), Skill Summary 3 before 2. Stops when no workshop operator with full morale is left."
   },
   "defaults": {
     "gold": false,
