@@ -340,13 +340,22 @@ class StageListTests(unittest.TestCase):
         self.assertEqual(len({stage["value"] for stage in stages}), len(stages))
         for stage in stages:
             with self.subTest(stage=stage.get("value")):
-                self.assertLessEqual(set(stage), {"value", "label", "tip", "days", "hidden"})
+                self.assertLessEqual(set(stage), {"value", "label", "tip", "days", "hidden", "drops"})
                 self.assertTrue(is_i18n(stage["label"]))
                 if "tip" in stage:
                     self.assertTrue(is_i18n(stage["tip"]))
                 days = stage["days"]
                 self.assertTrue(all(is_int(day) and 1 <= day <= 7 for day in days) and days == sorted(set(days)))
                 self.assertIsInstance(stage.get("hidden", False), bool)
+        # The GUI's DropGroups: CA-5 its three skill summaries; a chip series chips, chip packs and dualchips of its two
+        # classes, which PR-X-2 shows as well.
+        drops = {stage["value"]: stage["drops"] for stage in stages if "drops" in stage}
+        self.assertEqual(drops.pop("CA-5"), [["3301", "3302", "3303"]])
+        chips = {"A": ("326", "323"), "B": ("325", "324"), "C": ("321", "327"), "D": ("322", "328")}
+        for series, (first, second) in chips.items():
+            groups = [[f"{first}{tier}", f"{second}{tier}"] for tier in (1, 2, 3)]
+            self.assertEqual((drops.pop(f"PR-{series}-1"), drops.pop(f"PR-{series}-2")), (groups, groups))
+        self.assertEqual(drops, {})
         fight = load(TASKS_DIR / "Fight.json")
         annihilation = next(field for field in fight["fields"] if field["key"] == "stage")["options"]
         self.assertFalse({option["value"] for option in annihilation} & {stage["value"] for stage in stages}, "Annihilation stays a static option of Fight.stage")

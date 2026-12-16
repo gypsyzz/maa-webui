@@ -891,6 +891,7 @@ textarea.input {
 
 .field > .help,
 .field > .field-error,
+.field > .field-drops,
 .field > .field-note,
 .field > .field-extra {
   grid-column: 2;
@@ -938,6 +939,7 @@ textarea.input {
   .field > .field-control,
   .field > .help,
   .field > .field-error,
+  .field > .field-drops,
   .field > .field-note,
   .field > .field-extra {
     grid-column: 1;
@@ -987,8 +989,102 @@ details.help[open] .help-preview {
   overflow-wrap: anywhere;
 }
 
+/* What the stage drops and how many of it are in the depot, as the GUI's stage tip. */
+.field-drops {
+  margin: 0;
+  font-size: 12px;
+  color: var(--text-2);
+  overflow-wrap: anywhere;
+}
+
 .field-extra {
   justify-self: start;
+}
+
+/* The stage field's own suggestion list: a datalist cannot end a row with a muted number. */
+.suggest-wrap {
+  position: relative;
+}
+
+.suggest-wrap > .input {
+  display: block;
+  padding-right: 30px;
+}
+
+.suggest-button {
+  position: absolute;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  display: grid;
+  place-items: center;
+  width: 30px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--text-2);
+  cursor: pointer;
+}
+
+.suggest-button:hover {
+  color: var(--primary);
+}
+
+.suggest {
+  position: absolute;
+  z-index: 30;
+  top: calc(100% + 2px);
+  right: 0;
+  left: 0;
+  max-height: min(320px, 55vh);
+  margin: 0;
+  padding: 4px 0;
+  overflow-y: auto;
+  list-style: none;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius);
+  background: var(--bg);
+  box-shadow: var(--shadow);
+}
+
+.suggest.suggest-up {
+  top: auto;
+  bottom: calc(100% + 2px);
+}
+
+.suggest > li {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  min-height: 32px;
+  padding: 6px 10px;
+  cursor: pointer;
+}
+
+.suggest > li:hover,
+.suggest > li.active {
+  background: var(--primary-soft);
+}
+
+.suggest-value {
+  flex: none;
+}
+
+.suggest-text {
+  flex: 1 1 auto;
+  min-width: 0;
+  color: var(--text-2);
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
+
+.suggest-stock {
+  flex: none;
+  margin-left: auto;
+  color: var(--text-3);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
 }
 
 .checks {

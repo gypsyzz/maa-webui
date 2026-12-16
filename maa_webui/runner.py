@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import json
+import logging
 import os
 import re
 import secrets
@@ -21,6 +22,8 @@ from typing import Any, TextIO
 from .installlock import HeldLock
 from .lockhold import CHILD_PRELOAD
 from .util import ApiError, iso, now_local
+
+log = logging.getLogger("maa_webui.runner")
 
 # Each command of a run that holds the installation lock runs under this script (DESIGN 9.1).
 LOCK_HOLDER = Path(__file__).resolve().parent / "lockhold.py"
@@ -97,6 +100,8 @@ class Runner:
         self._idle = asyncio.Event()
         self._idle.set()
         self.on_finished: list[Callable[[str | None, int | None], Awaitable[None] | None]] = []
+        # Called with every output line of the child after it is logged: (text as printed, message without the prefix).
+        self.on_child_line: list[Callable[[str, str], None]] = []
 
     # State -------------------------------------------------------------------
 
@@ -177,7 +182,7 @@ class Runner:
         self._subscribers.discard(subscriber)
 
     def notify(self, event: str, data: Any) -> None:
-        """Send an event other than a line or the run state to the event streams (`enabled`, DESIGN 12.4)."""
+        """Send an event other than a line or the run state to the event streams (`enabled`, DESIGN 12.4; `depot`, 9.4)."""
         self._publish(event, data)
 
     def _publish(self, event: str, data: Any) -> None:
@@ -349,6 +354,11 @@ class Runner:
             return
         level, message = parse_level(text)
         self.log(message, level)
+        for callback in self.on_child_line:
+            try:
+                callback(text, message)
+            except Exception:
+                log.exception("output line callback failed")
 
     def _signal_group(self, proc: asyncio.subprocess.Process, signum: int) -> None:
         with contextlib.suppress(ProcessLookupError, PermissionError):
@@ -425,7 +435,7 @@ async def event_stream(runner: Runner, after: int, is_disconnected: Callable[[],
                     continue
                 last = data.seq
                 yield _sse("line", data.to_dict(), data.seq)
-            elif event in ("state", "enabled"):
+            elif event in ("state", "enabled", "depot"):
                 yield _sse(event, data)
     finally:
         runner.unsubscribe(subscriber)

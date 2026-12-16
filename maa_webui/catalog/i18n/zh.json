@@ -87,6 +87,8 @@
   "form.err_number": "请输入数字",
   "form.one_per_line": "每行一项",
   "form.pick_suggestion": "选择或输入一项后添加",
+  "stages.inventory": "库存",
+  "stages.show_list": "显示关卡列表",
   "stages.hide_closed": "下拉框中隐藏当日不开放关卡",
   "stages.open_days": "{days}开放",
   "stages.opens_at": "{time} 开放",

@@ -142,6 +142,13 @@ export function optionsFrom(source) {
   return optionsDoc(source).then((doc) => (Array.isArray(doc.options) ? doc.options : []));
 }
 
+// Drop a cached source, so that the forms showing it fetch it again: `stages` after the client type was saved and when
+// the depot stock has changed (an event on the log stream, DESIGN 9.4).
+export function refreshOptions(source) {
+  optionCache.delete(source);
+  optionEvents.emit("stale", source);
+}
+
 // Queue --------------------------------------------------------------------------------------------------------------
 
 class QueueStore extends Emitter {
@@ -296,9 +303,7 @@ export const config = new ConfigStore();
 
 // The stage suggestions follow the client type (server time zone and event list).
 config.on("saved", (sent) => {
-  if (!sent || !Object.prototype.hasOwnProperty.call(sent, "client_type")) return;
-  optionCache.delete("stages");
-  optionEvents.emit("stale", "stages");
+  if (sent && Object.prototype.hasOwnProperty.call(sent, "client_type")) refreshOptions("stages");
 });
 
 // Run state ------------------------------------------------------------------------------------------------------------

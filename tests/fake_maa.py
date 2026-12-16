@@ -10,6 +10,12 @@ Environment:
   FAKE_MAA_CORE_VERSION  MaaCore version printed by `version` (default v0.0.0-fake)
   FAKE_MAA_NO_SELF_UPDATE  when set, `self update` fails with exit code 1, like a maa-cli built without the self-updater
   FAKE_MAA_LIBRARY_DIR  printed by `dir library`; unset, `dir library` fails like a maa-cli without MaaCore
+  FAKE_MAA_DEPOT   JSON list of depot scans (`{"<item id>": count}`), one per Depot task of the run: printed as maa-cli
+                   prints MaaCore's callbacks, `Depot: ` and pretty JSON, first half the items unfinished, then all done
+  FAKE_MAA_DEPOT_MODE  `complete` (default), `interrupted` (maa ends with exit code 1 in the middle of the last result),
+                   `interleaved` (another line in the middle of each result) or `malformed` (the last result is not JSON)
+  FAKE_MAA_DROPS   JSON list, one per Fight task, of its battles, each a list of [name, count]: a `Drops:` line per
+                   battle, then maa-cli's summary of the Fight with every battle's drops and the total
 """
 
 from __future__ import annotations
@@ -20,6 +26,7 @@ import signal
 import sys
 import time
 from pathlib import Path
+from typing import Any
 
 
 def line(level: str, text: str) -> None:
@@ -55,6 +62,49 @@ def record(args: list[str]) -> None:
         entry["MAA_WEBUI_SYNTHESIS_READINGS"] = os.environ.get("MAA_WEBUI_SYNTHESIS_READINGS")
     with open(target, "a", encoding="utf-8") as handle:
         handle.write(json.dumps(entry) + "\n")
+
+
+def depot_result(items: dict[str, int], done: bool, mode: str) -> None:
+    """What maa-cli 0.7.8 prints for a Depot `SubTaskExtraInfo` of MaaCore v6.23.4 (DepotRecognitionTask::callback_analyze_result)."""
+    message = {"class": "asst::DepotRecognitionTask", "details": {"data": json.dumps(items, separators=(",", ":")), "done": done}, "first": ["DepotRecognitionTask"], "pre_task": "", "subtask": "DepotRecognitionTask", "taskchain": "Depot", "taskid": 12, "uuid": "fake-uuid", "what": "DepotInfo"}
+    text = json.dumps(message, indent=2, ensure_ascii=False)
+    lines = text.split("\n")
+    if mode == "malformed" and done:
+        text = text.replace('"done": true', '"done": true,')
+    elif mode == "interrupted" and done:
+        print(f"[{time.strftime('%Y-%m-%d %H:%M:%S')} INFO ] Depot: " + "\n".join(lines[: len(lines) // 2]), flush=True)
+        os._exit(1)
+    elif mode == "interleaved":
+        print(f"[{time.strftime('%Y-%m-%d %H:%M:%S')} INFO ] Depot: " + "\n".join(lines[:3]), flush=True)
+        line("INFO", "another message in between")
+        print("\n".join(lines[3:]), flush=True)
+        return
+    line("INFO", "Depot: " + text)
+
+
+def depot_scan(items: dict[str, int], mode: str) -> None:
+    half = dict(list(items.items())[: max(1, len(items) // 2)])
+    depot_result(half, False, mode)
+    time.sleep(0.01)
+    depot_result(items, True, mode)
+
+
+def drops_text(drops: list[list[Any]]) -> str:
+    return ", ".join(f"{name} × {count}" for name, count in drops) or "none"
+
+
+def fight_summary(battles: list[list[list[Any]]]) -> None:
+    """maa-cli's summary of a Fight (callback/summary.rs, FightDetail): printed to stdout without a prefix."""
+    total: dict[str, int] = {}
+    print("Summary")
+    print("----------------------------------------")
+    print("[Fight] 12:00:00 - 12:05:00 (5m) Completed")
+    print(f"Fight 1-7 {len(battles)} times, drops:")
+    for index, battle in enumerate(battles, 1):
+        print(f"{index}. {drops_text(battle)}")
+        for name, count in battle:
+            total[str(name)] = total.get(str(name), 0) + int(count)
+    print("total drops: " + drops_text([[name, count] for name, count in sorted(total.items())]), flush=True)
 
 
 def on_term(signum: int, frame: object) -> None:
@@ -94,11 +144,22 @@ def main() -> int:
             print("Error: Failed to find task file!", file=sys.stderr, flush=True)
             return 1
         line("INFO", "Connected")
+        scans = json.loads(os.environ.get("FAKE_MAA_DEPOT") or "[]")
+        fights = json.loads(os.environ.get("FAKE_MAA_DROPS") or "[]")
+        summaries = []
         for task in doc.get("tasks", []):
             name = task.get("name") or task.get("type")
             line("INFO", f"{name} Start")
             time.sleep(pause)
+            if task.get("type") == "Depot" and scans:
+                depot_scan(scans.pop(0), os.environ.get("FAKE_MAA_DEPOT_MODE", "complete"))
+            if task.get("type") == "Fight" and fights:
+                summaries.append(fights.pop(0))
+                for battle in summaries[-1]:
+                    line("INFO", "Drops: " + drops_text(battle))
             line("INFO", f"{name} Completed")
+        for battles in summaries:
+            fight_summary(battles)
         sys.stdout.write("\x1b[33m[" + time.strftime("%Y-%m-%d %H:%M:%S") + " \x1b[33mWARN \x1b[0m] colored warning\x1b[0m\n")
         sys.stdout.flush()
         print("Summary: all tasks done", file=sys.stderr, flush=True)

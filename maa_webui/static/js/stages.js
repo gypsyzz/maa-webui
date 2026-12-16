@@ -1,9 +1,15 @@
-// Stage suggestions of `options_from: stages` (DESIGN 6.4): which entries to offer, and the note under the field when
-// the value will not work today. Pure: no DOM, so tests/js/ can run it under node. `doc` is the response of
-// GET /api/options/stages.
+// Stage suggestions of `options_from: stages` (DESIGN 6.4): which entries to offer, the note under the field when
+// the value will not work today, and what a stage drops with the depot stock (9.4). Pure: no DOM, so tests/js/ can run
+// it under node. `doc` is the response of GET /api/options/stages.
+
+import {L, t} from "./i18n.js";
 
 // The GUI treats an unknown code of two letters and one or two digits ("AD-7") as a stage of an event that has ended.
 export const EVENT_CODE_RE = /^[A-Za-z]{2}-\d{1,2}$/;
+// A typed stage as the resource's stages.json names it: "12-17-HARD" drops what "12-17" does.
+const DIFFICULTY_RE = /-(HARD|NORMAL)$/i;
+
+const own = (object, key) => !!object && typeof object === "object" && Object.prototype.hasOwnProperty.call(object, key);
 
 function entriesOf(doc) {
   return doc && Array.isArray(doc.options) ? doc.options : [];
@@ -39,4 +45,48 @@ export function stageNote(doc, value) {
   }
   if (EVENT_CODE_RE.test(value) && doc.activity) return {kind: "event_ended"};
   return null;
+}
+
+// What `value` drops, as groups of {id, name, count} (count null when the depot does not list it or was never
+// scanned): a listed stage its own `drops`, a code typed by hand the resource's one main drop. [] for none.
+export function stageDrops(doc, value) {
+  if (!doc || typeof value !== "string" || value === "") return [];
+  const entry = entriesOf(doc).find((item) => item.value === value);
+  let groups = entry ? entry.drops : null;
+  if (!entry) {
+    const code = own(doc.main_drops, value) ? value : value.replace(DIFFICULTY_RE, "");
+    groups = own(doc.main_drops, code) && typeof doc.main_drops[code] === "string" ? [[doc.main_drops[code]]] : [];
+  }
+  if (!Array.isArray(groups)) return [];
+  return groups
+    .filter((group) => Array.isArray(group) && group.length)
+    .map((group) =>
+      group.map((id) => {
+        const item = own(doc.items, id) ? doc.items[id] : {};
+        const named = item.name && typeof item.name === "object" && (item.name.zh || item.name.en);
+        return {id, name: named ? item.name : null, count: Number.isInteger(item.count) ? item.count : null};
+      }),
+    );
+}
+
+// The stock numbers as the GUI writes them: "12" for one item, "12&3 / 4&-- / 0&1" for groups ("--" not known);
+// "" when no number is known, so that no bracket is shown at all.
+export function stockText(groups) {
+  if (!groups.some((group) => group.some((item) => item.count !== null))) return "";
+  return groups.map((group) => group.map((item) => (item.count === null ? "--" : String(item.count))).join("&")).join(" / ");
+}
+
+// The line under the stage field, the GUI's stage tip: "UR-8: 扭转醇 (库存 12)" for a stage with one item, the
+// catalog's tip for the others, "PR-A-1/2: 奶&盾芯片 (库存 12&3 / 4&5 / 0&1)". Null for 当前/上次 (empty) and for
+// stages without a known drop item.
+export function dropLine(doc, value) {
+  const groups = stageDrops(doc, value);
+  if (!groups.length) return null;
+  const entry = entriesOf(doc).find((item) => item.value === value);
+  const tip = entry && entry.kind === "permanent" ? L(entry.tip) : "";
+  const single = groups.length === 1 && groups[0].length === 1 ? groups[0][0] : null;
+  const head = tip || (single && single.name ? `${value}: ${L(single.name, single.id)}` : "");
+  if (!head) return null;
+  const stock = stockText(groups);
+  return stock ? `${head} (${t("stages.inventory")} ${stock})` : head;
 }

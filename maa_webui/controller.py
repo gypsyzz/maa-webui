@@ -13,6 +13,7 @@ from .catalog import CatalogLoader
 from .connection import Adb
 from .constants import DEVICE_RUN_KINDS
 from .container import Cancelled, Container, ContainerError, adb_for
+from .depot import Depot
 from .installlock import InstallLock
 from .niuza import ActivitySource, Niuza, build_task
 from .resource import ResourceIndex
@@ -46,7 +47,10 @@ class Controller:
         self.activity = ActivitySource(settings.activity_url, self.paths.activity_json, settings.activity_ttl, settings.activity_retry)
         self.niuza = Niuza(self.activity, self.resource)
         self.synthesis = SynthesisHook(settings)
-        self.stages = StageSource(self.catalog, self.activity, self.resource, self.maa, lambda: self.store.config["client_type"])
+        # The depot stock (DESIGN 9.4), from maa's output; a change is announced on the event stream for the open pages.
+        self.depot = Depot(self.paths.depot_json, self.resource, lambda: self.store.config["client_type"], lambda: self.runner.notify("depot", {}), lambda text: self.runner.log(text, "warn"))
+        self.runner.on_child_line.append(self.depot.line)
+        self.stages = StageSource(self.catalog, self.activity, self.resource, self.maa, lambda: self.store.config["client_type"], stock=lambda: self.depot.items)
         self.adb = Adb(settings)
         self.screenshots = Screenshots(self.adb)
         # The device's Docker container (DESIGN 9.2); not configured without MAA_WEBUI_CONTAINER.
@@ -84,15 +88,18 @@ class Controller:
         for directory in (self.paths.data, self.paths.maa_config_dir, self.paths.maa_state_dir, self.paths.cache_dir, self.paths.logs_dir):
             directory.mkdir(parents=True, exist_ok=True)
         warnings = self.store.load()
-        return warnings, self.scheduler.load_state()
+        depot = self.depot.load()
+        return warnings + ([depot] if depot else []), self.scheduler.load_state()
 
     async def shutdown(self) -> None:
         await self.scheduler.stop()
         await self.runner.shutdown()
+        await self.depot.flush()
         # Last: ending a run plans the container's stop, which must reach state.json.
         await self.scheduler.flush()
 
     def _run_finished(self, kind: str | None, exit_code: int | None) -> None:
+        self.depot.run_ended()
         if kind == "update":
             self.maa.invalidate()
         if self.container.configured and kind in DEVICE_RUN_KINDS and self.store.config["container"]["stop"]:

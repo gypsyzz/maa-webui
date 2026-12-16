@@ -7,7 +7,7 @@ import {applyI18n, initI18n, onLangChange, t} from "./i18n.js";
 import {LogStore, LogView} from "./log.js";
 import {Router, hasSideColumn} from "./router.js";
 import {ShotPanel} from "./shot.js";
-import {catalog, config, loadCatalog, queue, runState} from "./store.js";
+import {catalog, config, loadCatalog, queue, refreshOptions, runState} from "./store.js";
 import {initTimerSwitch} from "./timers.js";
 import {FarmView} from "./views/farm.js";
 import {NiuzaView} from "./views/niuza.js";
@@ -45,10 +45,15 @@ async function boot() {
 
   const logStore = new LogStore((run) => runState.setRun(run));
   logStore.onEnabled = () => runState.refresh().catch(() => {});
+  // New stock numbers for the stage field after a depot scan or a battle.
+  logStore.onDepot = () => refreshOptions("stages");
+  let streamLost = false;
   logStore.statusListeners.add((connected) => {
     runState.streamConnected = connected;
     // Catch up on anything missed while the stream was down.
     if (!connected) runState.refresh().catch(() => {});
+    if (connected && streamLost) refreshOptions("stages");
+    streamLost = !connected;
   });
   const mainLog = new LogView(logStore);
   const shot = new ShotPanel();

@@ -1,11 +1,14 @@
 """Fight stage suggestions (`options_from: stages`, DESIGN 6.4): the open event's stages from the activity file plus the
-catalog's permanent stages, each marked open or not on the current game day, as the GUI's StageManager does."""
+catalog's permanent stages, each marked open or not on the current game day, as the GUI's StageManager does, with what
+they drop and how many of it are in the depot (9.4)."""
 
 from __future__ import annotations
 
+import asyncio
 import logging
 import re
 from collections.abc import Callable
+from dataclasses import dataclass, field
 from datetime import UTC, date, datetime, timedelta
 from typing import Any
 
@@ -20,6 +23,8 @@ log = logging.getLogger("maa_webui.stages")
 SERVER_UTC_OFFSET: dict[str, int] = {"Official": 8, "Bilibili": 8, "txwy": 8, "YoStarEN": -7, "YoStarJP": 9, "YoStarKR": 9}
 DAY_CHANGE_HOUR = 4
 
+# A typed stage as the resource's stages.json names it: `12-17-HARD` is `12-17` (the tough stage drops the same).
+_DIFFICULTY_RE = re.compile(r"-(HARD|NORMAL)$", re.IGNORECASE)
 _SEMVER_RE = re.compile(r"^v?(\d+)\.(\d+)\.(\d+)(?:-([0-9A-Za-z.-]+))?(?:\+[0-9A-Za-z.-]+)?$")
 
 Version = tuple[int, int, int, tuple[Any, ...]]
@@ -72,7 +77,7 @@ def event_stages(block: dict[str, Any] | None) -> list[dict[str, Any]]:
             if not value or parse_version(minimum) is None or times is None:
                 continue
             name = (activity.get("StageName") or activity.get("Tip")) if isinstance(activity, dict) else None
-            stages.append({"value": value, "display": str(item.get("Display") or value), "event": str(name) if name else "", "minimum_required": str(minimum), "start": times[0], "expire": times[1]})
+            stages.append({"value": value, "display": str(item.get("Display") or value), "event": str(name) if name else "", "minimum_required": str(minimum), "start": times[0], "expire": times[1], "drop": str(item.get("Drop") or "")})
     return stages
 
 
@@ -83,7 +88,41 @@ def resource_collection_open(block: dict[str, Any] | None, now: datetime) -> boo
     return times is not None and times[0] < now < times[1]
 
 
-def stage_options(permanent: list[dict[str, Any]], data: Any, client_type: str, now: datetime, task_names: frozenset[str], core_version: str) -> dict[str, Any]:
+@dataclass(frozen=True)
+class DropData:
+    """What the drops of the stage suggestions are made of: item names in both page languages (id -> {"zh", "en"}), the
+    resource's main drops (stage code -> item id) and the depot stock (id -> count; empty when nothing was scanned)."""
+
+    names: dict[str, dict[str, str]] = field(default_factory=dict)
+    main: dict[str, str] = field(default_factory=dict)
+    stock: dict[str, int] = field(default_factory=dict)
+
+
+def stage_code(value: str) -> str:
+    return _DIFFICULTY_RE.sub("", value)
+
+
+def _add_drops(result: dict[str, Any], events: dict[str, str], permanent: dict[str, dict[str, Any]], drops: DropData) -> None:
+    """Each entry's `drops`, groups of item ids as the GUI shows them: an event stage its activity's `Drop` (when that
+    is a known item, not a text such as 代理1~9关), a permanent stage the catalog's `drops` (CA-5, chip stages), else the
+    resource's one main drop. Then `main_drops` for codes typed by hand and `items`, the names and counts of every id."""
+    used: set[str] = set()
+    for entry in result["options"]:
+        if entry["kind"] == "event":
+            groups = [[events[entry["value"]]]] if events.get(entry["value"]) in drops.names else []
+        else:
+            groups = [list(group) for group in permanent.get(entry["value"], {}).get("drops", [])]
+            main = drops.main.get(stage_code(entry["value"]))
+            if not groups and main in drops.names:
+                groups = [[main]]
+        entry["drops"] = groups
+        used.update(item for group in groups for item in group)
+    result["main_drops"] = {code: item for code, item in drops.main.items() if item in drops.names}
+    used.update(result["main_drops"].values())
+    result["items"] = {item: {"name": drops.names.get(item, {}), "count": drops.stock.get(item)} for item in sorted(used)}
+
+
+def stage_options(permanent: list[dict[str, Any]], data: Any, client_type: str, now: datetime, task_names: frozenset[str], core_version: str, drops: DropData | None = None) -> dict[str, Any]:
     """The `stages` option source. Events that ended are left out; the front end hides entries that are not `open` (or not `usable`) when `ui.hide_closed_stages` is on."""
     block = activity_block(data, client_type)
     day = game_day(now, client_type)
@@ -91,6 +130,7 @@ def stage_options(permanent: list[dict[str, Any]], data: Any, client_type: str, 
     core = parse_version(core_version)
     options: list[dict[str, Any]] = []
     seen: set[str] = set()
+    event_drops: dict[str, str] = {}
     try:
         events = event_stages(block)
     except Exception:
@@ -123,6 +163,7 @@ def stage_options(permanent: list[dict[str, Any]], data: Any, client_type: str, 
                 "minimum_required": stage["minimum_required"],
             }
         )
+        event_drops[stage["value"]] = stage["drop"]
     for stage in permanent:
         if stage["value"] in seen:
             continue
@@ -134,19 +175,30 @@ def stage_options(permanent: list[dict[str, Any]], data: Any, client_type: str, 
         if stage.get("hidden"):
             entry["hidden"] = True
         options.append(entry)
-    return {"options": options, "game_day": day.isoformat(), "weekday": day.isoweekday(), "resource_collection": collection, "activity": block is not None}
+    result = {"options": options, "game_day": day.isoformat(), "weekday": day.isoweekday(), "resource_collection": collection, "activity": block is not None}
+    _add_drops(result, event_drops, {stage["value"]: stage for stage in permanent}, drops or DropData())
+    return result
 
 
 class StageSource:
-    """Gathers the inputs of `stage_options`: catalog, the activity file (the same cache as 牛杂), resource task names and the MaaCore version."""
+    """Gathers the inputs of `stage_options`: catalog, the activity file (the same cache as 牛杂), resource task names,
+    the MaaCore version, item names, main drops and the depot stock."""
 
-    def __init__(self, catalog: CatalogLoader, activity: ActivitySource, resource: ResourceIndex, maa: MaaInfo, client_type: Callable[[], str], clock: Callable[[], datetime] | None = None) -> None:
+    def __init__(self, catalog: CatalogLoader, activity: ActivitySource, resource: ResourceIndex, maa: MaaInfo, client_type: Callable[[], str], clock: Callable[[], datetime] | None = None, stock: Callable[[], dict[str, int]] | None = None) -> None:
         self.catalog = catalog
         self.activity = activity
         self.resource = resource
         self.maa = maa
         self.client_type = client_type
         self.clock = clock or (lambda: datetime.now(UTC))
+        self.stock = stock or dict
+
+    def _drop_data(self, stock: dict[str, int]) -> DropData:
+        """Item names of the page's two languages: Chinese from the base resource, English from the YoStarEN one."""
+        zh, _ = self.resource.item_index_sync("Official")
+        en, _ = self.resource.item_index_sync("YoStarEN")
+        names = {item: {lang: name for lang, name in (("zh", zh.get(item)), ("en", en.get(item))) if name} for item in zh.keys() | en.keys()}
+        return DropData(names, self.resource.main_drops_sync(), stock)
 
     async def options(self) -> dict[str, Any]:
         catalog = await self.catalog.get()
@@ -157,7 +209,12 @@ class StageSource:
             log.exception("cannot scan the resource tasks")
             names = frozenset()
         core = (await self.maa.versions()).get("maa_core", "")
-        result = stage_options(catalog.stages, data, self.client_type(), self.clock(), names, core)
+        try:
+            drops = await asyncio.to_thread(self._drop_data, dict(self.stock()))
+        except Exception:
+            log.exception("cannot read the item index or the stage drops")
+            drops = DropData(stock=dict(self.stock()))
+        result = stage_options(catalog.stages, data, self.client_type(), self.clock(), names, core, drops)
         result.update({"fetched_at": utc_iso(fetched_at), "source": source})
         if error:
             result["error"] = error

@@ -17,7 +17,7 @@ from .util import deep_copy, is_number, read_json
 FIELD_KEYS = ("key", "kind", "label", "help", "tab", "default", "omit", "options", "options_from", "min", "max", "step", "placeholder", "show_if")
 TASK_KEYS = ("type", "label", "addable", "weekly_schedule", "defaults", "fields")
 ENTRY_KEYS = ("value", "label", "tip", "category", "build", "check_task", "task_type", "spends_currency", "fields")
-STAGE_KEYS = ("value", "label", "tip", "days", "hidden")
+STAGE_KEYS = ("value", "label", "tip", "days", "hidden", "drops")
 
 
 @dataclass
@@ -304,6 +304,9 @@ def _load_stages(path: Path, problems: list[str]) -> list[dict[str, Any]]:
             fatal.append("'days' must be a list of distinct weekdays 1 (Monday) to 7 (Sunday)")
         if not isinstance(stage.get("hidden", False), bool):
             fatal.append("'hidden' must be true or false")
+        drops = stage.get("drops", [])
+        if not isinstance(drops, list) or not all(isinstance(group, list) and group and all(isinstance(item, str) and item for item in group) for group in drops):
+            fatal.append("'drops' must be a list of non-empty lists of item ids")
         if fatal:
             problems.append(f"{where}: {'; '.join(fatal)} (dropped)")
             continue

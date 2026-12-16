@@ -9,6 +9,7 @@ data/                         MAA_WEBUI_DATA, git-ignored
   config.json                 settings (section 3)
   queue.json                  main task list (section 4)
   state.json                  scheduler bookkeeping: fired timer slots, automatic update anchor, planned container stop, timer switch
+  depot.json                  depot stock (9.4): the last completed Depot scan plus the drops of later battles
   maa/                        MAA_CONFIG_DIR of the child process
     profiles/default.json     rendered from config.json before every run
     tasks/run.json            rendered per run
@@ -169,7 +170,7 @@ Kinds:
 | `bool` | checkbox | `true` / `false` |
 | `int` | number input | integer |
 | `float` | number input | number |
-| `string` | one-line input, datalist when it has options | string |
+| `string` | one-line input, datalist when it has options (the stage field: a list of its own, 6.4) | string |
 | `text` | multi-line input | string |
 | `enum` | select | the chosen option `value` (string, number or boolean) |
 | `multi` | checkbox group | list of chosen `value`s, in option order |
@@ -222,13 +223,16 @@ Flat `{"key": "text"}` objects with identical key sets, for everything that is n
 {"permanent": [{"value": "CE-6", "label": {"zh": "龙门币-6/5", "en": "CE-6"}, "tip": {"zh": "CE-6: 龙门币", "en": "CE-6: LMD"}, "days": [2, 4, 6, 7]}]}
 ```
 
-- `permanent`: the GUI's permanent stages (StageManager), in its order, with its labels. `days`: open weekdays, 1 (Monday) to 7 (Sunday); empty means every day. `hidden: true` entries are never suggested but count as known stages for the note (the GUI's OF-1, OF-F3). The Annihilation entries stay the stage field's static `options`.
+- `permanent`: the GUI's permanent stages (StageManager), in its order, with its labels. `days`: open weekdays, 1 (Monday) to 7 (Sunday); empty means every day. `hidden: true` entries are never suggested but count as known stages for the note (the GUI's OF-1, OF-F3). `drops`: the GUI's DropGroups, groups of item ids: CA-5 its three skill summaries, PR-X-1 and PR-X-2 the chips, chip packs and dualchips of their two classes. The Annihilation entries stay the stage field's static `options`.
 - The stage source lists, in order: the stages of the activity file's `sideStoryStage` groups for the client type (Bilibili reads the Official block), then the permanent stages. Nothing else from the resource is listed; other stages are typed by hand.
 - Game day: the client type's server time (Official, Bilibili, txwy UTC+8; YoStarJP, YoStarKR UTC+9; YoStarEN UTC-7), with the day changing at 04:00.
 - A permanent stage is open when `days` is empty, when `resourceCollection` is running, or on its weekdays. An event stage is open between its activity's start and expiry; events that ended are left out, events that have not started are listed as not open.
 - As in the GUI, an event stage without a parsable `MinimumRequired` (its own or its group's) is left out. An event stage is not usable when `MinimumRequired` is above the installed MaaCore (`maa version`; not checked when the version is unknown), or when the resource has no navigation task for it (`<code>` under `resource/tasks/`, `XX-OpenOpt` for `SSReopen-XX`). Without any activity data the list is the permanent stages only.
 - Front end: the stage field's suggestions are the entries that are open and usable while `ui.hide_closed_stages` is on, all entries (not open ones marked with their weekdays or start time, unusable ones with the reason) while it is off. Its checkbox sits under the field. A note under the field warns, without blocking anything, when the value is a permanent stage closed today (codes like `CE-5` follow their series), an event stage that has not started or is not usable, or another code matching `^[A-Za-z]{2}-\d{1,2}$` that is not a stage of the open event (only when activity data is available).
-- The front end fetches the source again when a form needs it more than five minutes after the last fetch, and after `client_type` is saved. Opening a Fight task can therefore trigger the activity download (the same cached file and TTL as 牛杂).
+- The front end fetches the source again when a form needs it more than five minutes after the last fetch, after `client_type` is saved, when the log stream announces a changed depot stock (`depot`, 9.4) and after the stream has reconnected. Opening a Fight task can therefore trigger the activity download (the same cached file and TTL as 牛杂).
+- **Drops and stock**, as the GUI's stage tips (StageManager): every entry has `drops`, groups of item ids. An event stage: its activity's `Drop` when the resource names that item (not a text such as `代理1~9关`). A permanent stage: the catalog's `drops`, else the resource's main drop, the one `NORMAL_DROP` of its code in the resource's `stages.json` (`12-17-HARD` as `12-17`; a code listed twice, normal and tough, only when both agree; two main drops or none: no drop). `main_drops` gives the same for every other code of the resource, so a stage typed by hand gets its main drop too. `items` names every id used (zh from the base `item_index.json`, en from YoStarEN's, the hot-update copy first) with its count in the depot (9.4), `null` when the depot does not list it or nothing has been scanned.
+- Under the field, one line in the page's language: `DS-8: 类凝结核 (库存 37)` / `DS-8: Coagulative Nodule (Inv: 37)` for one item (code, then its name), the catalog's `tip` for the others, `PR-D-1/2: 近&特芯片 (库存 12&8 / 5&-- / 0&2)`; `--` for a count not known, no bracket when none is known. No line for an empty value (当前/上次) or a stage without a known drop item (CE-6, LS-6, Annihilation, an event stage whose `Drop` is a text). Numbers are plain digits. Nothing shows when the stock was scanned.
+- The suggestions are a list of the field's own (an ARIA combobox), not a datalist, so a row can end with a number: the code, the text as before, and at its end, muted, the numbers of the line's bracket. Typing filters by code and text, never by the numbers; picking inserts the code only. A click on the field or its arrow, or ArrowDown, shows every row; Enter picks, Escape closes. The list opens above the field when there is more room there, and never reaches past the scrolling panel it sits in.
 
 ## 7. 牛杂 one-off tasks
 
@@ -289,9 +293,9 @@ JSON in, JSON out. Errors: `{"error": "message", "field": "optional.path"}` with
 | `POST /api/enabled` | `{"enabled": bool}` | this instance's timer switch (12.4); answers like `GET /api/state` |
 | `GET /api/state` | | `{"run": {"state": "idle|starting|running|stopping", "kind": "queue|task|niuza|update|null", "label": "", "started_at": iso, "ended_at": iso, "exit_code": int}, "next_timer": iso or null, "next_update": iso or null, "container": {"configured": bool, "stop_at": iso or null}, "touch": bool, "enabled": bool}`; `enabled` is the timer switch (12.4); `touch` is `MAA_WEBUI_TOUCH` (9.3); `next_update` is `null` while automatic updates are off; `container` says whether `MAA_WEBUI_CONTAINER` is set (never its name) and when a stop is planned (9.2) |
 | `GET /api/log?after=<seq>` | | `{"boot": "", "lines": [{"seq": 1, "ts": iso, "level": "info|warn|error|debug", "text": ""}], "last_seq": 1}` |
-| `GET /api/log/stream` | | server-sent events: first `hello` (`{"boot": "", "last_seq": 0}`), then `line` (one log line object, `id` = `seq`) and `state` (the `run` object) |
+| `GET /api/log/stream` | | server-sent events: first `hello` (`{"boot": "", "last_seq": 0}`), then `line` (one log line object, `id` = `seq`) and `state` (the `run` object), and `enabled` (12.4) and `depot` (`{}`, the stock has changed, 9.4) |
 | `GET /api/catalog` | | `{"tasks": {"<Type>": schema}, "order": [...], "minigames": {...}, "i18n": {"zh": {...}, "en": {...}}, "cli_types": ["StartUp", …]}` |
-| `GET /api/options/<source>` | | `{"options": [...]}`, 404 for an unknown source. `stages` (6.4): `{"options": [event or permanent entry], "game_day": "YYYY-MM-DD", "weekday": 1-7, "resource_collection": bool, "activity": bool, "fetched_at": iso or null, "source": "remote|cache|none"}`; event entry `{"value", "label": {zh, en}, "kind": "event", "open": bool, "usable": bool, "reason": "|core_too_old|no_resource|not_in_resource", "event": "", "start": iso or null, "expire": iso, "minimum_required": ""}`, permanent entry `{"value", "label", "tip"?, "kind": "permanent", "open": bool, "days": [...], "hidden"?: true}` |
+| `GET /api/options/<source>` | | `{"options": [...]}`, 404 for an unknown source. `stages` (6.4): `{"options": [event or permanent entry], "game_day": "YYYY-MM-DD", "weekday": 1-7, "resource_collection": bool, "activity": bool, "fetched_at": iso or null, "source": "remote|cache|none"}`; event entry `{"value", "label": {zh, en}, "kind": "event", "open": bool, "usable": bool, "reason": "|core_too_old|no_resource|not_in_resource", "event": "", "start": iso or null, "expire": iso, "minimum_required": "", "drops"}`, permanent entry `{"value", "label", "tip"?, "kind": "permanent", "open": bool, "days": [...], "hidden"?: true, "drops"}`; `drops` is `[["<item id>", …], …]`; plus `"main_drops": {"<stage code>": "<item id>"}` and `"items": {"<item id>": {"name": {"zh"?, "en"?}, "count": int or null}}` (6.4) |
 | `GET /api/queue` | | `{"tasks": [...], "rev": "hash"}` |
 | `PUT /api/queue` | `{"tasks": [...], "rev": "hash"}` | new `{"tasks", "rev"}`; 409 when `rev` is stale |
 | `POST /api/queue/import` | `{"text": "<maa-cli task JSON>", "mode": "append|replace"}` | new `{"tasks", "rev"}` |
@@ -326,7 +330,7 @@ Response headers on everything: `X-Content-Type-Options: nosniff`, `Referrer-Pol
 - One run at a time. States: `idle` → `starting` → `running` → `stopping` → `idle`.
 - Each run gets its environment from the caller: the child environment of section 5, plus the 合成数量 variables for that run only (7.1).
 - The child runs in its own process group. stdout and stderr are merged and read line by line; ANSI escapes are stripped; the level is taken from maa-cli's `[… LEVEL]` prefix when present.
-- Every line goes to an in-memory ring (5000 lines, monotonically increasing `seq`), to `logs/YYYY-MM-DD.log`, and to stream subscribers. The runner adds its own lines for start, stop and exit code.
+- Every line goes to an in-memory ring (5000 lines, monotonically increasing `seq`), to `logs/YYYY-MM-DD.log`, and to stream subscribers. The runner adds its own lines for start, stop and exit code. Each line of the child is then read for the depot stock (9.4), unchanged in the log.
 - Stop: SIGTERM to the group; SIGKILL after 20 s. App shutdown stops a running child the same way.
 - `update` runs execute their target's commands through the same runner: `hot-update` is `<maa> hot-update`, `core` is `<maa> update` (MaaCore and the resource), `cli` is `<maa> self update`, `all` is `<maa> self update` then `<maa> update`.
 - With the installation lock (9.1) each command runs under `maa_webui/lockhold.py`, which holds the lock and starts the command; the `$ …` line names the command itself, and the run ends with the command's exit code or signal (127 when the holder cannot start it).
@@ -370,6 +374,19 @@ The page has no login, so this is off unless `MAA_WEBUI_TOUCH=1` is in `local.en
 - The one-second sharing of screenshots never hands out a picture whose capture started before the last action ended.
 - Page: a 仅查看 box beside 自动刷新, ticked by default and remembered in the browser. Ticked, the picture is only a picture and the Back button is hidden. Unticked, a press and release without moving taps, a drag swipes with its real duration (50 to 3000 ms), holding still for 0.5 s or more is a long press of that duration; Back sends the back key. Pointer events, primary button only (right click does nothing); the picture does not scroll the page on a phone while used. Positions are mapped from the displayed picture to its own pixels (`object-fit: contain`, bars ignored; a swipe ending outside is held to the edge). A small ring shows where it went. After each action a new picture is taken after 400 ms and again 1 s after the action; the next action waits for the first.
 - Never on an old picture: when the shown picture is older than 10 s or the last refresh failed, a click only refreshes it, with a hint to tap again. While a run is active (not an update), clicks send nothing and a hint says a task is running; it goes away when the run ends. The rules are in `static/js/touch.js`.
+
+### 9.4 Depot stock
+
+The stock numbers of the stage field (6.4) come from this instance's own runs, as in the GUI (ToolboxViewModel), and are kept in `depot.json`:
+
+```json
+{"version": 1, "items": {"30012": 1543, "31093": 37}, "synced_at": "2026-12-15T05:10:00+08:00"}
+```
+
+- **Scan.** maa-cli 0.7.8 prints a Depot task's `SubTaskExtraInfo` as `Depot: ` and the whole message as pretty JSON over many lines (`process_subtask_extra_info`): MaaCore v6.23.4 sends one per page while it scans, with `details.done` false, and one at the end with `done` true (`DepotRecognitionTask::callback_analyze_result`, `what` `DepotInfo`). `details.data` is a string holding `{"<item id>": count}`; an object there, and the older `arkplanner.object.items` (`id`, `have`), are read as well. A line whose message (without maa-cli's prefix) is `Depot: {` opens a block; lines starting with a space and a lone `}` continue and close it; any other line in between is not part of it and is read on its own. Only a block that parses, with `done` true and at least one item, replaces the stock and sets `synced_at`; an empty result keeps the stock, as in the GUI. A block cut off by the end of maa, replaced by a new `Depot: {` or longer than 4 MiB is dropped. A result on one line is read too.
+- **Drops.** maa-cli prints `Drops: <name> × <count>, …` once per battle: `details.drops` of MaaCore's `StageDrops`, that battle's drops (the GUI adds the same numbers, `addQuantity` of `stats`). The summary maa-cli prints at the end (`1. …`, `total drops: …`) is never read, so nothing is counted twice. Names become item ids through the `item_index.json` of the instance's client type (the base one for Official and Bilibili, `global/<client>/resource/` for the others, the hot-update copy first), numeric ids only; a name of two items, or not there, is skipped. As in the GUI, drops are added only to a stock that has been scanned (without one there is nothing to add to), never furniture parts (3401), carbon (3112 to 3114) or EXP (5001), and an item the scan did not list starts at the dropped count. Drops do not change `synced_at`.
+- **File.** Written atomically after each change, one write at a time. Read at startup only (a file changed while the service was stopped is taken then); missing or invalid (`version` not 1, `items` not an object of whole counts >= 0, `synced_at` not a string): no stock, with a warning line for an invalid one. `synced_at` stays in the file; the page never shows it.
+- **Live.** Each change sends `event: depot` on the log stream (section 8), and open pages fetch the stage source again.
 
 ## 10. Scheduler
 
@@ -496,4 +513,4 @@ One address and port for all instances of a checkout, the one to reach from else
 
 ## 13. Out of scope
 
-GUI-side logic on top of MaaCore (stage fallback by open day, infrast plan rotation by time, account switching), the 自动战斗 page, result viewers for depot / operator recognition, remote control, external notifications, 像素画, login (the gateway leaves one place for it, 12.5), and any coordination with other programs driving the same device.
+GUI-side logic on top of MaaCore (stage fallback by open day, infrast plan rotation by time, account switching), the 自动战斗 page, result viewers for depot / operator recognition (of a depot scan only the stock numbers of 6.4 are shown), remote control, external notifications, 像素画, login (the gateway leaves one place for it, 12.5), and any coordination with other programs driving the same device.

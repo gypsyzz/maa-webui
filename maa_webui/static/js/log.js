@@ -42,6 +42,8 @@ export class LogStore {
     });
     // The timer switch changed (DESIGN 12.4), here or from the instance selector.
     source.addEventListener("enabled", () => this.onEnabled && this.onEnabled());
+    // The depot stock changed (DESIGN 9.4): a scan has completed or a battle has dropped something.
+    source.addEventListener("depot", () => this.onDepot && this.onDepot());
     source.addEventListener("open", () => this.setConnected(true));
     source.addEventListener("error", () => {
       // Reconnect ourselves (with backoff and `after`) instead of relying on the browser's fixed retry.

@@ -7,8 +7,9 @@ import {makeSortable, moveItem} from "./drag.js";
 import {L, formatTime, lang, t, weekdayName} from "./i18n.js";
 import {jsonEqual} from "./paths.js";
 import {enumIndex, fieldMap, fieldValue, fieldVisible, formatFieldText, orderedRows, orderedValue, parseFieldText, toggleMulti, writeField} from "./schema.js";
-import {stageNote, visibleStages} from "./stages.js";
+import {dropLine, stageDrops, stageNote, stockText, visibleStages} from "./stages.js";
 import {config, optionEvents, optionsDoc, optionsFrom} from "./store.js";
+import {suggestList} from "./suggest.js";
 
 const HELP_INLINE_MAX = 90;
 
@@ -74,57 +75,59 @@ function noteText(value, note) {
   return t("stages.note.event_ended", {stage: value});
 }
 
-// `options_from: stages` (DESIGN 6.4): suggestions that follow ui.hide_closed_stages, the checkbox that switches it
-// (a UI setting in config.json, never a task param), and a note when the value will not work today. The note is a
-// warning only. The source is fetched again (when stale, see store.js) whenever the input gets focus, and at once
-// when the client type changes, since the form stays open while another view is shown. Returns the datalist for the
-// input plus the note and checkbox rows that go under it.
+// `options_from: stages` (DESIGN 6.4): suggestions that follow ui.hide_closed_stages, each with the depot stock of
+// what it drops at the end of its row, the checkbox that switches it (a UI setting in config.json, never a task
+// param), the line with what the value drops and how many are in stock, and a note when the value will not work today.
+// The note is a warning only. The source is fetched again (when stale, see store.js) whenever the input gets focus, at
+// once when the client type changes, since the form stays open while another view is shown, and when the stock has
+// changed. Returns the list and its arrow for the input's container plus the rows that go under it.
 function stageControls(field, input) {
-  const list = h("datalist", {id: nextId("dl")});
+  const drops = h("p", {class: "field-drops", hidden: true});
   const note = h("p", {class: "field-note", hidden: true, attrs: {"aria-live": "polite"}});
   const boxId = nextId("hide");
   const box = h("input", {type: "checkbox", id: boxId, checked: !(config.doc.ui && config.doc.ui.hide_closed_stages === false)});
   const toggle = h("label", {class: "check check-small field-extra", htmlFor: boxId}, box, h("span", {i18n: "stages.hide_closed"}));
   let doc = null;
-  const renderList = () => {
+  const rows = () => {
     const seen = new Set();
-    const options = [];
-    const add = (value, text) => {
+    const result = [];
+    const add = (value, text, stock) => {
       if (seen.has(value)) return;
       seen.add(value);
-      const option = h("option", {value});
-      if (text && text !== value) option.textContent = text;
-      options.push(option);
+      result.push({value, text: text !== value ? text : "", stock, stockTitle: stock ? `${t("stages.inventory")} ${stock}` : ""});
     };
-    for (const entry of visibleStages(doc, box.checked)) add(entry.value, stageText(entry));
-    for (const option of field.options || []) add(rawText(option.value), optionLabel(option));
-    list.replaceChildren(...options);
+    for (const entry of visibleStages(doc, box.checked)) add(entry.value, stageText(entry), stockText(stageDrops(doc, entry.value)));
+    for (const option of field.options || []) add(rawText(option.value), optionLabel(option), "");
+    return result;
   };
+  const suggest = suggestList(input, rows);
   const renderNote = () => {
+    const line = dropLine(doc, input.value);
+    drops.hidden = !line;
+    drops.textContent = line || "";
     const found = stageNote(doc, input.value);
     note.hidden = !found;
     note.textContent = found ? noteText(input.value, found) : "";
   };
   box.addEventListener("change", () => {
     config.patch({ui: {hide_closed_stages: box.checked}});
-    renderList();
+    suggest.refresh();
   });
   input.addEventListener("input", renderNote);
   const refresh = () =>
     optionsDoc(field.options_from).then((loaded) => {
       if (loaded === doc) return;
       doc = loaded;
-      renderList();
+      suggest.refresh();
       renderNote();
     });
   input.addEventListener("focus", refresh);
   const off = optionEvents.on("stale", (source) => {
-    if (!list.isConnected) off(); // this form is gone
+    if (!input.isConnected) off(); // this form is gone
     else if (source === field.options_from) refresh();
   });
-  renderList();
   refresh();
-  return {list, note, toggle};
+  return {button: suggest.button, list: suggest.list, drops, note, toggle};
 }
 
 export class Form {
@@ -224,8 +227,7 @@ export class Form {
         input.addEventListener("input", () => this.write(field, input.value));
         if (field.options_from === "stages") {
           const stages = stageControls(field, input);
-          input.setAttribute("list", stages.list.id);
-          add(this.labelFor(id, label, field), h("div", {class: "field-control"}, input, stages.list), stages.note, stages.toggle, help);
+          add(this.labelFor(id, label, field), h("div", {class: "field-control suggest-wrap"}, input, stages.button, stages.list), stages.drops, stages.note, stages.toggle, help);
           return row;
         }
         const list = datalistFor(field);

@@ -51,6 +51,10 @@ class Paths:
         return self.data / "state.json"
 
     @property
+    def depot_json(self) -> Path:
+        return self.data / "depot.json"
+
+    @property
     def maa_config_dir(self) -> Path:
         return self.data / "maa"
 

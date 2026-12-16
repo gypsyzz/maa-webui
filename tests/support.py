@@ -110,7 +110,56 @@ def make_resource(root: Path) -> Path:
     # Navigation tasks of the open event in tests/stage_activity.json: DS-7 and DS-8, not DS-6.
     write_json(root / "tasks" / "Stages" / "DS.json", {"DS-7": {}, "DS-8": {}, "DS-7@SideStoryStage": {}, "DS-8@SideStoryStage": {}, "DS-OpenOpt": {}, "DS-Open": {}})
     write_json(root / "version.json", {"activity": {"name": "Test Event", "time": 0}, "last_updated": "2026-01-02 03:04:05.000"})
+    # Items in the base resource (Official, Bilibili) and in YoStarEN's, and the stages' drops (resource/stages.json).
+    for relative, names in (("item_index.json", ITEM_NAMES_ZH), ("global/YoStarEN/resource/item_index.json", ITEM_NAMES_EN)):
+        write_json(root / relative, {item: {"name": name, "classifyType": "MATERIAL", "sortId": index} for index, (item, name) in enumerate(names.items())})
+
+    def stage(code: str, stage_id: str, *normal: str) -> dict[str, Any]:
+        drops = [{"dropType": "NORMAL_DROP", "itemId": item} for item in normal]
+        return {"code": code, "stageId": stage_id, "apCost": 6, "dropInfos": [*drops, {"dropType": "EXTRA_DROP", "itemId": "2001"}, {"dropType": "FURNITURE", "itemId": "furni"}]}
+
+    write_json(
+        root / "stages.json",
+        [
+            stage("1-7", "main_01-07", "30012"),
+            stage("4-10", "main_04-10", "30063"),
+            stage("12-17", "main_12-15", "31053"),
+            stage("12-17", "tough_12-15", "31053"),
+            stage("10-4", "main_10-03", "30063"),
+            stage("10-4", "tough_10-03", "30012"),
+            stage("LS-6", "wk_kc_6", "2003", "2004"),
+            stage("CE-6", "wk_melee_6"),
+            stage("DS-8", "act_08", "31093"),
+            stage("XX-1", "act_x", "act_token"),
+        ],
+    )
     return root
+
+
+ITEM_NAMES_ZH = {
+    "30012": "固源岩",
+    "30063": "全新装置",
+    "31053": "化合切削液",
+    "31093": "类凝结核",
+    "31013": "凝胶",
+    "4001": "龙门币",
+    "2001": "基础作战记录",
+    "3401": "家具零件",
+    "5001": "声望",
+    "3113": "碳素",
+    "3261": "医疗芯片",
+    "3231": "重装芯片",
+    "3262": "医疗芯片组",
+    "3232": "重装芯片组",
+    "3263": "医疗双芯片",
+    "3233": "重装双芯片",
+    "3301": "技巧概要·卷1",
+    "3302": "技巧概要·卷2",
+    "3303": "技巧概要·卷3",
+    "act_token": "活动代币",
+    "act_coin": "固源岩",  # an event item named like a material: names map to numeric ids only
+}
+ITEM_NAMES_EN = {"30012": "Orirock Cube", "30063": "Integrated Device", "31093": "Coagulative Nodule", "31013": "Coagulating Gel", "4001": "LMD", "2001": "Drill Battle Record", "3401": "Furniture Part", "3261": "Medic Chip", "3231": "Defender Chip", "3301": "Skill Summary - 1"}
 
 
 def make_wrapper(directory: Path, name: str, script: Path, extra: str = "") -> Path:

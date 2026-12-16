@@ -97,7 +97,7 @@ class EventTest(unittest.TestCase):
         self.assertEqual([entry["value"] for entry in during["options"] if entry["kind"] == "event"], ["DS-8", "DS-7", "DS-6"])
         self.assertEqual(
             during["options"][0],
-            {"value": "DS-8", "label": {"zh": "DS-8", "en": "DS-8"}, "kind": "event", "open": True, "usable": True, "reason": "", "event": "星星不愿入睡", "start": "2026-12-02T04:00:00Z", "expire": "2026-12-15T19:59:59Z", "minimum_required": "v6.21.1"},
+            {"value": "DS-8", "label": {"zh": "DS-8", "en": "DS-8"}, "kind": "event", "open": True, "usable": True, "reason": "", "event": "星星不愿入睡", "start": "2026-12-02T04:00:00Z", "expire": "2026-12-15T19:59:59Z", "minimum_required": "v6.21.1", "drops": []},
         )
         self.assertTrue(during["activity"])
         after = options(at("2026-12-16 04:00"))

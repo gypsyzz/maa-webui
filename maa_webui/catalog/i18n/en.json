@@ -87,6 +87,8 @@
   "form.err_number": "Enter a number",
   "form.one_per_line": "One item per line",
   "form.pick_suggestion": "Pick or type an item, then add it",
+  "stages.inventory": "Inv:",
+  "stages.show_list": "Show the stage list",
   "stages.hide_closed": "Hide today's not open stages",
   "stages.open_days": "open {days}",
   "stages.opens_at": "opens {time}",
