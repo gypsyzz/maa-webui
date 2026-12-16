@@ -197,6 +197,7 @@ class StartTest(ContainerTestBase):
             await controller.screenshot()
         self.assertEqual(ctx.exception.status, 503)
         self.assertIn("container is not running", ctx.exception.message)
+        self.assertEqual(ctx.exception.body()["code"], "container_off")
         self.set_container(running=True)
         self.assertTrue((await controller.test_connection())["ok"])
         self.assertTrue((await controller.screenshot()).startswith(b"\x89PNG"))

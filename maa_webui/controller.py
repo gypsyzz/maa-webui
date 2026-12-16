@@ -303,7 +303,8 @@ class Controller:
         except ApiError as exc:
             note = await self.container.not_running_note() if exc.status == 503 else None
             if note:
-                raise ApiError(503, note) from exc
+                # The page shows a black screen with a short text for it instead of the message.
+                raise ApiError(503, note, code="container_off") from exc
             raise
 
     async def catalog_api(self) -> dict[str, Any]:

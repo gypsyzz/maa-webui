@@ -17,18 +17,21 @@ from typing import Any
 
 
 class ApiError(Exception):
-    """An error that the HTTP layer turns into `{"error": message, "field": path}`."""
+    """An error that the HTTP layer turns into `{"error": message, "field": path, "code": code}`; `code` names a cause the page shows in its own way."""
 
-    def __init__(self, status: int, message: str, field: str | None = None) -> None:
+    def __init__(self, status: int, message: str, field: str | None = None, code: str | None = None) -> None:
         super().__init__(message)
         self.status = status
         self.message = message
         self.field = field
+        self.code = code
 
     def body(self) -> dict[str, Any]:
         body: dict[str, Any] = {"error": self.message}
         if self.field:
             body["field"] = self.field
+        if self.code:
+            body["code"] = self.code
         return body
 
 

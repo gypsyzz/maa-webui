@@ -321,7 +321,7 @@ JSON in, JSON out. Errors: `{"error": "message", "field": "optional.path"}` with
 | `GET /api/config` | | `{"config": {...}, "rev": "hash"}` |
 | `PUT /api/config` | `{"config": {...partial sections...}, "rev": "hash"}` | new `{"config", "rev"}`; 409 when stale |
 | `POST /api/connection/test` | | `{"ok": bool, "steps": [{"name": "", "ok": bool, "detail": ""}]}`; when it fails and the configured container is not running, a last step `container` says so |
-| `GET /api/screenshot.png` | | PNG, or 503 with an error body (saying the container is not running, when that is the cause) |
+| `GET /api/screenshot.png` | | PNG, or 503 with an error body; with `"code": "container_off"` when the container is not running, which the panel shows as a black screen of the picture's size with a short text |
 | `POST /api/touch` | `{"action": "tap", "x", "y"}`, `{"action": "swipe", "x1", "y1", "x2", "y2", "duration_ms"}` or `{"action": "key", "key": "back"}` | `{"ok": true}`; 403 unless `MAA_WEBUI_TOUCH=1`, 409 during a run or a container start or stop, or before any screenshot; 400 for anything else than these exact fields (9.3) |
 | `GET /api/versions` | | `{"webui": "", "maa_cli": "", "maa_core": "", "resource": {"last_updated": "", "activity": ""}}` |
 | `POST /api/update` | `{"target": "hot-update|core|cli|all"}` | starts a run of kind `update` (label: the target); 409 when a run is active. `all` is what the automatic update runs |

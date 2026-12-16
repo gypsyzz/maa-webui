@@ -66,7 +66,10 @@ export class ShotPanel {
     this.backButton = h("button", {type: "button", class: "btn btn-small shot-back", hidden: true, i18nTitle: "shot.back_title", on: {click: () => this.back()}}, h("span", {i18n: "shot.back"}));
     this.image = h("img", {class: "shot-image", alt: "", hidden: true, draggable: false});
     this.mark = h("span", {class: "shot-mark", hidden: true});
-    this.frame = h("div", {class: "shot-frame"}, this.image, this.mark);
+    // Shown in the picture's place while the device's container is off: a black screen of the same size.
+    this.offText = h("span", {i18n: "shot.container_off"});
+    this.off = h("div", {class: "shot-off", hidden: true}, this.offText);
+    this.frame = h("div", {class: "shot-frame"}, this.image, this.off, this.mark);
     this.hint = h("p", {class: "shot-hint muted", hidden: true});
     this.message = h("p", {class: "shot-message muted"});
     this.time = h("span", {class: "shot-time muted"});
@@ -158,13 +161,15 @@ export class ShotPanel {
       const response = await fetch(at(`/api/screenshot.png?ts=${Date.now()}`), {cache: "no-store"});
       if (!response.ok) {
         let text = `HTTP ${response.status}`;
+        let code = null;
         try {
           const body = await response.json();
           if (body && body.error) text = body.error;
+          if (body && body.code) code = body.code;
         } catch {
           // not JSON
         }
-        throw new Error(text);
+        throw Object.assign(new Error(text), {code});
       }
       const blob = await response.blob();
       const url = URL.createObjectURL(blob);
@@ -176,6 +181,7 @@ export class ShotPanel {
       if (this.url) URL.revokeObjectURL(this.url);
       this.url = url;
       this.image.hidden = false;
+      this.off.hidden = true;
       this.message.hidden = true;
       this.failed = false;
       this.pictureAt = this.shotAt;
@@ -183,6 +189,11 @@ export class ShotPanel {
       this.time.textContent = now.toLocaleTimeString([], {hour12: false});
     } catch (error) {
       this.failed = true;
+      if (error.code === "container_off") {
+        this.showOff();
+        return; // finally runs
+      }
+      this.offText.hidden = true; // e.g. the container is starting: the screen stays black, the message says why
       clear(this.message);
       this.message.hidden = false;
       this.message.classList.add("error-text");
@@ -193,6 +204,15 @@ export class ShotPanel {
       this.refreshButton.disabled = false;
       this.schedule();
     }
+  }
+
+  // The container is off: the picture, if there was one, is of a device that no longer runs.
+  showOff() {
+    this.image.hidden = true;
+    this.off.hidden = false;
+    this.offText.hidden = false;
+    this.message.hidden = true;
+    this.time.textContent = "";
   }
 
   // Touch input -------------------------------------------------------------------------------------------------------
