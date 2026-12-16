@@ -328,6 +328,10 @@ class StockHookTest(unittest.TestCase):
         self.assertEqual((outcome.reported, outcome.units), (0, []))
         self.assertNotIn("nothing to craft", " ".join(lines), "only dual chips wanted")
 
+    def test_the_product_label_is_waited_for_after_collecting(self) -> None:
+        outcome = self.chips("screen=home", "label_hidden=8", chips=[("Pioneer", 1), ("Tank", 1)], chip_stock={"3212": 2, "3232": 2, CATALYST: 2})
+        self.assertEqual(self.stock_lines(outcome)[-1], "dual chips: 2 made in 2 of 2 classes; the line makes its product again")
+
     def test_catalyst_is_shared_and_ten_at_most(self) -> None:
         outcome = self.chips("screen=home", chips=[("Pioneer", 50), ("Warrior", 50), ("Tank", 50)], chip_stock={"3212": 100, "3222": 100, "3232": 100, CATALYST: 12})
         lines = self.stock_lines(outcome)

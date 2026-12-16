@@ -172,6 +172,10 @@ static bool enter_factory(void *self)
     return false;
 }
 
+/* More looks for the 产品 label that opens the product list, about 0.65 s each: after 收取 it is out of sight for some
+   seconds (between 3 and 6 on a device). */
+#define PRODUCT_LIST_RETRIES 10
+
 /* The production page again, with the back arrow (from the product list) when it is not shown. */
 static bool back_to_page(void *self)
 {
@@ -214,7 +218,7 @@ static bool restore(void *self, const struct product *before)
         if (task_with(self, TASK_VERIFY_PREFIX, before->key, 0)) {
             return true;
         }
-        core_task(self, TASK_PRODUCT_LIST, 1);
+        core_task(self, TASK_PRODUCT_LIST, PRODUCT_LIST_RETRIES);
         core_task(self, before->restore, 1);
         if (task_with(self, TASK_VERIFY_PREFIX, before->key, 1)) {
             return true;
@@ -226,7 +230,7 @@ static bool restore(void *self, const struct product *before)
 /* The chip list: the product list, the chip tab, made sure of. */
 static bool open_chip_list(void *self)
 {
-    core_task(self, TASK_PRODUCT_LIST, 1);
+    core_task(self, TASK_PRODUCT_LIST, PRODUCT_LIST_RETRIES);
     core_task(self, TASK_CHIP_TAB, 1);
     return core_task(self, TASK_CHIP_TAB_SHOWN, 1);
 }

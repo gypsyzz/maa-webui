@@ -208,6 +208,8 @@ static struct {
     int restore_fails;         /* MaaCore's restore chains that do nothing */
     int made[ROLES];
     int collected;
+    int label_hidden;          /* looks for the 产品 label that miss after each 收取 */
+    int label_misses;
     int changes;
     char stop_name[64];
     int stop_count;
@@ -456,6 +458,7 @@ static int factory_task(const char *name)
         return true;
     }
     if (strcmp(name, "MaaWebuiStockMfgCollect") == 0) {
+        page.label_misses = page.label_hidden;
         page.collected += in_page;
         return true;
     }
@@ -664,6 +667,14 @@ bool run_task(void *self, const void *task_name, int retry_times)
     if (page.exiting) {
         account(name, true, 0);
         return true; /* ProcessTask: need_exit() is NodeStatus::Interrupted, which run() returns as true */
+    }
+    if (strcmp(name, "ChooseProductList") == 0 && page.label_misses > 0) {
+        if (retry_times + 1 <= page.label_misses) {
+            page.label_misses -= retry_times + 1;
+            account(name, false, retry_times + 1);
+            return false;
+        }
+        page.label_misses = 0;
     }
     int navigation = factory_task(name);
     if (navigation < 0) {
@@ -1125,6 +1136,8 @@ static void configure(int argc, char **argv)
             page.tile_wrong = number;
         } else if (strcmp(key, "base_fails") == 0) {
             page.base_fails = number != 0;
+        } else if (strcmp(key, "label_hidden") == 0) {
+            page.label_hidden = number;
         } else if (strcmp(key, "late_reward") == 0) {
             page.late_reward = number;
         } else if (strcmp(key, "product") == 0) {
