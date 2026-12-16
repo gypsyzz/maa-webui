@@ -109,6 +109,11 @@ def validate_fields(fields: Any, path: str, problems: list[str]) -> list[dict[st
         if options is not None:
             if not isinstance(options, list) or not all(isinstance(opt, dict) and set(opt) == {"value", "label"} and _is_i18n(opt["label"]) and (opt["value"] is None or isinstance(opt["value"], (str, int, float, bool))) for opt in options):
                 fatal.append("'options' must be a list of {'value': scalar, 'label': {'zh', 'en'}}")
+        # The 干员培养 plan list (DESIGN 6.5) takes its operators from that source only, and only it can show them.
+        if (item.get("kind") == "oper_plans") != (item.get("options_from") == "operators"):
+            fatal.append("kind 'oper_plans' and options_from 'operators' go together")
+        if item.get("kind") == "oper_plans" and ("default" in item and not isinstance(item["default"], list) or options is not None):
+            fatal.append("kind 'oper_plans' needs a list as 'default' and no 'options'")
         if fatal:
             problems.append(f"{where}: {'; '.join(fatal)} (dropped)")
             continue

@@ -133,6 +133,13 @@ def make_resource(root: Path) -> Path:
             stage("XX-1", "act_x", "act_token"),
         ],
     )
+    # The operators of the 干员培养 list (battle_data.json): two of them, and a device that is no operator.
+    chars = {
+        "char_103_angel": {"name": "能天使", "name_en": "Exusiai", "profession": "SNIPER", "rarity": 6},
+        "char_123_fang": {"name": "芬", "name_en": "Fang", "profession": "PIONEER", "rarity": 3},
+        "trap_001_crate": {"name": "障碍物", "name_en": "Roadblock", "profession": "TRAP", "rarity": 1},
+    }
+    write_json(root / "battle_data.json", {"chars": chars, "ranges": {}})
     return root
 
 

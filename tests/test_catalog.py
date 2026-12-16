@@ -94,6 +94,28 @@ class CatalogLoaderTest(TempDirMixin, unittest.TestCase):
         self.assertEqual(catalog.order[0], "Fight")
         self.assertIn("StartUp", catalog.order)
 
+    def test_oper_plans_kind(self) -> None:
+        # The 干员培养 plan list (DESIGN 6.5) goes with the operator source, a list default and no options.
+        root = make_catalog(self.tmp / "catalog")
+        label = {"zh": "计划", "en": "Plans"}
+        fields = [
+            {"key": "plans", "kind": "oper_plans", "label": label, "default": [], "options_from": "operators"},
+            {"key": "a", "kind": "oper_plans", "label": label, "default": []},
+            {"key": "b", "kind": "oper_plans", "label": label, "default": {}, "options_from": "operators"},
+            {"key": "c", "kind": "oper_plans", "label": label, "default": [], "options_from": "operators", "options": [{"value": 1, "label": label}]},
+            {"key": "d", "kind": "oper_plans", "label": label, "default": [], "options_from": "stages"},
+            {"key": "e", "kind": "string", "label": label, "default": "", "options_from": "operators"},
+            {"key": "f", "kind": "json", "label": label, "default": []},
+        ]
+        write_json(root / "tasks" / "Award.json", {"type": "Award", "label": {"zh": "领取", "en": "Award"}, "addable": True, "defaults": {"plans": []}, "fields": fields})
+        catalog = load_catalog(root)
+        self.assertEqual([field["key"] for field in catalog.tasks["Award"]["fields"]], ["plans", "f"])
+        problems = "\n".join(catalog.problems)
+        for key in "abcde":
+            self.assertIn(f"tasks/Award.{key}: ", problems)
+        self.assertIn("kind 'oper_plans' and options_from 'operators' go together (dropped)", problems)
+        self.assertIn("kind 'oper_plans' needs a list as 'default' and no 'options'", problems)
+
     def test_weekly_schedule_flag(self) -> None:
         root = make_catalog(self.tmp / "catalog")
         write_json(root / "tasks" / "Mall.json", {"type": "Mall", "label": {"zh": "信用", "en": "Mall"}, "addable": True, "weekly_schedule": "yes", "defaults": {}, "fields": []})

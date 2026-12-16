@@ -1,22 +1,26 @@
-// A suggestion list under a text input (the ARIA combobox pattern), for the Fight stage field (DESIGN 6.4) in place of
-// a <datalist>, whose rows cannot end with a muted number that is neither matched nor inserted. A click on the input or
-// its arrow, or ArrowDown, shows every row; typing shows the rows whose value or description contains the text.
-// Picking a row puts its value into the input and fires `input`, as typing it would.
+// A suggestion list under a text input (the ARIA combobox pattern), for the Fight stage field (DESIGN 6.4) and the
+// operator search of the 干员培养 plan list (6.5), in place of a <datalist>, whose rows cannot end with a muted text that
+// is neither matched nor inserted. A click on the input or its arrow, or ArrowDown, shows every row; typing shows the
+// rows whose value, description or other names contain the text. Picking a row puts its value into the input and fires
+// `input`, as typing it would.
 
 import {h, icon, nextId} from "./dom.js";
 
-// Rows whose value or text contains `query` (any case); all of them for an empty query. The stock is not looked at.
+// Rows whose value, text or `keys` (other names, not shown) contain `query` (any case); all of them for an empty
+// query. The muted text at the end of a row (a stage's stock, an operator's class) is not looked at.
 export function matchRows(rows, query) {
   const needle = String(query || "").trim().toLowerCase();
   if (!needle) return rows;
-  return rows.filter((row) => row.value.toLowerCase().includes(needle) || (row.text || "").toLowerCase().includes(needle));
+  const has = (text) => typeof text === "string" && text.toLowerCase().includes(needle);
+  return rows.filter((row) => has(row.value) || has(row.text) || (row.keys || []).some(has));
 }
 
-// `getRows()` gives [{value, text, stock, stockTitle}]. Returns the arrow button and the list, which go into the
-// input's container (position: relative), and `refresh()`, which redraws an open list with new rows.
-export function suggestList(input, getRows) {
+// `getRows()` gives [{value, text, end, endTitle, keys}]. Returns the arrow button and the list, which go into the
+// input's container (position: relative), and `refresh()`, which redraws an open list with new rows. `labelKey` names
+// the arrow button; `onPick(row)` runs after a row was picked (and its `input` event has fired).
+export function suggestList(input, getRows, {labelKey = "stages.show_list", onPick = null} = {}) {
   const list = h("ul", {id: nextId("sl"), class: "suggest", hidden: true, attrs: {role: "listbox"}});
-  const button = h("button", {type: "button", class: "suggest-button", tabIndex: -1, i18nLabel: "stages.show_list", i18nTitle: "stages.show_list"}, icon("down", 14));
+  const button = h("button", {type: "button", class: "suggest-button", tabIndex: -1, i18nLabel: labelKey, i18nTitle: labelKey}, icon("down", 14));
   input.setAttribute("role", "combobox");
   input.setAttribute("aria-autocomplete", "list");
   input.setAttribute("aria-expanded", "false");
@@ -68,6 +72,7 @@ export function suggestList(input, getRows) {
     input.value = row.value;
     input.dispatchEvent(new Event("input", {bubbles: true}));
     picking = false;
+    if (onPick) onPick(row);
   };
   const render = () => {
     const keep = rows[active] ? rows[active].value : null;
@@ -79,7 +84,7 @@ export function suggestList(input, getRows) {
           {id: nextId("so"), attrs: {role: "option", "aria-selected": "false"}, on: {click: () => pick(row)}},
           h("span", {class: "suggest-value", text: row.value}),
           row.text ? h("span", {class: "suggest-text", text: row.text}) : null,
-          row.stock ? h("span", {class: "suggest-stock", text: row.stock, title: row.stockTitle || ""}) : null,
+          row.end ? h("span", {class: "suggest-end", text: row.end, title: row.endTitle || ""}) : null,
         ),
       ),
     );

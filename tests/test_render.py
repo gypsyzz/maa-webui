@@ -274,6 +274,21 @@ class ShippedCatalogTest(unittest.TestCase):
         three = {**fresh, "params": {**defaults, "stage": "1-7", "times": 3}}
         self.assertEqual(render.task_entry(three, fields)["params"]["times"], 3)
 
+    def test_operator_plans_sent_as_stored(self) -> None:
+        # 干员培养 (DESIGN 6.5): the plan list is MaaCore's `plans`, sent as stored, entries the form keeps included.
+        catalog = load_catalog(PACKAGE_DIR / "catalog")
+        plans = [
+            {"role": "Sniper", "name": "能天使", "elite": 2, "skill_level": 7, "skill_mastery": [3, 3, 3]},
+            {"role": "WARRIOR", "name": "银灰"},
+            {"name": "芬", "skill_mastery": [0, 0, 0]},
+            {"role": "Sniper", "name": "能天使", "elite": 9, "note": "kept"},
+            "kept",
+        ]
+        task = {"id": "o", "type": "OperProgress", "name": "", "enabled": True, "params": {"plans": json.loads(json.dumps(plans))}}
+        self.assertEqual(render.task_entry(task, catalog.fields_by_type()), {"type": "OperProgress", "params": {"plans": plans}})
+        empty = {**task, "params": catalog.task_defaults("OperProgress")}
+        self.assertEqual(render.task_entry(empty, catalog.fields_by_type())["params"], {"plans": []})
+
 
 class WriteFilesTest(TempDirMixin, unittest.TestCase):
     def test_files_written(self) -> None:

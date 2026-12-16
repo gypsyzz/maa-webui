@@ -11,18 +11,19 @@
   "fields": [
     {
       "key": "plans",
-      "kind": "json",
+      "kind": "oper_plans",
       "label": {
         "zh": "培养计划",
         "en": "Plans"
       },
       "help": {
-        "zh": "数组，按顺序执行。每项：name（干员中文名，必填）、role（职业，可选，同名多职业时必填）、elite（1–2）、skill_level（2–7）、skill_mastery（三个技能的专精目标，0–3）。\n例：[{\"name\": \"干员名\", \"elite\": 2, \"skill_level\": 7, \"skill_mastery\": [3, 0, 0]}]",
-        "en": "Array, run in order. Each item: name (Chinese operator name, required), role (class, optional; required if the name is ambiguous), elite (1–2), skill_level (2–7), skill_mastery (mastery targets for the three skills, 0–3).\nExample: [{\"name\": \"operator name\", \"elite\": 2, \"skill_level\": 7, \"skill_mastery\": [3, 0, 0]}]"
+        "zh": "按列表顺序逐个培养，顺序可拖动。--- 为不设定该目标。",
+        "en": "Operators are trained in list order; drag to reorder. --- leaves a goal unset."
       },
       "tab": "general",
       "default": [],
-      "omit": "never"
+      "omit": "never",
+      "options_from": "operators"
     }
   ]
 }

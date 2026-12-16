@@ -179,9 +179,9 @@ test("stock text of a dropdown row: the bracket's numbers, empty when none is kn
 
 test("dropdown filter: value and description, never the stock number", () => {
   const rows = [
-    {value: "UR-8", text: "Event", stock: "12"},
-    {value: "1-7", text: "", stock: "120"},
-    {value: "PR-A-1", text: "奶/盾芯片", stock: "5&-- / 2&7 / --&1"},
+    {value: "UR-8", text: "Event", end: "12"},
+    {value: "1-7", text: "", end: "120"},
+    {value: "PR-A-1", text: "奶/盾芯片", end: "5&-- / 2&7 / --&1"},
   ];
   assert.deepEqual(matchRows(rows, "").map((row) => row.value), ["UR-8", "1-7", "PR-A-1"]);
   assert.deepEqual(matchRows(rows, "ur").map((row) => row.value), ["UR-8"]);

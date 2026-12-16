@@ -143,7 +143,7 @@ export function optionsFrom(source) {
 }
 
 // Drop a cached source, so that the forms showing it fetch it again: `stages` after the client type was saved and when
-// the depot stock has changed (an event on the log stream, DESIGN 9.4).
+// the depot stock has changed (an event on the log stream, DESIGN 9.4), `operators` after an update run (main.js).
 export function refreshOptions(source) {
   optionCache.delete(source);
   optionEvents.emit("stale", source);

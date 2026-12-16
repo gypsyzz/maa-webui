@@ -1,4 +1,5 @@
-"""Read-only views of the installed MAA resource: task names, version.json, item names and the stages' main drops.
+"""Read-only views of the installed MAA resource: task names, version.json, item names, the stages' main drops and the
+operators of battle_data.json.
 
 Scans are cached and redone only when a file or directory under the scanned trees changes (mtime/size signature).
 """
@@ -13,6 +14,7 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
+from .operators import operator_options
 from .util import read_json
 
 
@@ -89,6 +91,7 @@ class ResourceIndex:
         self._version = _Cached()
         self._items: dict[str, _Cached] = {}
         self._stages = _Cached()
+        self._operators = _Cached()
 
     # Task names ------------------------------------------------------------
 
@@ -185,3 +188,13 @@ class ResourceIndex:
             return {code: item for code, item in found.items() if item}
 
         return self._stages.get(lambda: _file_signature(files), build)
+
+    # Operators ---------------------------------------------------------------------------------------------------
+
+    def operators_sync(self) -> dict[str, Any]:
+        """The 干员培养 operator list (DESIGN 6.5) from battle_data.json, the hot-update copy first."""
+        files = [directory / "battle_data.json" for directory in self._dirs()]
+        return self._operators.get(lambda: _file_signature(files), lambda: operator_options(self._last_json(files)))
+
+    async def operators(self) -> dict[str, Any]:
+        return await asyncio.to_thread(self.operators_sync)

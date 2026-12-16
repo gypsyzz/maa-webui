@@ -38,7 +38,7 @@ TASK_TYPES = (
 )
 NOT_ADDABLE = {"SingleStep", "VideoRecognition"}
 CLIENT_TYPES = ("Official", "Bilibili", "txwy", "YoStarEN", "YoStarJP", "YoStarKR")
-KINDS = {"bool", "int", "float", "string", "text", "enum", "multi", "ordered_multi", "list", "int_list", "json"}
+KINDS = {"bool", "int", "float", "string", "text", "enum", "multi", "ordered_multi", "list", "int_list", "json", "oper_plans"}
 OPTION_KINDS = {"enum", "multi", "ordered_multi"}
 SUGGESTION_KINDS = {"string", "list"}
 FIELD_KEYS = {"key", "kind", "label", "help", "tab", "default", "omit", "options", "options_from", "min", "max", "step", "placeholder", "show_if"}
@@ -48,7 +48,7 @@ WEEKLY_SCHEDULE = {"Fight", "Infrast", "Depot", "OperBox"}
 ENTRY_KEYS = {"value", "label", "tip", "category", "build", "check_task", "task_type", "spends_currency", "fields"}
 BUILDS = {"plain", "event_shop", "auto_raise_potential", "secret_front", "material_synthesis", "task"}
 CATEGORIES = ("current_event", "permanent_feature", "permanent")
-OPTION_SOURCES = {"stages"}
+OPTION_SOURCES = {"stages", "operators"}
 
 
 def load(path: Path) -> Any:
@@ -108,6 +108,8 @@ def fits_kind(field: dict[str, Any], value: Any) -> str | None:
         return None if isinstance(value, list) and all(is_int(v) for v in value) else "expected a list of integers"
     if kind == "json":
         return None
+    if kind == "oper_plans":
+        return None if isinstance(value, list) and all(isinstance(v, dict) for v in value) else "expected a list of plan objects"
     return f"unknown kind {kind!r}"
 
 
@@ -174,8 +176,10 @@ def check_fields(fields: Any, where: str) -> list[str]:
         if "options_from" in field:
             if field["options_from"] not in OPTION_SOURCES:
                 problems.append(f"{at}: unknown options_from {field['options_from']!r}")
-            if kind not in SUGGESTION_KINDS:
-                problems.append(f"{at}: options_from only applies to string and list kinds")
+            if field["options_from"] == "stages" and kind not in SUGGESTION_KINDS:
+                problems.append(f"{at}: options_from stages only applies to string and list kinds")
+        if (kind == "oper_plans") != (field.get("options_from") == "operators"):
+            problems.append(f"{at}: kind oper_plans and options_from operators go together")
         for number_key in ("min", "max", "step"):
             if number_key in field:
                 if kind not in ("int", "float"):
@@ -321,6 +325,12 @@ class TaskSchemaTests(unittest.TestCase):
     def test_no_deprecated_fields(self) -> None:
         problems = [problem for name, schema in self.schemas.items() for problem in deprecated_labels(schema.get("fields", []), name)]
         self.assertEqual(problems, [])
+
+    def test_operator_plans_are_a_form_not_json(self) -> None:
+        # 干员培养 (DESIGN 6.5): the plan list with the operator source, no raw JSON box; the stored value is MaaCore's `plans`.
+        fields = self.schemas["OperProgress"]["fields"]
+        self.assertEqual([(field["key"], field["kind"], field.get("options_from"), field["default"]) for field in fields], [("plans", "oper_plans", "operators", [])])
+        self.assertEqual(self.schemas["OperProgress"]["defaults"], {"plans": []})
 
     def test_stage_fields_use_stage_source(self) -> None:
         stage = next(field for field in self.schemas["Fight"]["fields"] if field["key"] == "stage")

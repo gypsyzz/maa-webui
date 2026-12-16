@@ -52,8 +52,15 @@ async function boot() {
     runState.streamConnected = connected;
     // Catch up on anything missed while the stream was down.
     if (!connected) runState.refresh().catch(() => {});
-    if (connected && streamLost) refreshOptions("stages");
+    if (connected && streamLost) {
+      refreshOptions("stages");
+      refreshOptions("operators");
+    }
     streamLost = !connected;
+  });
+  // An update may have brought a new resource, and with it new operators for the 干员培养 list.
+  runState.on("run", (run, previous) => {
+    if (previous.kind === "update" && previous.state !== "idle" && run.state === "idle") refreshOptions("operators");
   });
   const mainLog = new LogView(logStore);
   const shot = new ShotPanel();

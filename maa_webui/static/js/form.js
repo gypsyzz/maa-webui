@@ -5,6 +5,7 @@
 import {append, h, icon, nextId} from "./dom.js";
 import {makeSortable, moveItem} from "./drag.js";
 import {L, formatTime, lang, t, weekdayName} from "./i18n.js";
+import {operPlansControl} from "./operfield.js";
 import {jsonEqual} from "./paths.js";
 import {enumIndex, fieldMap, fieldValue, fieldVisible, formatFieldText, orderedRows, orderedValue, parseFieldText, toggleMulti, writeField} from "./schema.js";
 import {dropLine, stageDrops, stageNote, stockText, visibleStages} from "./stages.js";
@@ -94,7 +95,7 @@ function stageControls(field, input) {
     const add = (value, text, stock) => {
       if (seen.has(value)) return;
       seen.add(value);
-      result.push({value, text: text !== value ? text : "", stock, stockTitle: stock ? `${t("stages.inventory")} ${stock}` : ""});
+      result.push({value, text: text !== value ? text : "", end: stock, endTitle: stock ? `${t("stages.inventory")} ${stock}` : ""});
     };
     for (const entry of visibleStages(doc, box.checked)) add(entry.value, stageText(entry), stockText(stageDrops(doc, entry.value)));
     for (const option of field.options || []) add(rawText(option.value), optionLabel(option), "");
@@ -272,6 +273,12 @@ export class Form {
       }
       case "ordered_multi": {
         add(h("div", {class: "field-label", id: `${id}-label`, text: label, title: field.key}), h("div", {class: "field-control", attrs: {role: "group", "aria-labelledby": `${id}-label`}}, this.orderedList(field)), help);
+        return row;
+      }
+      case "oper_plans": {
+        // The 干员培养 plan list (DESIGN 6.5); help first, since the list below it can be long.
+        const control = operPlansControl(field, {id, labelId: `${id}-label`, value: () => this.value(field), write: (value) => this.write(field, value)});
+        add(h("div", {class: "field-label", id: `${id}-label`, text: label, title: field.key}), help, control);
         return row;
       }
       default: {
