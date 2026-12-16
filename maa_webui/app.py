@@ -63,7 +63,8 @@ def create_app(settings: Settings | None = None) -> Starlette:
         # to the gateway's instance selector; opened on its own port there is neither.
         prefix = path_prefix(request.headers.get(PREFIX_HEADER))
         badge = (settings.name or strings.get("selector.main", "")) if prefix else settings.name
-        context = {"lang": lang, "initial_view": PAGES[request.url.path], "name": settings.name, "badge": badge, "prefix": prefix, "selector_url": "/" if prefix else None, "selector_tip": strings.get("selector.back", "")}
+        # `/?list`: the selector even when this is the gateway's only instance, whose `/` would lead straight back here.
+        context = {"lang": lang, "initial_view": PAGES[request.url.path], "name": settings.name, "badge": badge, "prefix": prefix, "selector_url": "/?list" if prefix else None, "selector_tip": strings.get("selector.back", "")}
         return templates.TemplateResponse(request, "index.html", context, headers={"Content-Security-Policy": PAGE_CSP})
 
     # State and log -----------------------------------------------------------
@@ -74,6 +75,19 @@ def create_app(settings: Settings | None = None) -> Starlette:
     async def api_enabled(request: Request) -> Response:
         body = switch_body(await read_json_body(request), ("enabled",))
         return JSONResponse(await controller.set_enabled(body["enabled"]))
+
+    async def api_setup_hint(request: Request) -> Response:
+        """Dismiss the first-visit hint of 一键长草 (DESIGN 11): exactly `{"show": false}`."""
+        body = await read_json_body(request)
+        for name in body:
+            if name != "show":
+                raise ValidationError(f"unknown field {name}", name)
+        if body.get("show") is not False:
+            raise ValidationError("show must be false: the hint can only be dismissed", "show")
+        saved = controller.end_setup_hint()
+        if saved is not None:
+            await saved  # in state.json before the answer, as the timer switch
+        return JSONResponse(controller.state())
 
     async def api_log(request: Request) -> Response:
         # Optional `boot`: a client that names another process gets the log from the beginning.
@@ -194,6 +208,7 @@ def create_app(settings: Settings | None = None) -> Starlette:
         Route("/settings", page, methods=["GET"]),
         Route("/api/state", api_state, methods=["GET"]),
         Route("/api/enabled", api_enabled, methods=["POST"]),
+        Route("/api/setup-hint", api_setup_hint, methods=["POST"]),
         Route("/api/log", api_log, methods=["GET"]),
         Route("/api/log/stream", api_log_stream, methods=["GET"]),
         Route("/api/catalog", api_catalog, methods=["GET"]),

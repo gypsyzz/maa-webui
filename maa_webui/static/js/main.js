@@ -48,6 +48,7 @@ async function boot() {
   // New stock numbers for the stage field after a depot scan or a battle, and new drops from the stage table.
   logStore.onDepot = () => refreshOptions("stages");
   logStore.onStages = () => refreshOptions("stages");
+  logStore.onSetupHint = () => runState.refresh().catch(() => {});
   let streamLost = false;
   logStore.statusListeners.add((connected) => {
     runState.streamConnected = connected;
@@ -86,6 +87,10 @@ async function boot() {
     document.title = pageTitle(view);
   });
   router.start(document.body.dataset.initialView);
+  farm.onOpenSettings = () => {
+    router.go("settings");
+    settings.showSection("connection");
+  };
   onLangChange(() => (document.title = pageTitle(router.current)));
 
   logStore.connect();

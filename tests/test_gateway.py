@@ -235,11 +235,11 @@ class RoutingTest(GatewayTestBase):
         self.assertIn('data-prefix="/second"', farm.text)
         for url in ("/second/static/app.css", "/second/static/js/main.js", "/second/static/icon.svg", "/second/farm", "/second/niuza", "/second/settings"):
             self.assertIn(f'"{url}"', farm.text)
-        self.assertEqual(re.findall(r'(?:href|src)="(/(?!second/)[^"]*)"', farm.text), ["/"])
-        self.assertIn('<a class="instance-name" href="/" title="返回实例列表">Second device</a>', farm.text)
+        self.assertEqual(re.findall(r'(?:href|src)="(/(?!second/)[^"]*)"', farm.text), ["/?list"])
+        self.assertIn('<a class="instance-name" href="/?list" title="返回实例列表">Second device</a>', farm.text)
         self.assertIn("default-src 'self'", farm.headers["Content-Security-Policy"])
         main = self.get("/main/settings")
-        self.assertIn('<a class="instance-name" href="/" title="返回实例列表">主实例</a>', main.text)
+        self.assertIn('<a class="instance-name" href="/?list" title="返回实例列表">主实例</a>', main.text)
         self.assertIn('data-initial-view="settings"', main.text)
         self.assertEqual(self.get("/second/static/js/prefix.js").status, 200)
         self.assertEqual(self.get("/static/js/prefix.js").status, 200)  # the gateway's own copy, for the selector
@@ -264,7 +264,7 @@ class RoutingTest(GatewayTestBase):
     def test_unknown_reserved_and_duplicate_slugs(self) -> None:
         unknown = self.get("/nope/farm")
         self.assertEqual(unknown.status, 404)
-        self.assertIn('href="/"', unknown.text)
+        self.assertIn('href="/?list"', unknown.text)
         self.assertIn("/nope", unknown.text)
         self.assertEqual(self.get("/nope/api/state").json(), {"error": "no instance /nope behind this gateway"})
         self.assertEqual(self.get("/api/state").status, 404)  # an instance's API is under /<slug>/api/
@@ -403,7 +403,7 @@ class SlowInstanceTest(GatewayTestBase):
         self.assertIn("did not answer within 1.5 s", api.json()["error"])
         page = self.get("/echo/slow-headers")
         self.assertEqual(page.status, 502)
-        self.assertIn('<a class="btn" href="/">', page.text)
+        self.assertIn('<a class="btn" href="/?list">', page.text)
         self.assertIn("default-src 'self'", page.headers["Content-Security-Policy"])
         # A slow body has no time limit and arrives part by part.
         with httpx.Client(base_url=f"http://{self.host}", trust_env=False, timeout=10) as client, client.stream("GET", "/echo/slow-body") as response:
@@ -417,7 +417,7 @@ class SlowInstanceTest(GatewayTestBase):
         page = self.get("/gone/farm")
         self.assertEqual(page.status, 502)
         self.assertIn("gone", page.text)
-        self.assertIn('href="/"', page.text)
+        self.assertIn('href="/?list"', page.text)
         self.assertEqual(self.get("/second/api/state").status, 200)
         states = {entry["slug"]: entry["state"] for entry in self.get("/api/instances").json()}
         self.assertEqual(states["gone"], "offline")

@@ -41,6 +41,8 @@ log = logging.getLogger("maa_webui.gateway")
 
 DEFAULT_HOST = "127.0.0.1"
 DEFAULT_PORT = 3000
+# `/?list`: the selector even when there is only one instance (DESIGN 12.3).
+SELECTOR_LIST = "list"
 SAFE = ("GET", "HEAD")
 # Paths a cross-site top-level navigation may open: the selector, an instance, its three views.
 _PAGE_RE = re.compile(r"/(?:[A-Za-z0-9][A-Za-z0-9_-]{0,31}(?:/(?:farm|niuza|settings)?)?)?")
@@ -252,9 +254,15 @@ class Gateway:
     # Selector and its API ----------------------------------------------------------------------------------------
 
     async def selector(self, request: Request) -> Response:
+        """The instance selector; with exactly one instance, that instance's 一键长草 (302) unless `?list` asks for the
+        list (the badge of an instance and the gateway's own pages link there, so neither leads back to itself)."""
+        instances = await self.instances()
+        if len(instances) == 1 and SELECTOR_LIST not in request.query_params:
+            query = request.url.query
+            return RedirectResponse(f"/{instances[0].slug}/farm" + (f"?{query}" if query else ""), status_code=302)
         lang = self.lang(request)
         texts = {key: text for key, text in self.strings[lang].items() if key.startswith(("selector.", "timers."))}
-        entries = [{"slug": item.slug, "name": item.name, "main": item.main} for item in await self.instances()]
+        entries = [{"slug": item.slug, "name": item.name, "main": item.main} for item in instances]
         context = {"lang": lang, "instances": entries, "strings": texts, "title": texts.get("selector.title", "")}
         return self.templates.TemplateResponse(request, "selector.html", context, headers={"Content-Security-Policy": PAGE_CSP})
 
@@ -293,7 +301,7 @@ class Gateway:
         text = strings.get(text_key, text_key)
         for name, value in values.items():
             text = text.replace("{" + name + "}", value)
-        context = {"lang": lang, "title": strings.get(title_key, title_key), "text": text, "back": strings.get("selector.back", "")}
+        context = {"lang": lang, "title": strings.get(title_key, title_key), "text": text, "back": strings.get("selector.back", ""), "back_url": f"/?{SELECTOR_LIST}"}
         return self.templates.TemplateResponse(request, "gateway.html", context, status_code=status, headers={"Content-Security-Policy": PAGE_CSP})
 
     def missing(self, request: Request, slug: str, rest: str) -> Response:

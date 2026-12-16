@@ -77,6 +77,9 @@ class Scheduler:
         self.fired: list[str] = []
         # The instance's timer switch (DESIGN 12.4), kept in state.json: off, a timer that comes due does nothing.
         self.enabled = True
+        # The first-visit hint of 一键长草 (DESIGN 11): shown until a device has answered or it was dismissed. None: the
+        # state.json has no word on it yet (the controller decides, once).
+        self.setup_hint: bool | None = None
         # Automatic updates are due `interval_hours` after the anchor (set on switch-on and after each automatic update).
         self.update_anchor: datetime | None = None
         self._auto_running = False
@@ -104,6 +107,8 @@ class Scheduler:
         self.fired = [slot for slot in fired if isinstance(slot, str)] if isinstance(fired, list) else []
         # An older state.json has no switch: timers on.
         self.enabled = doc.get("timers_enabled") is not False
+        hint = doc.get("setup_hint")
+        self.setup_hint = hint if isinstance(hint, bool) else None
         self.update_anchor = _parse_iso(doc.get("update_anchor"))
         auto = self.store.config["updates"]["auto"]
         if auto and self.update_anchor is None:
@@ -123,7 +128,7 @@ class Scheduler:
 
     def _state_doc(self) -> dict[str, Any]:
         self.fired = self.fired[-_KEEP_SLOTS:]
-        return {"version": STATE_VERSION, "fired": list(self.fired), "update_anchor": iso(self.update_anchor), "container_stop_at": iso(self.container_stop_at), "timers_enabled": self.enabled}
+        return {"version": STATE_VERSION, "fired": list(self.fired), "update_anchor": iso(self.update_anchor), "container_stop_at": iso(self.container_stop_at), "timers_enabled": self.enabled, "setup_hint": self.setup_hint is True}
 
     def _write_state(self) -> None:
         try:
@@ -171,6 +176,13 @@ class Scheduler:
         if not enabled and self.deferred is not None:
             self.runner.log(f"timer {self.deferred[0]}: dropped, timers are switched off", "warn")
             self.deferred = None
+        return self._save_state()
+
+    def end_setup_hint(self) -> asyncio.Future[None] | None:
+        """The first-visit hint goes away for good (saved in state.json). None when it was not shown."""
+        if self.setup_hint is False:
+            return None
+        self.setup_hint = False
         return self._save_state()
 
     def _run_finished(self, kind: str | None, exit_code: int | None) -> Awaitable[None] | None:

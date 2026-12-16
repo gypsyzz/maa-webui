@@ -310,10 +310,17 @@ class SelectorPageTest(TempDirMixin, unittest.TestCase):
         strings = json.loads(attribute.replace("&#34;", '"'))
         self.assertTrue(strings and all(key.startswith(("selector.", "timers.")) for key in strings))
         self.assertEqual((strings["timers.on"], strings["timers.off"]), ("定时已启用", "定时已停用"))
-        # Removed: gone from the list without a restart.
+        # Removed: gone from the list without a restart. With one instance left, / goes straight to it, and only
+        # /?list (where the instance's badge and the gateway's own pages link) shows the list of one.
         for name in ("second", "third"):
             (self.root / "instances" / name / "local.env").unlink()
-        self.assertEqual([entry["slug"] for entry in self.instances_on_page(client.get("/").text)], ["main"])
+        self.assertEqual([entry["slug"] for entry in self.instances_on_page(client.get("/?list").text)], ["main"])
+        single = client.get("/?lang=en", follow_redirects=False)
+        self.assertEqual((single.status_code, single.headers["location"]), (302, "/main/farm?lang=en"))
+        self.assertEqual(client.head("/", follow_redirects=False).status_code, 302)
+        # Two again: the list.
+        self.add_instance("second", running, "Second device")
+        self.assertEqual(client.get("/", follow_redirects=False).status_code, 200)
 
     def test_names_are_escaped(self) -> None:
         nasty = "<b>\"x'&amp;"
@@ -353,15 +360,16 @@ class InstancePageTest(TempDirMixin, unittest.TestCase):
     def test_behind_the_gateway(self) -> None:
         client = self.client(name="")
         response = client.get("/niuza", headers={"X-Forwarded-Prefix": "/main"})
-        self.assertEqual((response.context["prefix"], response.context["selector_url"], response.context["initial_view"]), ("/main", "/", "niuza"))
+        self.assertEqual((response.context["prefix"], response.context["selector_url"], response.context["initial_view"]), ("/main", "/?list", "niuza"))
         text = response.text
         self.assertIn('data-prefix="/main"', text)
         for url in ("/main/static/icon.svg", "/main/static/app.css", "/main/static/js/main.js", "/main/farm", "/main/niuza", "/main/settings"):
             self.assertIn(f'"{url}"', text)
         # Without MAA_WEBUI_NAME the main instance's badge says what it is; it links back to the selector.
-        self.assertIn('<a class="instance-name" href="/" title="返回实例列表">主实例</a>', text)
+        # `/?list`: the selector also when this is the gateway's only instance, whose `/` would lead back here.
+        self.assertIn('<a class="instance-name" href="/?list" title="返回实例列表">主实例</a>', text)
         named = self.client(name="Second device")
-        self.assertIn('<a class="instance-name" href="/" title="Back to all instances">Second device</a>', named.get("/farm?lang=en", headers={"X-Forwarded-Prefix": "/second"}).text)
+        self.assertIn('<a class="instance-name" href="/?list" title="Back to all instances">Second device</a>', named.get("/farm?lang=en", headers={"X-Forwarded-Prefix": "/second"}).text)
 
     def test_only_a_strict_prefix_is_taken(self) -> None:
         client = self.client(name="second")

@@ -105,7 +105,13 @@ class Controller:
             directory.mkdir(parents=True, exist_ok=True)
         warnings = self.store.load()
         depot = self.depot.load()
-        return warnings + ([depot] if depot else []), self.scheduler.load_state()
+        notes = self.scheduler.load_state()
+        if self.scheduler.setup_hint is None:
+            # Decided once: an installation that has started a run before (its maa-cli profile is rendered before every
+            # run) does not get the first-visit hint (DESIGN 11).
+            self.scheduler.setup_hint = not self.paths.profile_json.exists()
+            self.scheduler._write_state()
+        return warnings + ([depot] if depot else []), notes
 
     async def shutdown(self) -> None:
         await self.stage_drops.close()
@@ -123,6 +129,8 @@ class Controller:
             self._handshake = None
         if kind == "update":
             self.maa.invalidate()
+        if kind in DEVICE_RUN_KINDS and exit_code == 0:
+            self.end_setup_hint()  # a run that ended well has reached the device
         if self.container.configured and kind in DEVICE_RUN_KINDS and self.store.config["container"]["stop"]:
             self.scheduler.plan_container_stop()
 
@@ -143,6 +151,14 @@ class Controller:
             await self.scheduler.set_enabled(enabled)
             self.runner.notify("enabled", {"enabled": enabled})
         return self.state()
+
+    def end_setup_hint(self) -> asyncio.Future[None] | None:
+        """The first-visit hint of 一键长草 goes away for good: a device has answered, or it was dismissed (DESIGN 11).
+        Open pages hear it on the event stream. Returns the write of state.json (None when the hint was gone already)."""
+        saved = self.scheduler.end_setup_hint()
+        if saved is not None:
+            self.runner.notify("setup_hint", {"show": False})
+        return saved
 
     def _claim(self, kind: str, label: str, exclusive: bool) -> None:
         """Reserve the runner together with the installation lock: shared for a run, exclusive for an update. Raises
@@ -359,10 +375,12 @@ class Controller:
     def state(self) -> dict[str, Any]:
         # Whether a container is configured, never its name (it comes from local.env only).
         container = {"configured": self.container.configured, "stop_at": iso(self.scheduler.container_stop_at) if self.container.configured else None}
-        return {"boot": self.runner.boot, "run": self.runner.run_obj(), "next_timer": self.scheduler.next_timer(), "next_update": self.scheduler.next_update(), "container": container, "touch": self.settings.touch, "enabled": self.scheduler.enabled}
+        return {"boot": self.runner.boot, "run": self.runner.run_obj(), "next_timer": self.scheduler.next_timer(), "next_update": self.scheduler.next_update(), "container": container, "touch": self.settings.touch, "enabled": self.scheduler.enabled, "setup_hint": self.scheduler.setup_hint is True}
 
     async def test_connection(self) -> dict[str, Any]:
         result = await self.adb.test(self.store.config)
+        if result["ok"] and (saved := self.end_setup_hint()) is not None:
+            await saved
         if not result["ok"] and (note := await self.container.not_running_note()):
             result["steps"].append({"name": "container", "ok": False, "detail": note})
         return result

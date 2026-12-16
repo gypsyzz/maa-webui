@@ -393,6 +393,47 @@ a.instance-name:hover {
   grid-template-columns: 250px minmax(0, 1fr);
 }
 
+.view-farm.with-hint {
+  grid-template-rows: auto minmax(0, 1fr);
+}
+
+/* The first-visit hint (DESIGN 11): over both columns of 一键长草 until a device has answered. */
+.setup-hint {
+  grid-column: 1 / -1;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 8px 8px 12px;
+  border: 1px solid var(--primary-line);
+  border-radius: var(--radius);
+  background: var(--primary-soft);
+  color: var(--text);
+}
+
+.setup-hint[hidden] {
+  display: none;
+}
+
+.setup-hint > .icon {
+  flex: none;
+  color: var(--primary);
+}
+
+.setup-hint-text {
+  flex: 1 1 14em;
+  margin: 0;
+  min-width: 0;
+}
+
+.setup-hint-actions {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  flex: none;
+  margin-left: auto;
+}
+
 .view-niuza {
   grid-template-columns: 240px minmax(0, 1fr);
 }

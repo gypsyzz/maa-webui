@@ -46,6 +46,8 @@ export class LogStore {
     source.addEventListener("depot", () => this.onDepot && this.onDepot());
     // The stage table's drops have arrived (DESIGN 6.4).
     source.addEventListener("stages", () => this.onStages && this.onStages());
+    // The first-visit hint has ended: a device has answered, or it was dismissed on another page (DESIGN 11).
+    source.addEventListener("setup_hint", () => this.onSetupHint && this.onSetupHint());
     source.addEventListener("open", () => this.setConnected(true));
     source.addEventListener("error", () => {
       // Reconnect ourselves (with backoff and `after`) instead of relying on the browser's fixed retry.

@@ -145,8 +145,13 @@ export class SettingsView {
     this.content.scrollTop = scroll;
   }
 
+  // Show one section, as its link in the side list does (the first-visit hint of 一键长草 opens 连接设置).
+  showSection(key) {
+    requestAnimationFrame(() => this.jumpTo(null, key));
+  }
+
   jumpTo(event, key) {
-    event.preventDefault();
+    if (event) event.preventDefault();
     const target = this.content.querySelector(`#settings-${key}`);
     if (!target) return;
     target.scrollIntoView({block: "start", behavior: "smooth"});

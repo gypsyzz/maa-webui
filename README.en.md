@@ -22,6 +22,8 @@ Labels and task parameters follow the GUI, but each form maps directly onto MaaC
 
 ## Install
 
+Before you install: the Android device should be set up, with Arknights installed and logged in. How to connect Redroid, Waydroid, an emulator or a phone: [docs/DEVICES.en.md](docs/DEVICES.en.md).
+
 Needs Linux (or macOS), Python 3.11 or newer, `adb`, `curl` and `tar`. The number to craft of missing material synthesis and stock crafting also need a C compiler on Linux (for example `gcc`); see below.
 
 ```bash
@@ -29,6 +31,19 @@ git clone https://github.com/gypsyzz/maa-webui.git
 cd maa-webui
 scripts/install.sh
 ```
+
+On a terminal, a new installation first asks a few questions, in Chinese or English, each with a default (Enter takes it):
+
+- the language (also the page's);
+- one person or several: several get one instance each and the gateway (below), one address for all; names may be any text;
+- each person's device: a Docker container (Redroid; the ones found are listed, and whether the web UI should start it before a run and stop it after), Waydroid, an emulator or phone over adb (the devices adb knows, or an address), or set it later on the page. The device is then checked, read-only: connection, Android booted, resolution (16:9, at least 1280x720), ARM64 apps, which Arknights client is installed; a stopped container is started for that only after a yes, and stopped again;
+- the game version (client), by default the one found on the device;
+- who may open the page: this computer only, or the home network too (there is no login: never forward the port to the internet);
+- whether it starts also when nobody is logged in (`loginctl enable-linger`), and whether to open the page at the end.
+
+Then a summary and one confirmation; nothing is written before it, and Ctrl-C ends it with nothing written. After the steps below, a readiness check ends the installation, one verdict per person: `✓ ready: open <address> and press Link Start!`, or what is missing with the next step for each. `scripts/install.sh --check` runs that check again, asks nothing and changes nothing.
+
+An existing installation is never asked and never changed. `scripts/install.sh --setup` asks the questions on it too, its current settings as the defaults; the summary shows what changes (old → new), instances not mentioned are left alone, and nothing is deleted. Without a terminal, or with `--yes`, the script asks nothing and installs one instance for a device at `127.0.0.1:5555`.
 
 The script can be run again; every step checks what is already there:
 
@@ -39,7 +54,7 @@ The script can be run again; every step checks what is already there:
 5. Build the small library behind the number to craft into `data/lib/` with `CC` (or `cc`). No compiler is not an install error: only that option is unavailable, everything else works.
 6. Install and start the user systemd service `maa-webui.service`. `--no-service` skips this; start the app in the foreground with `scripts/run.sh` instead.
 
-Then open <http://127.0.0.1:3001/>. To keep the service running while you are logged out, run `loginctl enable-linger "$USER"` once.
+Then open <http://127.0.0.1:3001/> (or the address the check names). To keep the service running while you are logged out without the questions, run `loginctl enable-linger "$USER"` once. Until a device has answered, the Farming view shows a hint that leads to Settings → Connection.
 
 ## Configuration
 
@@ -82,6 +97,8 @@ Set `MAA_WEBUI_HOST` to the machine's LAN address (or `0.0.0.0`) and list the `h
 
 ### More devices: extra instances
 
+The installation's questions set up several people at once (one instance each, and the gateway). By hand:
+
 ```sh
 scripts/add-instance.sh second 3002
 ```
@@ -100,7 +117,7 @@ All instances share one maa-cli, MaaCore and resource, so a lock keeps them apar
 scripts/install-gateway.sh
 ```
 
-The gateway is a small process of its own (`maa-webui-gateway.service`) on one port, 3000 by default. `/` lists every instance of the checkout, the main one included: one large box per instance, two per row, with its name, whether it is running (and what), its next scheduled start and its timer switch. A click opens the instance under its own path: `/main/` for the main instance (`MAA_WEBUI_SLUG` in `local.env` changes that), `/second/` for `instances/second`. The name in an instance's top bar links back to `/`. Instances added or removed show up without a restart; one instance being down affects neither the others nor the list. Every instance keeps working on its own port as well.
+The gateway is a small process of its own (`maa-webui-gateway.service`) on one port, 3000 by default. `/` lists every instance of the checkout, the main one included (with only one instance, `/` opens it directly; `/?list` shows the list anyway): one large box per instance, two per row, with its name, whether it is running (and what), its next scheduled start and its timer switch. A click opens the instance under its own path: `/main/` for the main instance (`MAA_WEBUI_SLUG` in `local.env` changes that), `/second/` for `instances/second`. The name in an instance's top bar links back to `/`. Instances added or removed show up without a restart; one instance being down affects neither the others nor the list. Every instance keeps working on its own port as well.
 
 Its settings are in `gateway.env` (created from `gateway.env.example`): `MAA_WEBUI_GATEWAY_HOST`, `MAA_WEBUI_GATEWAY_PORT` and `MAA_WEBUI_GATEWAY_ALLOWED_HOSTS`, as for an instance. With the gateway, let the instances listen on `127.0.0.1` only (`MAA_WEBUI_HOST=127.0.0.1` in `local.env`) and open just the gateway to the LAN. `--no-service` only creates `gateway.env`; then start it with `scripts/run-gateway.sh`.
 
@@ -115,7 +132,7 @@ Moving an existing setup behind the gateway, keeping the main instance's port (s
 
 ### Device in a Docker container
 
-If the device is a Docker container (Redroid, for example), an instance can treat it as MAA on Windows treats the emulator: put `MAA_WEBUI_CONTAINER=<container>` in `local.env` (for an extra instance in `instances/<name>/local.env`, or pass `--container <container>` to `add-instance.sh`) and restart the service. Settings then has a Container section:
+If the device is a Docker container (Redroid, for example; see [docs/DEVICES.en.md](docs/DEVICES.en.md)), an instance can treat it as MAA on Windows treats the emulator (the installation's questions set this up): put `MAA_WEBUI_CONTAINER=<container>` in `local.env` (for an extra instance in `instances/<name>/local.env`, or pass `--container <container>` to `add-instance.sh`) and restart the service. Settings then has a Container section:
 
 - **Start the container before a run**: before Link Start!, a single task or a mini-game, `docker start` it if it is not running and wait until Android has booted (at most 3 minutes) before maa starts. The wait can be stopped.
 - **Stop the container after a run**: when the run has ended, wait the set minutes (6 by default); if no run has started by then, `adb disconnect` and `docker stop`. It stays on when a timer is due soon.

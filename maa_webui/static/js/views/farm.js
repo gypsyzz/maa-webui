@@ -93,16 +93,32 @@ export class FarmView {
 
     this.middle = h("section", {class: "col col-settings"}, h("div", {class: "panel settings-panel"}, h("div", {class: "panel-head"}, this.headTitle, this.headType), tabs, this.body, runOnce));
 
-    this.el = h("section", {class: "view view-farm", dataset: {view: "farm"}}, left, this.middle);
+    // First visit (DESIGN 11): while no device has ever answered, a hint that leads to 设置 → 连接设置.
+    this.onOpenSettings = null;
+    this.hint = h(
+      "div",
+      {class: "setup-hint", attrs: {role: "note"}, hidden: true},
+      icon("info", 18),
+      h("p", {class: "setup-hint-text", i18n: "farm.hint.text"}),
+      h("div", {class: "setup-hint-actions"}, h("button", {type: "button", class: "btn btn-primary", i18n: "farm.hint.open", on: {click: () => this.onOpenSettings && this.onOpenSettings()}}), iconButton("x", "farm.hint.dismiss", () => runState.dismissSetupHint(), {class: "setup-hint-close"})),
+    );
+    this.el = h("section", {class: "view view-farm", dataset: {view: "farm"}}, this.hint, left, this.middle);
 
     queue.on("reload", () => this.renderAll());
+    runState.on("state", () => this.renderHint());
     config.on("reload", () => this.renderPostAction());
     runState.on("run", () => this.renderRun());
     onLangChange(() => this.renderAll());
     this.renderAll();
   }
 
+  renderHint() {
+    this.hint.hidden = !runState.setupHint;
+    this.el.classList.toggle("with-hint", runState.setupHint);
+  }
+
   renderAll() {
+    this.renderHint();
     if (!queue.find(this.selectedId)) this.selectedId = queue.tasks.length ? queue.tasks[0].id : null;
     this.renderList();
     this.renderSettings();

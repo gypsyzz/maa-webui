@@ -22,6 +22,8 @@
 
 ## 安装
 
+安装前请确认：安卓设备已经准备好，明日方舟已安装并登录。怎样连接 Redroid、Waydroid、模拟器或手机，见 [docs/DEVICES.md](docs/DEVICES.md)。
+
 需要 Linux（或 macOS）、Python 3.11 以上、`adb`、`curl` 和 `tar`。缺口材料合成的「合成数量」和库存合成另需 Linux 上的 C 编译器（如 `gcc`），见下文。
 
 ```bash
@@ -29,6 +31,19 @@ git clone https://github.com/gypsyzz/maa-webui.git
 cd maa-webui
 scripts/install.sh
 ```
+
+在终端里运行时，新安装会先问几个问题（中文或英文），每题都有默认值，直接回车即可：
+
+- 语言（也是网页的语言）；
+- 一个人还是几个人使用：几个人时每人一个实例，再加上网关（见下文），所有人从同一个地址进入；名字可以是任何文字；
+- 每个人的设备：Docker 容器（Redroid；列出找到的容器，并问网页是否在运行前启动、运行后停止它）、Waydroid、通过 adb 连接的模拟器或手机（adb 已知的设备，或输入地址），或者以后在网页上设置。随后只读地检查设备：连接、安卓是否启动完成、分辨率（16:9，至少 1280x720）、能否运行 ARM64 应用、装了哪个客户端的明日方舟；没有运行的容器要你同意后才会为检查而启动，检查完再停止；
+- 游戏版本（客户端），默认是设备上找到的那个；
+- 谁可以打开网页：只有这台电脑，还是家里网络中的其他设备也可以（网页没有登录：绝不要把端口转发到互联网）；
+- 没有人登录时是否也运行（`loginctl enable-linger`），以及结束后是否在浏览器中打开网页。
+
+然后是一份汇总和一次确认；确认前什么也不写，按 Ctrl-C 结束时也什么都不写。下面的步骤完成后，安装以就绪检查结束，每人一个结论：`✓ 就绪：打开 <地址> ，点击 Link Start!`，或者还缺什么、每一项下一步怎么做。`scripts/install.sh --check` 再做一次这个检查，不提问，也不修改任何东西。
+
+已有的安装不会被提问，也不会被修改。`scripts/install.sh --setup` 在已有的安装上也提问，以当前设置为默认值；汇总里列出要修改的内容（旧 → 新），没有提到的实例保持不变，也不会删除任何东西。不在终端里运行或加上 `--yes` 时，脚本不提问，为地址 `127.0.0.1:5555` 的设备安装一个实例。
 
 脚本可以重复执行，每一步都会先检查现状：
 
@@ -39,7 +54,7 @@ scripts/install.sh
 5. 用 `CC`（未设置时为 `cc`）编译「合成数量」用的小程序库到 `data/lib/`。没有编译器不算安装失败：只是该选项不可用，其他功能照常。
 6. 安装并启动用户级 systemd 服务 `maa-webui.service`。加 `--no-service` 可跳过这一步，之后用 `scripts/run.sh` 在前台启动。
 
-装好后打开 <http://127.0.0.1:3001/>。想让服务在未登录时也运行，执行一次 `loginctl enable-linger "$USER"`。
+装好后打开 <http://127.0.0.1:3001/>（或就绪检查给出的地址）。没有回答安装问题时，想让服务在未登录时也运行，执行一次 `loginctl enable-linger "$USER"`。在设备第一次应答之前，一键长草页面会显示一条提示，带你到 设置 → 连接设置。
 
 ## 配置
 
@@ -82,6 +97,8 @@ scripts/install.sh
 
 ### 多台设备：再开一个实例
 
+安装时的问题可以一次设好几个人（每人一个实例，再加上网关）。手动添加：
+
 ```sh
 scripts/add-instance.sh second 3002
 ```
@@ -100,7 +117,7 @@ scripts/add-instance.sh second 3002
 scripts/install-gateway.sh
 ```
 
-网关是一个独立的小进程（`maa-webui-gateway.service`），只占一个端口，默认 3000。它的首页 `/` 列出这份代码的所有实例（包括主实例）：每个实例一个大方框，每行两个，显示名称、是否在运行（以及正在运行的任务）、下次定时启动和定时开关。点一下就在该实例自己的路径下打开它：主实例是 `/main/`（可用 `local.env` 里的 `MAA_WEBUI_SLUG` 修改），`instances/second` 是 `/second/`。实例顶栏里的名称是回到 `/` 的链接。新增或删除的实例无需重启就会出现或消失；某个实例停了，不影响其他实例和列表。各实例在自己的端口上也照常可用。
+网关是一个独立的小进程（`maa-webui-gateway.service`），只占一个端口，默认 3000。它的首页 `/` 列出这份代码的所有实例（包括主实例；只有一个实例时 `/` 直接打开它，`/?list` 仍然显示列表）：每个实例一个大方框，每行两个，显示名称、是否在运行（以及正在运行的任务）、下次定时启动和定时开关。点一下就在该实例自己的路径下打开它：主实例是 `/main/`（可用 `local.env` 里的 `MAA_WEBUI_SLUG` 修改），`instances/second` 是 `/second/`。实例顶栏里的名称是回到 `/` 的链接。新增或删除的实例无需重启就会出现或消失；某个实例停了，不影响其他实例和列表。各实例在自己的端口上也照常可用。
 
 网关的设置在 `gateway.env`（由 `gateway.env.example` 生成）：`MAA_WEBUI_GATEWAY_HOST`、`MAA_WEBUI_GATEWAY_PORT` 和 `MAA_WEBUI_GATEWAY_ALLOWED_HOSTS`，用法和实例的相同。用网关时，让各实例只监听 `127.0.0.1`（`local.env` 里 `MAA_WEBUI_HOST=127.0.0.1`），只把网关开放给局域网。加 `--no-service` 时只创建 `gateway.env`，之后用 `scripts/run-gateway.sh` 启动。
 
@@ -115,7 +132,7 @@ scripts/install-gateway.sh
 
 ### 设备在 Docker 容器里
 
-如果设备是一个 Docker 容器（例如 Redroid），可以像 Windows 版 MAA 启动和关闭模拟器那样处理它：在 `local.env`（额外实例则是 `instances/<名称>/local.env`，或 `add-instance.sh` 的 `--container 容器名`）里写上 `MAA_WEBUI_CONTAINER=容器名`，重启服务后「设置」里会多出「容器」一栏：
+如果设备是一个 Docker 容器（例如 Redroid，见 [docs/DEVICES.md](docs/DEVICES.md)），可以像 Windows 版 MAA 启动和关闭模拟器那样处理它（安装时的问题会设置好）：在 `local.env`（额外实例则是 `instances/<名称>/local.env`，或 `add-instance.sh` 的 `--container 容器名`）里写上 `MAA_WEBUI_CONTAINER=容器名`，重启服务后「设置」里会多出「容器」一栏：
 
 - **运行前启动容器**：一键长草、单项运行和牛杂开始前，容器没有运行就 `docker start`，等 Android 启动完成（最多 3 分钟）再启动 maa。等待期间可以停止。
 - **运行结束后停止容器**：运行结束后等待设定的分钟数（默认 6），期间没有新的运行就 `adb disconnect` 并 `docker stop`；定时任务即将开始时保持运行。

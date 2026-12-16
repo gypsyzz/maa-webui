@@ -1,6 +1,11 @@
 #!/usr/bin/env bash
 # Install maa-webui (DESIGN section 12). Safe to run again: every step checks what is already there.
 #
+# On a terminal, a new installation asks first (DESIGN 12.6, python -m maa_webui.setup): language, one user or several,
+# each user's device, the game version, who may open the page, linger. Nothing is written before the one confirmation;
+# the answers are written after step 5, the services of every user (and the gateway) installed in step 6, and a
+# readiness check ends it. An existing installation is never asked (--setup does), nor without a terminal or with --yes.
+#
 #   1. create .venv and install requirements.txt
 #   2. find maa-cli (MAA_WEBUI_MAA_BIN from local.env, data/bin/maa, `maa` on PATH), else download the latest
 #      release for this CPU from GitHub, verify its SHA-256 against the release API digest, unpack to data/bin/maa.
@@ -19,6 +24,7 @@ REPO="MaaAssistantArknights/maa-cli"
 SERVICE_NAME="maa-webui.service"
 PYTHON="$ROOT/.venv/bin/python"
 WORK=""
+PLAN_DIR=""
 MAA=""
 MAA_FROM_PATH=""
 
@@ -30,22 +36,34 @@ die() {
     printf 'error: %s\n' "$*" >&2
     exit 1
 }
-cleanup() { if [[ -n "$WORK" ]]; then rm -rf "$WORK"; fi; }
+cleanup() {
+    if [[ -n "$WORK" ]]; then rm -rf "$WORK"; fi
+    if [[ -n "$PLAN_DIR" ]]; then rm -rf "$PLAN_DIR"; fi
+}
 trap cleanup EXIT
 
 usage() {
     cat <<EOF
-Usage: scripts/install.sh [--no-service]
+Usage: scripts/install.sh [--setup | --yes | --check] [--no-service]
 
 Sets up maa-webui in $ROOT: .venv, maa-cli, MaaCore, local.env, the 合成数量 hook (needs a C
 compiler, \$CC or cc; optional) and a user systemd service.
+
+On a terminal, a new installation first asks a few questions (language, one user or several,
+each user's device, the game version, who may open the page) and ends with a readiness check.
+Without a terminal, or with --yes, it asks nothing and installs one instance for a device at
+127.0.0.1:5555. An existing installation is never asked or changed unless --setup is given.
 
 maa-cli is taken from MAA_WEBUI_MAA_BIN in local.env, else data/bin/maa, else \`maa\` on PATH,
 else the latest release is downloaded to data/bin/maa. When it comes from PATH, its absolute
 path is added to local.env as MAA_WEBUI_MAA_BIN, because the systemd user service usually runs
 with a shorter PATH than your login shell. An existing MAA_WEBUI_MAA_BIN line is never changed.
 
-  --no-service   do not install or start the user systemd service
+  --setup        ask the questions on an existing installation too; its current values are
+                 the defaults, the summary shows what changes, nothing is deleted
+  --yes          ask nothing, as without a terminal
+  --check        only check whether every user is ready; asks nothing, changes nothing
+  --no-service   do not install or start the user systemd services
   -h, --help     show this help
 EOF
 }
@@ -69,6 +87,21 @@ data_dir() {
     dir=${dir:-data}
     [[ "$dir" == /* ]] || dir="$ROOT/$dir"
     printf '%s' "$dir"
+}
+
+# An installation exists: local.env, the main instance's config.json or an extra instance.
+is_installed() {
+    local file
+    [[ -f "$ROOT/local.env" || -f "$(data_dir)/config.json" ]] && return 0
+    for file in "$ROOT"/instances/*/local.env; do
+        [[ -f "$file" ]] && return 0
+    done
+    return 1
+}
+
+# python -m maa_webui.setup COMMAND ... from the project (DESIGN 12.6).
+setup_py() {
+    (cd "$ROOT" && "$PYTHON" -m maa_webui.setup "$@" --root "$ROOT")
 }
 
 # Step 1 -------------------------------------------------------------------------
@@ -204,6 +237,12 @@ ensure_core() {
 ensure_local_env() {
     if [[ -f "$ROOT/local.env" ]]; then
         say "local.env exists; leaving it as it is"
+    elif [[ -n "$PLAN_DIR" ]]; then
+        (
+            umask 077
+            cp "$ROOT/local.env.example" "$ROOT/local.env"
+        )
+        say "Created local.env from local.env.example"
     else
         cp "$ROOT/local.env.example" "$ROOT/local.env"
         say "Created local.env from local.env.example"
@@ -264,14 +303,24 @@ install_service() {
     say "Running: systemctl --user restart $SERVICE_NAME"
     systemctl --user restart "$SERVICE_NAME"
     say "Service started. Status: systemctl --user status $SERVICE_NAME"
-    say "To keep it running while you are logged out: loginctl enable-linger \"\$USER\""
+    # After the questions, linger was asked about already.
+    [[ -n "$PLAN_DIR" ]] || say "To keep it running while you are logged out: loginctl enable-linger \"\$USER\""
 }
 
 main() {
-    local service=1
+    local service=1 mode=auto check=0 setup_args=()
     while [[ $# -gt 0 ]]; do
         case "$1" in
             --no-service) service=0 ;;
+            --setup)
+                [[ $mode != plain ]] || die "--setup and --yes do not go together"
+                mode=setup
+                ;;
+            --yes | -y)
+                [[ $mode != setup ]] || die "--setup and --yes do not go together"
+                mode=plain
+                ;;
+            --check) check=1 ;;
             -h | --help)
                 usage
                 return 0
@@ -284,8 +333,31 @@ main() {
         shift
     done
 
+    [[ $service -eq 1 ]] || setup_args+=(--no-service)
+    if [[ $check -eq 1 ]]; then
+        [[ -x "$PYTHON" ]] || die ".venv is missing; run scripts/install.sh first"
+        setup_py check ${setup_args[@]+"${setup_args[@]}"}
+        return
+    fi
+
     say "Step 1/6: Python environment"
     setup_venv
+    if [[ $mode != plain && -t 0 && -t 1 ]]; then
+        if [[ $mode == setup ]] && is_installed; then
+            setup_args+=(--setup)
+        elif is_installed; then
+            say "maa-webui is installed already, so nothing is asked; scripts/install.sh --setup asks the questions"
+            mode=plain
+        fi
+    elif [[ $mode == setup ]]; then
+        die "--setup asks questions and needs a terminal"
+    else
+        mode=plain
+    fi
+    if [[ $mode != plain ]]; then
+        PLAN_DIR=$(mktemp -d)
+        setup_py ask --plan "$PLAN_DIR/plan.json" ${setup_args[@]+"${setup_args[@]}"} || exit 1
+    fi
     say "Step 2/6: maa-cli"
     find_maa
     say "Step 3/6: MaaCore"
@@ -295,11 +367,20 @@ main() {
     record_maa_path
     say "Step 5/6: 合成数量 hook"
     build_hook
+    if [[ -n "$PLAN_DIR" ]]; then
+        say "Writing the answers"
+        setup_py apply --plan "$PLAN_DIR/plan.json" ${setup_args[@]+"${setup_args[@]}"} || die "the answers could not all be written (see above); run scripts/install.sh --setup to try again"
+    fi
     if [[ $service -eq 1 ]]; then
         say "Step 6/6: user service"
         install_service
     else
         say "Step 6/6: skipped (--no-service). Start the app with: scripts/run.sh"
+    fi
+    if [[ -n "$PLAN_DIR" ]]; then
+        say "Checking that everything is ready"
+        setup_py check --plan "$PLAN_DIR/plan.json" --wait "${MAA_WEBUI_SETUP_WAIT:-30}" ${setup_args[@]+"${setup_args[@]}"} || true
+        return 0
     fi
     say "Done. Open http://$(local_env_value MAA_WEBUI_HOST | sed 's/^$/127.0.0.1/'):$(local_env_value MAA_WEBUI_PORT | sed 's/^$/3001/')/"
 }

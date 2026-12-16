@@ -316,6 +316,7 @@ class RunStore extends Emitter {
     this.nextTimer = null;
     this.nextUpdate = null;
     this.enabled = true; // the timer switch (DESIGN 12.4)
+    this.setupHint = false; // the first-visit hint of 一键长草 (DESIGN 11)
     this.boot = null;
     this.streamConnected = false;
   }
@@ -352,6 +353,7 @@ class RunStore extends Emitter {
     this.container = doc.container && doc.container.configured ? doc.container : null;
     // Touch input from the screenshot panel is allowed (MAA_WEBUI_TOUCH=1 on the server).
     this.touch = doc.touch === true;
+    this.setupHint = doc.setup_hint === true;
     if (!this.streamConnected) this.setRun(doc.run);
     this.emit("state", doc);
   }
@@ -359,6 +361,17 @@ class RunStore extends Emitter {
   async stop() {
     try {
       this.fromResponse(await post("/api/stop"));
+    } catch (error) {
+      toast(errorText(error), "error");
+    }
+  }
+
+  // Dismiss the first-visit hint for good (on the server, so every page and browser follows).
+  async dismissSetupHint() {
+    this.setupHint = false;
+    this.emit("state", {});
+    try {
+      this.apply(await post("/api/setup-hint", {show: false}));
     } catch (error) {
       toast(errorText(error), "error");
     }

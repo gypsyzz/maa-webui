@@ -329,7 +329,7 @@ class ApiTest(TempDirMixin, unittest.TestCase):
     def test_the_page_has_the_switch_slot_and_the_selector_its_strings(self) -> None:
         client = self.client(catalog_dir=PACKAGE_DIR / "catalog")  # the shipped UI strings
         self.assertIn('<span id="timer-switch"></span>', client.get("/farm").text)
-        page = self.gateway().get("/").text
+        page = self.gateway().get("/?list").text
         strings = json.loads(page.split("data-strings='", 1)[1].split("'", 1)[0].replace("&#34;", '"'))
         self.assertEqual((strings["timers.on"], strings["timers.off"]), ("定时已启用", "定时已停用"))
 
