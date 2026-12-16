@@ -118,9 +118,12 @@ def make_wrapper(directory: Path, name: str, script: Path, extra: str = "") -> P
     return path
 
 
-def make_fake_maa(directory: Path, known_types: tuple[str, ...] = TASK_TYPES) -> Path:
-    """Wrapper around fake_maa.py. The task type names go into a comment, so the binary scan finds exactly `known_types`."""
+def make_fake_maa(directory: Path, known_types: tuple[str, ...] = TASK_TYPES, user_resource: bool = True) -> Path:
+    """Wrapper around fake_maa.py. The task type names go into a comment, so the binary scan finds exactly `known_types`;
+    `user_resource` puts that profile key's name there too (a maa-cli that can load a user resource)."""
     comment = "# task types: " + " ".join(known_types) + "\n" if known_types else ""
+    if user_resource:
+        comment += "# profile keys: user_resource\n"
     return make_wrapper(directory, "maa", TESTS_DIR / "fake_maa.py", comment)
 
 

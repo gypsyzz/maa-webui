@@ -12,6 +12,7 @@ data/                         MAA_WEBUI_DATA, git-ignored
   maa/                        MAA_CONFIG_DIR of the child process
     profiles/default.json     rendered from config.json before every run
     tasks/run.json            rendered per run
+    resource/tasks/maa_webui_synthesis.json   the 合成数量 page readings (7.1), only during such a run
   state/                      MAA_STATE_DIR of the child process (MaaCore debug logs)
   cache/activity.json         cached StageActivityV2.json (牛杂 list and Fight stage suggestions)
   logs/YYYY-MM-DD.log         run output
@@ -37,7 +38,7 @@ Read by the app; `scripts/run.sh` loads them from `local.env`.
 | `MAA_WEBUI_ACTIVITY_URL` | `https://api.maa.plus/MaaAssistantArknights/api/gui/StageActivityV2.json` | current-event list |
 | `CC` | `cc` | C compiler for the 合成数量 hook (7.1); may carry words of its own (`ccache gcc`) |
 
-`MAA_WEBUI_SYNTHESIS_COUNT` is not read by the app: it is set, with `LD_PRELOAD`, for the child of one 合成数量 run only (7.1), and dropped from the environment every child inherits.
+`MAA_WEBUI_SYNTHESIS_COUNT` and `MAA_WEBUI_SYNTHESIS_READINGS` are not read by the app: they are set, with `LD_PRELOAD`, for the child of one 合成数量 run only (7.1), and dropped from the environment every child inherits.
 
 ## 3. `config.json`
 
@@ -83,7 +84,7 @@ Read by the app; `scripts/run.sh` loads them from `local.env`.
 
 ## 5. Rendering (config + queue → maa-cli files)
 
-`profiles/default.json`: `connection` and `instance_options` copied over; empty strings and `null` values are left out. `static_options` is derived from `gpu_ocr`: `null` gives `{"cpu_ocr": true}`, an index gives `{"gpu_ocr": <index>}` without `cpu_ocr`, so maa-cli never sees both.
+`profiles/default.json`: `connection` and `instance_options` copied over; empty strings and `null` values are left out. `static_options` is derived from `gpu_ocr`: `null` gives `{"cpu_ocr": true}`, an index gives `{"gpu_ocr": <index>}` without `cpu_ocr`, so maa-cli never sees both. `resource` is `{"user_resource": true}` for a 合成数量 run with page readings (7.1) and absent otherwise; every other run also removes `maa/resource/tasks/maa_webui_synthesis.json`.
 
 `tasks/run.json`:
 
@@ -98,7 +99,7 @@ Read by the app; `scripts/run.sh` loads them from `local.env`.
 - maa-cli itself copies `client_type` into StartUp, Fight and CloseDown params; the renderer does not.
 - `post_action: exit_game` appends `{"type": "CloseDown", "params": {}}` unless the last task already is a CloseDown. Applies to queue runs only.
 - One-off run of a single task: that task alone, whatever its `enabled` and `weekdays`; with `startup_first`, a `{"type": "StartUp", "params": {"start_game_enabled": true}}` in front. 牛杂 runs do not look at `weekdays` either.
-- Child command: `<maa> run run -p default --batch`, with `MAA_CONFIG_DIR=<data>/maa` and `MAA_STATE_DIR=<data>/state` added to the environment. A 合成数量 above 0 adds `LD_PRELOAD` and `MAA_WEBUI_SYNTHESIS_COUNT` to that run's environment (7.1); its task file is the same as with 0.
+- Child command: `<maa> run run -p default --batch`, with `MAA_CONFIG_DIR=<data>/maa` and `MAA_STATE_DIR=<data>/state` added to the environment. A 合成数量 above 0 adds `LD_PRELOAD`, `MAA_WEBUI_SYNTHESIS_COUNT` and, with page readings, `MAA_WEBUI_SYNTHESIS_READINGS=1` to that run's environment (7.1); its task file is the same as with 0.
 
 ## 6. Catalog
 
@@ -241,14 +242,19 @@ An entry is usable when `check_task` exists in the resource (exact key in any fi
 The entry `MiniGame@MaterialSynthesis@Begin` (`build: material_synthesis`) has one field, `count`: 合成数量 / "Number to craft", `int`, `min` 0, `max` 999, `default` 0. 0 is MaaCore's own behaviour (craft what the game says is missing) and loads nothing. MaaCore has no such option, so a count N above 0 is done by a small C library preloaded into that one maa-cli process, `native/synthesis_count.c`, which takes the place of four member functions of MaaCore's material synthesis plugin. It depends on MaaCore internals (v6.23.4: clang, libc++, the plugin's members exported and called through the PLT).
 
 What the run does with N:
-- It crafts N units of the opened material (depth 0), whatever the game's 需加工 number or 已满足 badge say, one unit per press of 加工 (the plugin presses + and assumes it worked, but + does nothing when the ingredients do not cover one more).
-- The game's number and badge are ignored at every depth: entering an ingredient's recipe crafts one unit of it and returns to the parent recipe. Before each unit, the hook gets the ingredients ready: it looks at the three ingredient labels, ends the run when one is grey (去查看, the game does not offer to craft it), else enters the first yellow one (可加工) and crafts one unit of it one level down, and again until none is yellow. An ingredient still short after 9 units of it ends the run, as does a recipe without the arrow back to its parent.
-- Never a unit, at any depth, with the workshop operator slot empty or with 超负荷加工 (overload) showing; there is no option to relax this. The plugin's last step before 加工 is always its overload check, taken after any change of operator; the hook adds one look at the operator slot right before 加工, because the plugin's own look happens once per unit before the operator step and, when it misses, the plugin keeps "the current operator", which is none.
+- It crafts N units of the opened material (depth 0), whatever the game's 需加工 number or 已满足 badge say. MaaCore's plugin is told 1 for the number, so its own steps (operator choice, overload check) always deal with one unit; the hook makes the batch itself in the last step before 加工 (below), from what it reads back on the page. Without page readings it crafts one unit per press of 加工.
+- The game's number and badge are ignored at every depth: entering an ingredient's recipe crafts one batch of it and returns to the parent recipe. Before each batch, the hook gets the ingredients ready: it looks at the three ingredient labels, ends the run when one is grey (去查看, the game does not offer to craft it), else enters the first yellow one (可加工) and crafts one batch of it one level down, and again until none is yellow. An ingredient still short after 9 batches of it ends the run, as does a recipe without the arrow back to its parent.
+- Batches: k = the smaller of the units still wanted (N minus the units crafted, at every depth) and the units the operator's morale covers (morale left divided by the morale cost of one unit). The hook presses + up to k - 1 times, reads the number on the page back and accepts it only when it is from 1 to k and the morale cost read at it is the cost of one unit times it (or the 龙门币 cost is, when that is not 0); a missing or misfitting reading is read once more. + beyond what the ingredients cover does nothing but show a 材料不足 toast, so fewer than k is normal. 超负荷加工 is checked again and the batch lowered with - until it is gone. 加工 then counts the number read, never the number asked for. When the number cannot be confirmed, 最少 brings it back to one unit, which must be read and confirmed, or the run ends without crafting; after two failed readings the rest of the run crafts one unit per press.
+- Why the units still wanted are never too many below depth 0: a recipe below depth 0 makes one batch and returns, so its parent still wants what the opened material wants; and an ingredient is entered only while it is short for one unit of its parent (stock s below the need q a unit), so s plus the W units crafted never exceed the q times W that W parent units need. This holds when a craft yields one unit, which MaaCore's plugin assumes as well.
+- Never a unit, at any depth, with the workshop operator slot empty or with 超负荷加工 (overload) showing; there is no option to relax this. The plugin's last step before 加工 is always its overload check for one unit, taken after any change of operator, and a raised batch is checked again; the hook adds one look at the operator slot right before 加工, because the plugin's own look happens once per unit before the operator step and, when it misses, the plugin keeps "the current operator", which is none.
+- Overload looks: the plugin's look before it chooses an operator takes 2 looks instead of 6 (a miss there is caught by the last look, which then ends the run instead of changing the operator); the last look before 加工, and the one after raising a batch, take 2 only when the page read morale left >= the cost of the selection, else 6.
 - It stops when no workshop operator with full morale is left, and on Stop at once (after Stop, MaaCore's page checks all answer true without acting; the hook neither loops on that nor prints a stop reason).
-- The operation budget (64 steps in MaaCore) is refilled by every unit of the opened material, so a long run is not cut off while a loop without progress still ends.
-- The run ends with its true reason (completed, an ingredient the game does not offer to craft, an ingredient that stayed short, no workshop operator with full morale, no way back to the parent recipe, page not recognised, unsupported, cancelled). Lines in maa-cli's log format, so the log panel takes their level: `synthesis count: crafting 7 of the opened material, one unit at a time`, `crafted 3/7`, `crafted 1 of the top ingredient (depth 1)` (top, lower left, lower right are the label positions), then one line on why it ended, with the depth and position for an ingredient.
+- The operation budget (64 steps in MaaCore) is refilled by every batch of the opened material, so a long run is not cut off while a loop without progress still ends.
+- The run ends with its true reason (completed, an ingredient the game does not offer to craft, an ingredient that stayed short, no workshop operator with full morale, no way back to the parent recipe, a number that could not be read back, page not recognised, unsupported, cancelled). Lines in maa-cli's log format, so the log panel takes their level: `synthesis count: crafting 7 of the opened material, in batches read back from the page`, `crafted 3 (6/7)`, `crafted 2 of the top ingredient (depth 1)` (top, lower left, lower right are the label positions), then one line on why it ended, with the depth and position for an ingredient.
 
-Environment of that run: `LD_PRELOAD` (an existing value plus `:` and the hook) and `MAA_WEBUI_SYNTHESIS_COUNT=N`. The hook is active only when that variable is an integer from 1 to 999 (digits only); any other value leaves every function as MaaCore's, with one warning line when it is set but not such a number. When it cannot find MaaCore's own functions, it prints one error line and makes the plugin stop without crafting.
+Page readings: `native/synthesis_tasks.json`, copied to `<data>/maa/resource/tasks/maa_webui_synthesis.json` with `resource.user_resource: true` in the profile, for that run only (maa-cli then loads `$MAA_CONFIG_DIR/resource` after the installed resource). It holds `NumberOcrReplace` regions at 1280x720 for the selected number, its morale cost, its 龙门币 cost and the operator's morale (`16/24` reads 16), a JustReturn marker, and a click on 最少. The task names have no `@`, so nothing inherits from MaaCore's own tasks. MaaCore's `read_number` with a task it does not know dereferences a null task and crashes, so the hook asks the marker first (an unknown task makes `run_task` answer false, also after Stop); without it, it crafts one unit per press. The backend renders all this only when the installed maa-cli knows the profile key (the name `user_resource` occurs in its binary; a maa-cli without it ignores the key, and a script wrapper around maa-cli reads as one without it).
+
+Environment of that run: `LD_PRELOAD` (an existing value plus `:` and the hook), `MAA_WEBUI_SYNTHESIS_COUNT=N` and, with page readings, `MAA_WEBUI_SYNTHESIS_READINGS=1`. The hook is active only when that variable is an integer from 1 to 999 (digits only); any other value leaves every function as MaaCore's, with one warning line when it is set but not such a number. When it cannot find MaaCore's own functions, it prints one error line and makes the plugin stop without crafting.
 
 Build: `<CC or cc> -shared -fPIC -O2 -Wall -Wextra -o <data>/lib/synthesis_count.so native/synthesis_count.c -ldl`, by the install script (12) and by the backend before a run when the file is missing or older than the source (into a temporary name, then renamed). No compiler is not an install error.
 
@@ -256,7 +262,7 @@ Before every run with N above 0 the backend checks, and refuses the run with a 4
 
 The 牛杂 confirmation for this entry names N when it is above 0.
 
-Seen on a device (MaaCore v6.23.4, Official client, N = 7 with 需加工2 and 5 of the top ingredient in stock; 7 crafted, about 24 s a unit plus the operator changes):
+Seen on a device with one unit per press (MaaCore v6.23.4, Official client, N = 7 with 需加工2 and 5 of the top ingredient in stock; 7 crafted in 5 min 15 s, about 24 s a press plus about 110 s of operator changes):
 - An ingredient's recipe entered from its 可加工 label shows 已满足 at once when the opened material is already satisfied, and has the return arrow. MaaCore alone would leave it without crafting.
 - 超负荷加工 shows as soon as one unit costs more morale than the operator has left, also after returning from an ingredient's recipe; the operator was changed each time before 加工.
 - Short ingredients in chip recipes carry no label at all. Chips are not supported by MaaCore's plugin (it does not recognise them), with or without N.

@@ -83,6 +83,15 @@ class Paths:
     def synthesis_hook(self) -> Path:
         return self.data / "lib" / "synthesis_count.so"
 
+    @property
+    def user_resource_dir(self) -> Path:
+        """maa-cli's user resource (`$MAA_CONFIG_DIR/resource`), loaded when the profile has `resource.user_resource`."""
+        return self.maa_config_dir / "resource"
+
+    @property
+    def synthesis_task_file(self) -> Path:
+        return self.user_resource_dir / "tasks" / "maa_webui_synthesis.json"
+
 
 @dataclass(frozen=True)
 class Settings:
@@ -156,6 +165,7 @@ class Settings:
         """Environment of maa-cli child processes. The 合成数量 count (DESIGN 7.1) is only ever set for its own run."""
         env = dict(os.environ)
         env.pop("MAA_WEBUI_SYNTHESIS_COUNT", None)
+        env.pop("MAA_WEBUI_SYNTHESIS_READINGS", None)
         env.update(self.extra_env)
         env["MAA_CONFIG_DIR"] = str(self.paths.maa_config_dir)
         env["MAA_STATE_DIR"] = str(self.paths.maa_state_dir)

@@ -6,7 +6,9 @@ A fake compiler stands in for `cc` here, so these tests need no C compiler (test
 from __future__ import annotations
 
 import asyncio
+import json
 import os
+import re
 import shlex
 import struct
 import time
@@ -16,7 +18,7 @@ from pathlib import Path
 from typing import Any
 from unittest import mock
 
-from support import TempDirMixin, make_catalog
+from support import REPO_DIR, TempDirMixin, make_catalog, make_fake_maa
 
 with warnings.catch_warnings():
     warnings.simplefilter("ignore")
@@ -26,7 +28,7 @@ from maa_webui import synthesis
 from maa_webui.app import create_app
 from maa_webui.catalog import load_catalog
 from maa_webui.niuza import build_task
-from maa_webui.synthesis import COUNT_ENV, REQUIRED_SYMBOLS, HookUnavailable, SynthesisHook, is_static_elf, missing_symbols, needs_build, preload_value, synthesis_count
+from maa_webui.synthesis import COUNT_ENV, READINGS_ENV, REQUIRED_SYMBOLS, TASK_FILE, HookUnavailable, SynthesisHook, is_static_elf, missing_symbols, needs_build, preload_value, synthesis_count
 from maa_webui.util import ValidationError
 
 BASE = "http://127.0.0.1:3001"
@@ -158,12 +160,12 @@ class RunEnvTest(SynthesisFixture, unittest.TestCase):
     def test_builds_once_then_reuses(self) -> None:
         target = self.settings.paths.synthesis_hook
         env = self.run_env(7, {"LD_PRELOAD": "/opt/other.so"})
-        self.assertEqual(env, {"LD_PRELOAD": f"/opt/other.so:{target}", COUNT_ENV: "7"})
+        self.assertEqual(env, {"LD_PRELOAD": f"/opt/other.so:{target}", COUNT_ENV: "7", READINGS_ENV: "1"})
         self.assertEqual(target.read_bytes(), b"stub")
         self.assertEqual(len(self.compiles()), 1)
         self.assertIn("-shared -fPIC -O2 -Wall -Wextra -o", self.compiles()[0])
         self.assertTrue(self.compiles()[0].endswith("native/synthesis_count.c -ldl"))
-        self.assertEqual(self.run_env(3, {}), {"LD_PRELOAD": str(target), COUNT_ENV: "3"})
+        self.assertEqual(self.run_env(3, {}), {"LD_PRELOAD": str(target), COUNT_ENV: "3", READINGS_ENV: "1"})
         self.assertEqual(len(self.compiles()), 1, "built only when missing or older than the source")
         os.utime(target, (0, 0))
         self.run_env()
@@ -232,8 +234,35 @@ class RunEnvTest(SynthesisFixture, unittest.TestCase):
         self.assertIn("space or colon", caught.exception.message)
 
     def test_count_never_inherited(self) -> None:
-        with mock.patch.dict(os.environ, {COUNT_ENV: "5"}):
-            self.assertNotIn(COUNT_ENV, self.settings.child_env())
+        with mock.patch.dict(os.environ, {COUNT_ENV: "5", READINGS_ENV: "1"}):
+            env = self.settings.child_env()
+        self.assertNotIn(COUNT_ENV, env)
+        self.assertNotIn(READINGS_ENV, env)
+
+    def test_readings_only_with_a_maa_cli_that_loads_a_user_resource(self) -> None:
+        bin_dir = self.tmp / "old-cli"
+        bin_dir.mkdir()
+        hook = SynthesisHook(self.fixture_settings(maa_bin=str(make_fake_maa(bin_dir, user_resource=False))))
+        self.assertNotIn(READINGS_ENV, asyncio.run(hook.run_env(5, {})))
+
+
+class TaskFileTest(unittest.TestCase):
+    """native/synthesis_tasks.json and the hook use the same task names; the readings are NumberOcrReplace regions."""
+
+    def test_names_match_the_hook(self) -> None:
+        tasks = json.loads(TASK_FILE.read_text(encoding="utf-8"))
+        source = (REPO_DIR / "native" / "synthesis_count.c").read_text(encoding="utf-8")
+        named = set(re.findall(r'"(MaaWebuiSynthesis\w+)"', source))
+        self.assertEqual(named, set(tasks))
+        for name in ("MaaWebuiSynthesisCount", "MaaWebuiSynthesisMoraleCost", "MaaWebuiSynthesisMoneyCost", "MaaWebuiSynthesisMorale"):
+            with self.subTest(task=name):
+                task = tasks[name]
+                self.assertEqual(task["baseTask"], "NumberOcrReplace")
+                x, y, w, h = task["roi"]
+                self.assertTrue(0 <= x and 0 <= y and x + w <= 1280 and y + h <= 720)
+        self.assertLessEqual(tasks["MaaWebuiSynthesisCount"]["roi"][0] + tasks["MaaWebuiSynthesisCount"]["roi"][2], 1158, "the 需加工 / 已满足 tag stays out")
+        self.assertEqual(tasks["MaaWebuiSynthesisLoaded"]["algorithm"], "JustReturn")
+        self.assertFalse(any("@" in name for name in tasks), "no template inheritance from an existing task")
 
 
 class ApiTest(SynthesisFixture, unittest.TestCase):
@@ -276,7 +305,12 @@ class ApiTest(SynthesisFixture, unittest.TestCase):
             self.assertEqual(record["run"]["tasks"], [plain], "the task's params stay unchanged")
             self.assertEqual(record["MAA_WEBUI_SYNTHESIS_COUNT"], "12")
             self.assertTrue(record["LD_PRELOAD"].endswith(str(self.settings.paths.synthesis_hook)))
-            self.assertIn("number to craft: 12, one unit at a time (synthesis_count.so preloaded)", self.log_texts())
+            self.assertIn("number to craft: 12, in batches read back from the page (synthesis_count.so preloaded)", self.log_texts())
+            # The page readings: maa-cli's user resource and its profile key, for this run only.
+            self.assertEqual(record["MAA_WEBUI_SYNTHESIS_READINGS"], "1")
+            self.assertEqual(record["profile"]["resource"], {"user_resource": True})
+            self.assertEqual(record["user_resource"], ["tasks/maa_webui_synthesis.json"])
+            self.assertEqual(self.settings.paths.synthesis_task_file.read_bytes(), TASK_FILE.read_bytes())
 
             # Every other run: neither variable from the hook, also with the server's own environment holding the count.
             self.assertEqual(self.run_niuza("GreenTicket@Store@Begin", {}).status_code, 200)
@@ -293,8 +327,29 @@ class ApiTest(SynthesisFixture, unittest.TestCase):
         for entry in others:
             self.assertIsNone(entry["MAA_WEBUI_SYNTHESIS_COUNT"], entry["argv"])
             self.assertFalse((entry["LD_PRELOAD"] or "").endswith("synthesis_count.so"), entry["argv"])
+            if entry["argv"][:1] == ["run"]:
+                self.assertIsNone(entry["MAA_WEBUI_SYNTHESIS_READINGS"], entry["argv"])
+                self.assertNotIn("resource", entry["profile"])
+                self.assertIsNone(entry["user_resource"], "the user resource folder is gone")
         saved = self.client.get("/api/config").json()["config"]["niuza"]["options"][ENTRY]
         self.assertEqual(saved, {"count": 12})
+
+    def test_one_unit_at_a_time_with_an_older_maa_cli(self) -> None:
+        bin_dir = self.tmp / "old-cli"
+        bin_dir.mkdir()
+        settings = self.fixture_settings(maa_bin=str(make_fake_maa(bin_dir, user_resource=False)))
+        with TestClient(create_app(settings), base_url=BASE) as client:
+            response = client.post("/api/run", json={"kind": "niuza", "value": ENTRY, "options": {"count": 4}, "startup_first": False}, headers=WRITE)
+            self.assertEqual(response.status_code, 200)
+            deadline = time.monotonic() + 10
+            while client.get("/api/state").json()["run"]["state"] != "idle":
+                self.assertLess(time.monotonic(), deadline)
+                time.sleep(0.05)
+            texts = [line["text"] for line in client.get("/api/log").json()["lines"]]
+        record = self.last_record()
+        self.assertEqual((record["MAA_WEBUI_SYNTHESIS_COUNT"], record["MAA_WEBUI_SYNTHESIS_READINGS"], record["user_resource"]), ("4", None, None))
+        self.assertNotIn("resource", record["profile"])
+        self.assertIn("number to craft: 4, one unit at a time (this maa-cli cannot load the page readings) (synthesis_count.so preloaded)", texts)
 
     def test_bad_count(self) -> None:
         for bad in (-1, 1000, "5", True):

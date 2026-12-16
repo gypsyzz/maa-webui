@@ -20,8 +20,12 @@ from .settings import REPO_DIR, Settings
 from .util import ApiError, ValidationError, is_int, run_command
 
 COUNT_ENV = "MAA_WEBUI_SYNTHESIS_COUNT"
+# Set with the task file in maa-cli's user resource: the hook may read the page and craft in batches.
+READINGS_ENV = "MAA_WEBUI_SYNTHESIS_READINGS"
 COUNT_MAX = 999
 HOOK_SOURCE = REPO_DIR / "native" / "synthesis_count.c"
+# The hook's own tasks (page readings, the 最少 button, a marker), loaded by maa-cli as user resource for such runs.
+TASK_FILE = REPO_DIR / "native" / "synthesis_tasks.json"
 CORE_LIBRARY = "libMaaCore.so"
 BUILD_FLAGS = ("-shared", "-fPIC", "-O2", "-Wall", "-Wextra")
 BUILD_TIMEOUT = 120.0
@@ -141,6 +145,7 @@ class SynthesisHook:
         self._library_dirs: dict[FileKey, Path] = {}
         self._symbols: tuple[FileKey, list[str]] | None = None
         self._static: tuple[FileKey, bool] | None = None
+        self._user_resource: tuple[FileKey, bool] | None = None
 
     @property
     def hook_path(self) -> Path:
@@ -174,8 +179,21 @@ class SynthesisHook:
         if self._static[1]:
             raise HookUnavailable(f"{maa} is linked statically, so it cannot load the hook")
 
+    def _knows_user_resource(self, maa: Path, maa_key: FileKey) -> bool:
+        """Whether maa-cli has the profile key `resource.user_resource` (a scan of the binary, like the task types;
+        a maa-cli without it ignores the key). A script wrapper around maa-cli reads as not knowing it."""
+        if self._user_resource is None or self._user_resource[0] != maa_key:
+            try:
+                with open(maa, "rb") as handle, mmap.mmap(handle.fileno(), 0, access=mmap.ACCESS_READ) as data:
+                    found = data.find(b"user_resource") >= 0
+            except ValueError:  # an empty file cannot be mapped
+                found = False
+            self._user_resource = (maa_key, found)
+        return self._user_resource[1]
+
     async def run_env(self, count: int, env: dict[str, str]) -> dict[str, str]:
-        """LD_PRELOAD (the existing value plus the hook) and COUNT_ENV for one run, after the build and the checks.
+        """LD_PRELOAD (the existing value plus the hook) and COUNT_ENV for one run, after the build and the checks,
+        plus READINGS_ENV when maa-cli can load the hook's task file (the caller then renders it, see task_file()).
         Raises HookUnavailable."""
         if not sys.platform.startswith("linux"):
             raise HookUnavailable("it needs Linux (LD_PRELOAD)")
@@ -193,9 +211,18 @@ class SynthesisHook:
                 await asyncio.to_thread(self._check_maa, maa, maa_key)
                 library = await self._library(maa, maa_key)
                 await asyncio.to_thread(self._check_library, library)
+                readings = await asyncio.to_thread(self._knows_user_resource, maa, maa_key)
             except OSError as exc:
                 raise HookUnavailable(f"{exc.filename or 'a file'}: {exc.strerror or exc}") from exc
-        return {"LD_PRELOAD": preload_value(env.get("LD_PRELOAD"), hook), COUNT_ENV: str(count)}
+        result = {"LD_PRELOAD": preload_value(env.get("LD_PRELOAD"), hook), COUNT_ENV: str(count)}
+        if readings:
+            result[READINGS_ENV] = "1"
+        return result
+
+
+def task_file() -> bytes:
+    """The hook's task file as maa-cli's user resource gets it (DESIGN 7.1)."""
+    return TASK_FILE.read_bytes()
 
 
 def main() -> int:

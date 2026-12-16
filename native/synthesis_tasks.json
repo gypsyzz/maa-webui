@@ -1,0 +1,43 @@
+{
+  "MaaWebuiSynthesisLoaded": {
+    "doc": "maa-webui 合成数量: tells the preloaded hook that this file is loaded (an unknown task would crash read_number)",
+    "algorithm": "JustReturn",
+    "action": "DoNothing",
+    "preDelay": 0,
+    "postDelay": 0,
+    "next": []
+  },
+  "MaaWebuiSynthesisCount": {
+    "doc": "the selected number on the workshop page, large yellow digits, left of the 需加工 / 已满足 tag",
+    "baseTask": "NumberOcrReplace",
+    "roi": [1040, 338, 115, 70],
+    "binThreshold": [140, 255]
+  },
+  "MaaWebuiSynthesisMoraleCost": {
+    "doc": "morale the selection costs, white (on red when overloaded); 0 with no operator stationed",
+    "baseTask": "NumberOcrReplace",
+    "roi": [1145, 213, 55, 28],
+    "binThreshold": [140, 255]
+  },
+  "MaaWebuiSynthesisMoneyCost": {
+    "doc": "龙门币 the selection costs, blue digits (gray about 140 to 150), 0 for some recipes",
+    "baseTask": "NumberOcrReplace",
+    "roi": [1000, 213, 80, 28],
+    "binThreshold": [120, 255]
+  },
+  "MaaWebuiSynthesisMorale": {
+    "doc": "the stationed operator's morale left: of 16/24 the reading stops at the slash",
+    "baseTask": "NumberOcrReplace",
+    "roi": [148, 488, 60, 26],
+    "binThreshold": [140, 255]
+  },
+  "MaaWebuiSynthesisFewest": {
+    "doc": "the 最少 button, for going back to one unit when the number on the page is not known",
+    "algorithm": "JustReturn",
+    "action": "ClickRect",
+    "specificRect": [1180, 455, 60, 40],
+    "preDelay": 0,
+    "postDelay": 400,
+    "next": []
+  }
+}

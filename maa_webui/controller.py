@@ -19,7 +19,7 @@ from .screenshot import Screenshots
 from .settings import Settings
 from .stages import StageSource
 from .store import Store
-from .synthesis import SynthesisHook, synthesis_count
+from .synthesis import READINGS_ENV, SynthesisHook, synthesis_count, task_file
 from .updates import MaaInfo, update_argvs
 from .util import ApiError, ValidationError
 from .weekdays import NothingScheduled, QueuePlan, plan_queue, task_label
@@ -85,8 +85,11 @@ class Controller:
     async def _start_maa_run(self, kind: str, label: str, config: dict[str, Any], run_doc: dict[str, Any], note: str | None = None, env: dict[str, str] | None = None) -> dict[str, Any]:
         maa = self._maa()
         self.runner.reserve(kind, label)
+        # The 合成数量 page readings (DESIGN 7.1): maa-cli's user resource and its profile key, for that run only.
+        readings = env is not None and env.get(READINGS_ENV) == "1"
         try:
-            await asyncio.to_thread(render.write_run_files, self.paths, render.render_profile(config), run_doc)
+            synthesis_tasks = await asyncio.to_thread(task_file) if readings else None
+            await asyncio.to_thread(render.write_run_files, self.paths, render.render_profile(config, user_resource=readings), run_doc, synthesis_tasks)
         except OSError as exc:
             self.runner.release(f"cannot write the maa-cli files: {exc}")
             raise ApiError(500, f"cannot write the maa-cli files: {exc}") from exc
@@ -162,7 +165,8 @@ class Controller:
         count = synthesis_count(options) if entry["build"] == "material_synthesis" else 0
         if count > 0:
             env.update(await self.synthesis.run_env(count, env))
-            note = f"number to craft: {count}, one unit at a time ({self.synthesis.hook_path.name} preloaded)"
+            how = "in batches read back from the page" if env.get(READINGS_ENV) == "1" else "one unit at a time (this maa-cli cannot load the page readings)"
+            note = f"number to craft: {count}, {how} ({self.synthesis.hook_path.name} preloaded)"
         config = (await self.store.update_config({"niuza": {"selected": value, "startup_first": startup_first, "options": {value: options}}}, check_rev=False))["config"]
         # Only `build: task` entries carry user params of a task type; the other builds are fixed Custom tasks.
         fields = catalog.fields_by_type() if entry["build"] == "task" else None

@@ -2,11 +2,12 @@
 
 from __future__ import annotations
 
+import contextlib
 from collections.abc import Mapping
 from typing import Any
 
 from .settings import Paths
-from .util import atomic_write_json, deep_copy, get_path, has_path, json_equal, remove_path
+from .util import atomic_write_bytes, atomic_write_json, deep_copy, get_path, has_path, json_equal, remove_path
 
 PROFILE_SECTIONS = ("connection", "instance_options")
 
@@ -14,8 +15,9 @@ PROFILE_SECTIONS = ("connection", "instance_options")
 FieldMap = Mapping[str, list[dict[str, Any]]]
 
 
-def render_profile(config: dict[str, Any]) -> dict[str, Any]:
-    """profiles/default.json: connection and instance_options copied over without empty strings and nulls; static_options is CPU or GPU OCR, never both."""
+def render_profile(config: dict[str, Any], user_resource: bool = False) -> dict[str, Any]:
+    """profiles/default.json: connection and instance_options copied over without empty strings and nulls; static_options is CPU or GPU OCR, never both.
+    `user_resource`: maa-cli also loads `<config dir>/resource` (the 合成数量 page readings, DESIGN 7.1), for that run only."""
     profile: dict[str, Any] = {}
     for section in PROFILE_SECTIONS:
         values = {key: deep_copy(value) for key, value in config[section].items() if value is not None and value != ""}
@@ -23,6 +25,8 @@ def render_profile(config: dict[str, Any]) -> dict[str, Any]:
             profile[section] = values
     gpu = config["static_options"]["gpu_ocr"]
     profile["static_options"] = {"cpu_ocr": True} if gpu is None else {"gpu_ocr": gpu}
+    if user_resource:
+        profile["resource"] = {"user_resource": True}
     return profile
 
 
@@ -101,8 +105,18 @@ def render_single(config: dict[str, Any], entry: dict[str, Any], startup_first: 
     return {"client_type": config["client_type"], "tasks": entries}
 
 
-def write_run_files(paths: Paths, profile: dict[str, Any], run: dict[str, Any]) -> None:
+def write_run_files(paths: Paths, profile: dict[str, Any], run: dict[str, Any], synthesis_tasks: bytes | None = None) -> None:
+    """The profile and task file of a run; `synthesis_tasks` (DESIGN 7.1) is written into maa-cli's user resource for
+    that run and removed for every other one."""
     paths.maa_state_dir.mkdir(parents=True, exist_ok=True)
+    if synthesis_tasks is not None:
+        atomic_write_bytes(paths.synthesis_task_file, synthesis_tasks)
+    else:
+        with contextlib.suppress(FileNotFoundError):
+            paths.synthesis_task_file.unlink()
+        for directory in (paths.synthesis_task_file.parent, paths.user_resource_dir):
+            with contextlib.suppress(OSError):
+                directory.rmdir()  # only when empty
     atomic_write_json(paths.profile_json, profile)
     atomic_write_json(paths.run_json, run)
 

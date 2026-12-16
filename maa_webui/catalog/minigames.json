@@ -387,8 +387,8 @@
             "en": "Number to craft"
           },
           "help": {
-            "zh": "0：只合成游戏提示缺少的数量。填数字：逐个合成该数量的当前打开材料（不论游戏提示缺多少），缺少的下级材料也逐个加工；有原料短缺且游戏不提供加工，或没有满心情的加工站干员时停止，绝不在加工站无干员或显示「超负荷加工」时合成。",
-            "en": "0 crafts only what the game says is missing. A number crafts that many of the opened material one at a time, crafting short ingredients one at a time as well; it stops when an ingredient is short and the game does not offer to craft it, or when no workshop operator with full morale is left, and never crafts with the operator slot empty or with 超负荷加工 (overload) showing."
+            "zh": "0：只合成游戏提示缺少的数量。填数字：合成该数量的当前打开材料（不论游戏提示缺多少），缺少的下级材料也一并加工；按页面上读回的份数成批加工，读不出时逐个加工；有原料短缺且游戏不提供加工，或没有满心情的加工站干员时停止，绝不在加工站无干员或显示「超负荷加工」时合成。",
+            "en": "0 crafts only what the game says is missing. A number crafts that many of the opened material, crafting short ingredients on the way, in batches whose size is read back from the page (one at a time when it cannot be read); it stops when an ingredient is short and the game does not offer to craft it, or when no workshop operator with full morale is left, and never crafts with the operator slot empty or with 超负荷加工 (overload) showing."
           },
           "tab": "general",
           "default": 0,

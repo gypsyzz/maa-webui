@@ -118,7 +118,7 @@
   "msg.loading": "Loading…",
   "msg.network_error": "Cannot reach the server",
   "msg.saving": "Saving…",
-  "niuza.confirm_count": "It crafts {count} of the opened material, one at a time, and crafts short ingredients one at a time as well; nothing is crafted with the workshop operator slot empty or with 超负荷加工 (overload) showing.",
+  "niuza.confirm_count": "It crafts {count} of the opened material, in batches read back from the page, and crafts short ingredients as well; nothing is crafted with the workshop operator slot empty or with 超负荷加工 (overload) showing.",
   "niuza.confirm_title": "Confirm Start",
   "niuza.minimum": "Minimum requirements: {version}",
   "niuza.no_entries": "No entries.",

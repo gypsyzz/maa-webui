@@ -67,19 +67,20 @@ Set `MAA_WEBUI_HOST` to the machine's LAN address (or `0.0.0.0`) and list the `h
 
 - **Other controllers are not checked.** If another MAA (the GUI, maa-cli, a script) drives the same device at the same time, the two will interfere. When to run is your call, and that includes the timers.
 - **Shop entries spend in-game resources** (event tokens, certificates, tokens, LMD). They ask for confirmation first.
+- A run is a child process of the web service. Restarting the service ends a running task, like closing the GUI.
+- One instance is one device. For a second device, clone again, use another port, and provide your own service unit (the install script's unit name is fixed).
+- Network: apart from maa-cli's own updates, the web service requests exactly one URL, the current-event list in the table above. With automatic updates switched on, maa-cli contacts its update servers (maa-cli, MaaCore and the resource) on that schedule by itself; the option is off by default.
 
 ### Number to craft (合成数量) of missing material synthesis
 
-The default, 0, is MAA's behaviour: craft only what the game says is missing. A number from 1 to 999 crafts that many of the opened material, whatever the game says is missing, one unit at a time; short ingredients are crafted one unit at a time as well. It stops when an ingredient is short and the game does not offer to craft it (its label says 去查看 / View, not 可加工 / Craftable), or when no workshop operator with full morale is left. It never crafts with the workshop's operator slot empty or with 超负荷加工 (overload) showing, and that cannot be switched off. The log follows each unit (`crafted 3/7`, `crafted 1 of the top ingredient (depth 1)`) and says why the run ended.
+The default, 0, is MAA's behaviour: craft only what the game says is missing. A number from 1 to 999 crafts that many of the opened material, whatever the game says is missing, and crafts short ingredients on the way. Before each press of 加工 it presses + as far as the operator's morale and the units still wanted allow, reads the number back from the page (checked against the morale or 龙门币 cost) and crafts that batch; when the page cannot be read, it goes back to one unit and crafts one at a time. It stops when an ingredient is short and the game does not offer to craft it (its label says 去查看 / View, not 可加工 / Craftable), or when no workshop operator with full morale is left. It never crafts with the workshop's operator slot empty or with 超负荷加工 (overload) showing, and that cannot be switched off. The log follows each batch (`crafted 3 (6/7)`, `crafted 2 of the top ingredient (depth 1)`) and says why the run ended.
 
 MaaCore has no such option, so this is done by a small library preloaded into that one maa-cli process (`native/synthesis_count.c`), which replaces a few internal functions of MaaCore's material synthesis plugin. Therefore:
 
 - it needs Linux and a C compiler (the install script builds it, or the app does on first use);
 - it depends on MaaCore internals (written against v6.23.4). Before every run the app checks that the installed MaaCore still has those functions; when an update changes them, the option is refused with the reason, never quietly run as "only what is missing";
+- reading the page needs a maa-cli that loads a user resource (the profile key `resource.user_resource`); such a run writes a few reading regions into `data/maa/resource/`. Without it, it crafts one unit at a time;
 - 0 loads nothing and leaves MaaCore's behaviour untouched.
-- A run is a child process of the web service. Restarting the service ends a running task, like closing the GUI.
-- One instance is one device. For a second device, clone again, use another port, and provide your own service unit (the install script's unit name is fixed).
-- Network: apart from maa-cli's own updates, the web service requests exactly one URL, the current-event list in the table above. With automatic updates switched on, maa-cli contacts its update servers (maa-cli, MaaCore and the resource) on that schedule by itself; the option is off by default.
 
 ## Data directory
 

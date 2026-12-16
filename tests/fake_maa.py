@@ -50,6 +50,9 @@ def record(args: list[str]) -> None:
     if args[:1] == ["run"] and len(args) > 1:
         entry["run"] = read(config_dir / "tasks" / f"{args[1]}.json")
         entry["profile"] = read(config_dir / "profiles" / "default.json")
+        user_resource = config_dir / "resource"
+        entry["user_resource"] = sorted(str(path.relative_to(user_resource)) for path in user_resource.rglob("*") if path.is_file()) if user_resource.is_dir() else None
+        entry["MAA_WEBUI_SYNTHESIS_READINGS"] = os.environ.get("MAA_WEBUI_SYNTHESIS_READINGS")
     with open(target, "a", encoding="utf-8") as handle:
         handle.write(json.dumps(entry) + "\n")
 

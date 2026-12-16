@@ -14,20 +14,30 @@
  * - 需加工 (the missing number) and 已满足 at depth 0 follow `required`; on a recipe entered from a yellow label,
  *   `sub` decides: shortage (the number the parent's count lacks, 已满足 once covered) or badge (已满足 from the
  *   start, no number).
- * - The workshop operator: 加工 works with too little morale (超负荷加工 is shown) and with no operator at all, as in
- *   the game; every such unit is counted in `overloaded` and `no_operator`, which a correct run leaves at 0.
+ * - The workshop operator: a unit of M costs cost_<M> morale; 超负荷加工 shows while the number times that is more
+ *   than the operator's morale left. 加工 works with too little morale and with no operator at all, as in the game;
+ *   every such unit is counted in `overloaded` and `no_operator`, which a correct run leaves at 0.
+ * - Page numbers for the web UI's own tasks (native/synthesis_tasks.json): the number, its morale cost (0 with no
+ *   operator), its 龙门币 cost, the operator's morale (none with no operator), and 最少 (back to 1, or 0 when short).
+ *   With user_resource=0 the tasks are unknown: the marker answers false and a reading aborts, as MaaCore crashes.
+ *   ocr_count, ocr_cost, ocr_money, ocr_morale make readings fail: <scope>_<kind>, scope all (every reading),
+ *   raised (while the number is above 1; any reading for ocr_morale) or once (the first such reading), kind none
+ *   (nothing read), wrong (the last digit changed) or drop (the last digit missing).
  *
  * Arguments, `key=value`: required (default 3, -1 for none shown); sub (shortage or badge); arrow (0: no return
  * arrow on entered recipes); T, A, B, C, A1, A2, X (stock: default 0 for T, 1000 for the rest); need_<M> (units of
  * M per unit of its parent, default 1); craft_<M> (1: M can be crafted, default 1 for A only); operator (morale of
- * the stationed operator in units, -1 for none, default -1); spares (full-morale operators in the list, default
- * 1000); per (units each of them can make, default 1000); miss_slot (that many looks at an empty operator slot
+ * the stationed operator, -1 for none, default -1); spares (full-morale operators in the list, default 1000); per
+ * (morale of each of them, default 1000); cost_<M> (morale per unit, default 1); money_<M> (龙门币 per unit,
+ * default 0); user_resource (default 1); miss_slot (that many looks at an empty operator slot
  * miss it); cancel_after (Stop after that many units in all);
  * strings (canonical: std::string as libc++ makes it, spare: every name in the long form with spare capacity).
  *
  * Prints to stdout: the probe names that reached the original (`probe=`), report_result's argument, per material
  * the stock at the end and the units consumed and produced, every unit made as depth:material (`units=`), the
- * numbers read_number gave the loop, operator changes, overloaded and operator-less units, and the budget left.
+ * numbers read_number gave the loop, operator changes, overloaded and operator-less units, the budget left, and per
+ * task that reached the original: calls, looks (screenshots: 1 for a match, retry + 1 for none, 0 for JustReturn
+ * and after Stop) and matches (`call <name> <calls> <looks> <hits>`, `read <name> <calls>`).
  */
 
 #include <stdbool.h>
@@ -130,6 +140,11 @@ static struct {
     int overloaded;
     int no_operator;
     int units;
+    int cost[MATERIALS];
+    int money[MATERIALS];
+    bool user_resource;
+    char ocr[4][64];
+    int ocr_failed[4];
     int cancel_after;
     int missed_slot_looks;
     bool exiting;
@@ -207,7 +222,7 @@ static bool satisfied_badge(void)
 
 static bool low_mood(void)
 {
-    return page.stationed && page.count[page.depth] > page.morale;
+    return page.stationed && page.count[page.depth] * page.cost[current()] > page.morale;
 }
 
 /* InfrastProcessingTask::select_operator: keeps a stationed operator with full morale on the first pick, else
@@ -254,16 +269,21 @@ static bool craft(void)
     }
     page.stock[current()] += units;
     page.produced[current()] += units;
+    int cost = units * page.cost[current()];
     if (!page.stationed) {
         page.no_operator += units;
-    } else if (units > page.morale) {
-        page.overloaded += units - page.morale;
+    } else if (cost > page.morale) {
+        page.overloaded += units;
         page.morale = 0;
     } else {
-        page.morale -= units;
+        page.morale -= cost;
     }
     char entry[32];
-    snprintf(entry, sizeof entry, "%d:%s%s,", page.depth, material_names[current()], units > 1 ? "*n" : "");
+    if (units > 1) {
+        snprintf(entry, sizeof entry, "%d:%sx%d,", page.depth, material_names[current()], units);
+    } else {
+        snprintf(entry, sizeof entry, "%d:%s,", page.depth, material_names[current()]);
+    }
     append(page.unit_log, sizeof page.unit_log, entry);
     page.units += units;
     if (page.cancel_after > 0 && page.units >= page.cancel_after) {
@@ -273,15 +293,64 @@ static bool craft(void)
     return true;
 }
 
+/* What reached the original, per task name. */
+static struct {
+    char name[64];
+    int calls;
+    int looks;
+    int hits;
+} calls[48];
+
+static void account(const char *name, bool hit, int looks)
+{
+    for (size_t index = 0; index < sizeof calls / sizeof calls[0]; ++index) {
+        if (calls[index].name[0] == '\0') {
+            snprintf(calls[index].name, sizeof calls[index].name, "%s", name);
+        }
+        if (strcmp(calls[index].name, name) == 0) {
+            ++calls[index].calls;
+            calls[index].looks += looks;
+            calls[index].hits += hit ? 1 : 0;
+            return;
+        }
+    }
+}
+
+static bool just_return(const char *name)
+{
+    return is(name, "OpenOperatorList") || strcmp(name, "MaaWebuiSynthesisLoaded") == 0 || strcmp(name, "MaaWebuiSynthesisFewest") == 0;
+}
+
+static bool page_task(const char *name);
+
 bool run_task(void *self, const void *task_name, int retry_times)
 {
     (void)self;
-    (void)retry_times;
-    if (page.exiting) {
-        return true; /* ProcessTask: need_exit() is NodeStatus::Interrupted, which run() returns as true */
-    }
     char name[128];
     read_string(task_name, name, sizeof name);
+    bool web_task = strncmp(name, "MaaWebuiSynthesis", 17) == 0;
+    if (web_task && !page.user_resource) {
+        account(name, false, 0); /* ProcessTask: an unknown task answers false before anything else */
+        return false;
+    }
+    if (page.exiting) {
+        account(name, true, 0);
+        return true; /* ProcessTask: need_exit() is NodeStatus::Interrupted, which run() returns as true */
+    }
+    bool hit = page_task(name);
+    account(name, hit, just_return(name) ? 0 : hit ? 1 : retry_times + 1);
+    return hit;
+}
+
+static bool page_task(const char *name)
+{
+    if (strcmp(name, "MaaWebuiSynthesisLoaded") == 0) {
+        return true;
+    }
+    if (strcmp(name, "MaaWebuiSynthesisFewest") == 0) {
+        reset_count();
+        return true;
+    }
     if (is(name, "Workshop") || is(name, "OpenOperatorList") || is(name, "ReturnFromOperatorList")) {
         return true;
     }
@@ -345,12 +414,64 @@ bool run_task(void *self, const void *task_name, int retry_times)
     return false;
 }
 
+static const char *const reading_names[4] = {"MaaWebuiSynthesisCount", "MaaWebuiSynthesisMoraleCost", "MaaWebuiSynthesisMoneyCost", "MaaWebuiSynthesisMorale"};
+static int reads[4];
+
+/* A reading of the page, possibly made to fail (ocr_* arguments). */
+static struct optional_int page_reading(int which)
+{
+    struct optional_int number = {0, 0, {0, 0, 0}};
+    int count = page.count[page.depth];
+    int value;
+    switch (which) {
+    case 0:
+        value = count;
+        break;
+    case 1:
+        value = page.stationed ? count * page.cost[current()] : 0;
+        break;
+    case 2:
+        value = count * page.money[current()];
+        break;
+    default:
+        if (!page.stationed) {
+            return number;
+        }
+        value = page.morale;
+        break;
+    }
+    const char *mode = page.ocr[which];
+    bool in_scope = which == 3 || count > 1;
+    bool fails = strncmp(mode, "all_", 4) == 0 || (strncmp(mode, "raised_", 7) == 0 && in_scope) || (strncmp(mode, "once_", 5) == 0 && in_scope && page.ocr_failed[which] == 0);
+    if (fails) {
+        ++page.ocr_failed[which];
+        const char *kind = strchr(mode, '_') + 1;
+        if (strcmp(kind, "none") == 0 || (strcmp(kind, "drop") == 0 && value < 10)) {
+            return number;
+        }
+        value = strcmp(kind, "wrong") == 0 ? value - value % 10 + (value % 10 + 5) % 10 : value / 10;
+    }
+    number.value = value;
+    number.engaged = 1;
+    return number;
+}
+
 struct optional_int read_number(void *self, const void *task_name)
 {
     (void)self;
     struct optional_int number = {0, 0, {0, 0, 0}};
     char name[128];
     read_string(task_name, name, sizeof name);
+    for (int which = 0; which < 4; ++which) {
+        if (strcmp(name, reading_names[which]) == 0) {
+            if (!page.user_resource) {
+                fprintf(stderr, "fake: read_number(%s) with the task unknown: MaaCore would crash here\n", name);
+                abort();
+            }
+            ++reads[which];
+            return page_reading(which);
+        }
+    }
     int missing = missing_number();
     if (is(name, "RequiredCount") && missing >= 0) {
         number.value = missing;
@@ -535,6 +656,11 @@ static void configure(int argc, char **argv)
         page.stock[material] = material == T ? 0 : 1000;
         page.need[material] = 1;
         page.craftable[material] = material == A;
+        page.cost[material] = 1;
+    }
+    page.user_resource = true;
+    for (int which = 0; which < 4; ++which) {
+        snprintf(page.ocr[which], sizeof page.ocr[which], "ok_");
     }
     page.required = 3;
     page.arrow = true;
@@ -564,6 +690,17 @@ static void configure(int argc, char **argv)
             page.per_operator = number;
         } else if (strcmp(key, "cancel_after") == 0) {
             page.cancel_after = number;
+        } else if (strcmp(key, "user_resource") == 0) {
+            page.user_resource = number != 0;
+        } else if (strncmp(key, "ocr_", 4) == 0) {
+            static const char *const keys[4] = {"ocr_count", "ocr_cost", "ocr_money", "ocr_morale"};
+            known = false;
+            for (int which = 0; which < 4; ++which) {
+                if (strcmp(key, keys[which]) == 0 && strchr(value, '_') != NULL) {
+                    snprintf(page.ocr[which], sizeof page.ocr[which], "%s", value);
+                    known = true;
+                }
+            }
         } else if (strcmp(key, "miss_slot") == 0) {
             page.missed_slot_looks = number;
         } else if (strcmp(key, "strings") == 0) {
@@ -573,8 +710,19 @@ static void configure(int argc, char **argv)
             for (int material = 0; material < MATERIALS; ++material) {
                 char need[16];
                 char craft_key[16];
+                char cost[16];
+                char money[16];
                 snprintf(need, sizeof need, "need_%s", material_names[material]);
                 snprintf(craft_key, sizeof craft_key, "craft_%s", material_names[material]);
+                snprintf(cost, sizeof cost, "cost_%s", material_names[material]);
+                snprintf(money, sizeof money, "money_%s", material_names[material]);
+                if (strcmp(key, cost) == 0) {
+                    page.cost[material] = number;
+                    known = true;
+                } else if (strcmp(key, money) == 0) {
+                    page.money[material] = number;
+                    known = true;
+                }
                 if (strcmp(key, material_names[material]) == 0) {
                     page.stock[material] = number;
                     known = true;
@@ -640,6 +788,12 @@ int fake_run(int argc, char **argv)
     printf("no_operator=%d\n", page.no_operator);
     printf("budget=%d\n", budget);
     printf("unknown=%s\n", page.unknown);
+    for (size_t index = 0; index < sizeof calls / sizeof calls[0] && calls[index].name[0] != '\0'; ++index) {
+        printf("call %s %d %d %d\n", calls[index].name, calls[index].calls, calls[index].looks, calls[index].hits);
+    }
+    for (int which = 0; which < 4; ++which) {
+        printf("read %s %d\n", reading_names[which], reads[which]);
+    }
     fflush(stdout);
     return 0;
 }

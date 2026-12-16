@@ -3,25 +3,33 @@
  * (DESIGN section 7.1).
  *
  * MaaCore's material synthesis plugin crafts what the game says is missing. With MAA_WEBUI_SYNTHESIS_COUNT set to
- * N (1 to 999) and this object in LD_PRELOAD, it crafts N units of the opened material instead, one unit per press
- * of 加工, for as long as the ingredients and the workshop operators allow. Without the variable, or with any other
- * value, every hook only calls MaaCore's own function.
+ * N (1 to 999) and this object in LD_PRELOAD, it crafts N units of the opened material instead, for as long as the
+ * ingredients and the workshop operators allow: in batches whose size it reads back from the page when the web
+ * UI's task file is loaded (MAA_WEBUI_SYNTHESIS_READINGS, native/synthesis_tasks.json), else one unit per press of
+ * 加工. Without the count variable, or with any other value, every hook only calls MaaCore's own function.
  *
  * libMaaCore.so exports the plugin's member functions and calls them through its PLT, so the definitions below
  * (same mangled names) take their place; the originals are looked up in libMaaCore.so itself. While N is set, the
  * game's missing number (需加工) and its 已满足 badge are ignored at every depth:
- *   - read_number(RequiredCount): 1, so every press of 加工 makes exactly one unit (craft_batch).
- *   - run_task(Satisfied): at depth 0 true once N units are crafted; deeper, true once this recipe has made its
- *     one unit. Entering an ingredient's recipe therefore crafts one unit of it and returns to the parent.
+ *   - read_number(RequiredCount): 1, so the plugin's own steps (operator choice, overload check) always deal with
+ *     one unit (craft_batch); a batch is made only in the hook's last step before 加工 (raise_count).
+ *   - run_task(Satisfied): at depth 0 true once N units are crafted; deeper, true once this recipe has made one
+ *     batch. Entering an ingredient's recipe therefore crafts one batch of it and returns to the parent.
  *   - run_task(Ingredient1Available), the first ingredient request of a loop round, at every depth: the hook gets
  *     the ingredients ready itself (prepare_ingredients). It looks at the three labels for a grey 去查看 (the run
- *     ends, on_grey_ingredient), else enters the first yellow 可加工 one and crafts one unit of it one level down,
+ *     ends, on_grey_ingredient), else enters the first yellow 可加工 one and crafts one batch of it one level down,
  *     and again until no label is yellow. The round's six ingredient requests then answer false, so the plugin goes
  *     on to the operator and 加工. (The plugin itself looks at each ingredient once per round, so a recipe that
  *     needs 4 of something with 2 in stock would not be covered by one unit.)
- *   - run_task(Start): the original, counted when it went through; refused when it would make more than asked or
- *     when the operator slot is empty (start_craft: never a unit without an operator or with 超负荷加工).
- *   - run_task(Increase): refused, every batch is one unit.
+ *   - run_task(LowMood): the plugin's look before it chooses an operator takes 2 looks (a miss is caught by the
+ *     last one); its last look before 加工 takes 2 only when the page reads morale left >= the cost of the unit,
+ *     else its own 6 (final_mood_check).
+ *   - run_task(Start): refused when it would make more than asked or when the operator slot is empty; else, with
+ *     page readings, the batch is raised (raise_count): + up to k - 1 times, k = min(units still wanted, units the
+ *     operator's morale covers), the number on the page read back and cross-checked against the morale cost (or
+ *     the 龙门币 cost), 超负荷加工 checked again and the batch lowered until it is gone; then the original 加工,
+ *     counted with the number read, never the number asked for. Never a unit without an operator or overloaded.
+ *   - run_task(Increase): refused when the plugin asks; the hook presses + itself.
  *   - run_task(HasParent): the original; when the return arrow is not found, the run ends with that reason.
  *   - synthesize_material: keeps the depth and the arguments for the nested calls; depth 0 starts a new count and
  *     lends its operation budget, which every unit of the opened material refills, so a long run is not cut off
@@ -59,11 +67,31 @@
 #define EXPORT __attribute__((visibility("default")))
 
 #define COUNT_VARIABLE "MAA_WEBUI_SYNTHESIS_COUNT"
+/* Set by the web UI when it rendered native/synthesis_tasks.json into maa-cli's user resource for this run. */
+#define READINGS_VARIABLE "MAA_WEBUI_SYNTHESIS_READINGS"
+/* An operator's morale is at most 24; a reading above that is a misreading. */
+#define MORALE_MAX 24
+/* Failed page readings (each after one retry) after which the rest of the run crafts one unit per press. */
+#define READING_FAILURES_MAX 2
 #define COUNT_MAX 999
 #define CORE_LIBRARY "libMaaCore.so"
 /* Units of one ingredient crafted for one unit of its parent before the hook gives up: recipes need single-digit
    amounts, so an ingredient still short after this many is not getting closer. */
 #define INGREDIENT_CRAFTS_MAX 9
+
+/* The web UI's own tasks (native/synthesis_tasks.json, loaded as maa-cli's user resource): a marker that tells they
+   are loaded, the page's numbers (NumberOcrReplace regions) and the 最少 button. read_number with a task MaaCore does
+   not know would crash it, so the readings are used only after the marker answered. */
+#define TASK_LOADED "MaaWebuiSynthesisLoaded"
+#define TASK_FEWEST "MaaWebuiSynthesisFewest"
+enum reading {
+    READ_COUNT,       /* the selected number, large yellow digits */
+    READ_MORALE_COST, /* morale the selection costs (white, on red when overloaded) */
+    READ_MONEY_COST,  /* 龙门币 the selection costs (blue; 0 for some recipes) */
+    READ_MORALE,      /* the stationed operator's morale left, "16/24" reads 16 */
+    READINGS,
+};
+static const char *const reading_names[READINGS] = {"MaaWebuiSynthesisCount", "MaaWebuiSynthesisMoraleCost", "MaaWebuiSynthesisMoneyCost", "MaaWebuiSynthesisMorale"};
 
 /* asst::MaterialSynthesisTaskPlugin members. The web UI's compatibility check looks for the same four names
    (maa_webui/synthesis.py, REQUIRED_SYMBOLS). */
@@ -146,6 +174,8 @@ enum task {
     TASK_START,
     TASK_INCREASE,
     TASK_HAS_PARENT,
+    TASK_NO_OPERATOR,
+    TASK_LOW_MOOD,
     TASK_INGREDIENT_AVAILABLE,
     TASK_INGREDIENT_UNAVAILABLE,
 };
@@ -180,6 +210,12 @@ static enum task classify(const void *name, int *ingredient)
     }
     if (text_is(text, TASK_PREFIX "HasParent")) {
         return TASK_HAS_PARENT;
+    }
+    if (text_is(text, TASK_PREFIX "NoOperator")) {
+        return TASK_NO_OPERATOR;
+    }
+    if (text_is(text, TASK_PREFIX "LowMood")) {
+        return TASK_LOW_MOOD;
     }
     for (int index = 0; index < 3; ++index) {
         if (text_is(text, available_names[index])) {
@@ -334,6 +370,7 @@ static struct {
     bool read;
     bool invalid;
     bool warned;
+    bool readings; /* READINGS_VARIABLE is 1 */
     int target;
 } setting;
 
@@ -342,9 +379,20 @@ static int target_count(void)
     if (!setting.read) {
         setting.read = true;
         setting.target = parse_count(getenv(COUNT_VARIABLE), &setting.invalid);
+        const char *readings = getenv(READINGS_VARIABLE);
+        setting.readings = readings != NULL && strcmp(readings, "1") == 0;
     }
     return setting.target;
 }
+
+/* The page read at a number of 1, before the last overload look of a unit: valid for that unit only. */
+struct unit_readings {
+    bool valid;     /* count 1 and its morale cost read */
+    int cost1;      /* morale cost of one unit */
+    int money1;     /* 龙门币 cost of one unit, 0 when none or not read */
+    bool morale_ok; /* morale read */
+    int morale;     /* the operator's morale left */
+};
 
 /* One call of synthesize_material: its arguments (for the nested calls the hook makes) and what it has done. */
 struct frame {
@@ -358,6 +406,8 @@ struct frame {
     int position;   /* the parent's ingredient this recipe was entered from (1 to 3), 0 when not known */
     int made;       /* units this call crafted */
     bool answered;  /* this loop round's ingredients are ready; its ingredient requests answer false */
+    bool before_choice; /* the plugin's next LowMood request is its look before choosing an operator */
+    struct unit_readings unit;
 };
 
 /* Why the hook ended a run (printed by report_result). */
@@ -369,6 +419,8 @@ enum stop_reason {
     STOP_NO_PARENT,   /* the return arrow to the parent recipe was not found */
     STOP_REFUSED,     /* MaaCore asked for a step that would make more than one unit */
     STOP_EMPTY_SLOT,  /* the workshop operator slot was empty right before 加工 */
+    STOP_UNREADABLE,  /* after + the number on the page could not be read back, nor confirmed back at one */
+    STOP_OVERLOAD,    /* 超负荷加工 still showed with one unit selected right before 加工 */
 };
 
 /* One run of the plugin, from depth 0 starting to report_result. The plugin runs on one MaaCore task thread, so
@@ -387,6 +439,8 @@ static struct {
     int stop_depth;
     int stop_position;
     char stop_detail[200];
+    int readings;            /* page readings: 0 not tried yet, 1 available, -1 not for this run */
+    int reading_failures;
 } run;
 
 static bool active(void)
@@ -408,9 +462,9 @@ static void stop_run(enum stop_reason reason, int result, int position, const ch
     snprintf(run.stop_detail, sizeof run.stop_detail, "%s", detail != NULL ? detail : "");
 }
 
-/* How many units one press of 加工 makes: always 1. The plugin presses + (number - 1) times and takes every press
-   as done, but + does nothing (a 材料不足 toast) when the ingredients do not cover one more, so only a batch of one
-   is counted exactly. Batching would change this function and should then read the selected number back. */
+/* The number the plugin gets: always 1. The plugin presses + (number - 1) times and takes every press as done, but
+   + does nothing (a 材料不足 toast) when the ingredients do not cover one more; so the plugin's own steps deal with
+   one unit, and the hook makes the batch itself, from what it reads back (raise_count). */
 static int craft_batch(int remaining)
 {
     return remaining > 0 ? 1 : 0;
@@ -433,6 +487,12 @@ static enum grey_action on_grey_ingredient(int depth, int ingredient)
 static struct libcxx_string available_strings[3];
 static struct libcxx_string unavailable_strings[3];
 static struct libcxx_string no_operator_string;
+static struct libcxx_string low_mood_string;
+static struct libcxx_string increase_string;
+static struct libcxx_string decrease_string;
+static struct libcxx_string loaded_string;
+static struct libcxx_string fewest_string;
+static struct libcxx_string reading_strings[READINGS];
 
 static void make_strings(void)
 {
@@ -443,8 +503,162 @@ static void make_strings(void)
             make_long_string(&unavailable_strings[index], unavailable_names[index]);
         }
         make_long_string(&no_operator_string, TASK_PREFIX "NoOperator");
+        make_long_string(&low_mood_string, TASK_PREFIX "LowMood");
+        make_long_string(&increase_string, TASK_PREFIX "Increase");
+        make_long_string(&decrease_string, TASK_PREFIX "Decrease");
+        make_long_string(&loaded_string, TASK_LOADED);
+        make_long_string(&fewest_string, TASK_FEWEST);
+        for (int index = 0; index < READINGS; ++index) {
+            make_long_string(&reading_strings[index], reading_names[index]);
+        }
         made = true;
     }
+}
+
+/* Page readings ----------------------------------------------------------------------------------------------- */
+
+/* Whether the web UI's tasks are loaded: asked once per run, through the marker task (an unknown task makes the
+   original run_task answer false, also after Stop, before anything else; a known JustReturn task answers true). */
+static bool readings_on(struct frame *frame)
+{
+    if (run.readings == 0) {
+        run.readings = -1;
+        if (setting.readings) {
+            make_strings();
+            if (core.run_task(frame->self, &loaded_string, 0)) {
+                run.readings = 1;
+            } else {
+                say("WARN", "the web UI's page readings are not loaded; one unit per press of 加工");
+            }
+        }
+    }
+    return run.readings > 0;
+}
+
+static void reading_failed(void)
+{
+    if (++run.reading_failures >= READING_FAILURES_MAX && run.readings > 0) {
+        run.readings = -1;
+        say("WARN", "the page's numbers could not be read %d times; one unit per press of 加工 from now on", READING_FAILURES_MAX);
+    }
+}
+
+static bool read_value(struct frame *frame, enum reading which, int *value)
+{
+    struct optional_int number = core.read_number(frame->self, &reading_strings[which]);
+    if (!number.engaged) {
+        return false;
+    }
+    *value = number.value;
+    return true;
+}
+
+/* Before the last overload look of a unit: the number (must be 1), its morale and 龙门币 cost, and the operator's
+   morale; each read once more when missing or out of range. */
+static void read_unit(struct frame *frame)
+{
+    struct unit_readings *unit = &frame->unit;
+    memset(unit, 0, sizeof *unit);
+    if (!readings_on(frame)) {
+        return;
+    }
+    for (int attempt = 0; attempt < 2 && !unit->valid; ++attempt) {
+        int count = 0;
+        int cost = 0;
+        if (read_value(frame, READ_COUNT, &count) && count == 1 && read_value(frame, READ_MORALE_COST, &cost) && cost >= 1 && cost <= MORALE_MAX) {
+            int money = 0;
+            unit->cost1 = cost;
+            unit->money1 = read_value(frame, READ_MONEY_COST, &money) && money > 0 ? money : 0;
+            unit->valid = true;
+        }
+    }
+    if (!unit->valid) {
+        reading_failed();
+        return;
+    }
+    for (int attempt = 0; attempt < 2 && !unit->morale_ok; ++attempt) {
+        int morale = 0;
+        if (read_value(frame, READ_MORALE, &morale) && morale >= 0 && morale <= MORALE_MAX) {
+            unit->morale = morale;
+            unit->morale_ok = true;
+        }
+    }
+    if (!unit->morale_ok) {
+        reading_failed();
+    }
+}
+
+/* The number on the page, accepted only when it is from 1 to `most` and the morale cost read at it is the cost of
+   one unit times it (or the 龙门币 cost is, when that is not 0); read once more, else -1. Never guessed. */
+static int confirmed_count(struct frame *frame, int most)
+{
+    for (int attempt = 0; attempt < 2; ++attempt) {
+        int count = 0;
+        int cost = 0;
+        int money = 0;
+        if (!read_value(frame, READ_COUNT, &count) || count < 1 || count > most) {
+            continue;
+        }
+        if (read_value(frame, READ_MORALE_COST, &cost) && cost == frame->unit.cost1 * count) {
+            return count;
+        }
+        if (frame->unit.money1 > 0 && read_value(frame, READ_MONEY_COST, &money) && money == frame->unit.money1 * count) {
+            return count;
+        }
+    }
+    reading_failed();
+    return -1;
+}
+
+/* Back to one unit after a reading that did not fit, so the number on the page is not known: 最少, then one unit
+   must be read and confirmed, or the run ends without crafting. */
+static int back_to_one(struct frame *frame)
+{
+    core.run_task(frame->self, &fewest_string, 0);
+    if (confirmed_count(frame, 1) == 1) {
+        say("INFO", "the number on the page did not read back as expected; back to one unit (depth %d)", frame->depth);
+        return 1;
+    }
+    stop_run(STOP_UNREADABLE, RESULT_NAVIGATION_FAILED, 0, NULL);
+    return 0;
+}
+
+/* The overload look for `count` units: 2 looks when the page read morale left >= their cost, else 6. */
+static int overload_retry(struct frame *frame, int count, int retry_times)
+{
+    const struct unit_readings *unit = &frame->unit;
+    if (unit->valid && unit->morale_ok && unit->morale >= unit->cost1 * count && retry_times > 1) {
+        return 1;
+    }
+    return retry_times > 5 ? retry_times : 5;
+}
+
+/* Raises the selection from one unit towards `most` (> 1) before 加工 and returns the number on the page, confirmed
+   by reading; 0 when the run must end without crafting. + beyond what the ingredients cover does nothing (a 材料不足
+   toast), so fewer than asked is normal. When 超负荷加工 shows, the selection goes down until it is gone. */
+static int raise_count(struct frame *frame, int most)
+{
+    int presses = 0;
+    while (presses < most - 1 && core.run_task(frame->self, &increase_string, 0)) {
+        ++presses;
+    }
+    int count = confirmed_count(frame, most);
+    if (count < 0) {
+        return back_to_one(frame);
+    }
+    while (core.run_task(frame->self, &low_mood_string, overload_retry(frame, count, 5))) {
+        if (count <= 1) {
+            stop_run(STOP_OVERLOAD, RESULT_OPERATOR_UNAVAILABLE, 0, NULL);
+            return 0;
+        }
+        core.run_task(frame->self, &decrease_string, 2);
+        int lower = confirmed_count(frame, count - 1);
+        if (lower < 0) {
+            return back_to_one(frame);
+        }
+        count = lower;
+    }
+    return count;
 }
 
 EXPORT int hook_synthesize_material(void *self, int depth, void *material_stack, int *operation_budget, void *processing_task, bool *operator_selection_initialized) __asm__(NAME_SYNTHESIZE);
@@ -480,7 +694,7 @@ static bool prepare_ingredients(struct frame *frame)
         }
         if (crafted[entered - 1] >= INGREDIENT_CRAFTS_MAX) {
             char detail[120];
-            snprintf(detail, sizeof detail, "still short after %d units of it were crafted for one unit of its parent", INGREDIENT_CRAFTS_MAX);
+            snprintf(detail, sizeof detail, "still short after %d batches of it were crafted for one unit of its parent", INGREDIENT_CRAFTS_MAX);
             stop_run(STOP_NO_PROGRESS, RESULT_INSUFFICIENT_RESOURCES, entered, detail);
             return true;
         }
@@ -494,11 +708,15 @@ static bool prepare_ingredients(struct frame *frame)
     }
 }
 
-/* 加工: one unit, counted when MaaCore saw it through (the obtained-items screen and back to the workshop page).
-   At depth 0 never more than N in all, and each unit refills the operation budget; deeper, one unit per call.
+/* 加工: one batch, counted when MaaCore saw it through (the obtained-items screen and back to the workshop page),
+   with the number read on the page. At depth 0 never more than N in all, and each batch refills the operation
+   budget; deeper, one batch per call. Units still wanted are N minus the units crafted, at every depth: a frame
+   below depth 0 makes one batch and returns, so its parent's wish is the opened material's; and an ingredient is
+   entered only while short for one unit of its parent (stock s < need q), so s + W units never exceed the q * W
+   that W parent units need, as long as a craft yields one unit (MaaCore's plugin assumes the same).
    Never with an empty operator slot or with 超负荷加工 showing, at any depth: the plugin's last step before this
-   is always a LowMood check (six looks when negative) taken after any change of operator, and a unit is one, so
-   超负荷加工 is covered. Its only empty-slot look is a single one at the start of the operator step; when that
+   is always a LowMood check taken after any change of operator, for one unit, and a raised batch is checked again
+   (raise_count). The plugin's only empty-slot look is a single one at the start of the operator step; when that
    misses and no full-morale operator can be picked, it keeps "the current operator", which is none. So one more
    look here (one screenshot; its tap on a match opens the operator list, and the run ends there). */
 static bool start_craft(struct frame *frame, const void *name, int retry_times)
@@ -514,27 +732,54 @@ static bool start_craft(struct frame *frame, const void *name, int retry_times)
         stop_run(STOP_EMPTY_SLOT, RESULT_OPERATOR_UNAVAILABLE, 0, NULL);
         return false;
     }
+    int units = 1;
+    const struct unit_readings *unit = &frame->unit;
+    int wanted = target - run.crafted;
+    if (wanted > 1 && unit->valid && unit->morale_ok && run.readings > 0) {
+        int most = unit->morale / unit->cost1;
+        most = most < wanted ? most : wanted;
+        if (most > 1) {
+            units = raise_count(frame, most);
+            if (units <= 0) {
+                return false;
+            }
+        }
+    }
+    frame->unit.valid = false; /* read again for the next unit */
     bool done = core.run_task(frame->self, name, retry_times);
     if (!done) {
         run.batch = 0;
         return false;
     }
     if (frame->depth == 0) {
-        run.crafted += run.batch;
+        run.crafted += units;
         run.batch = 0;
         if (run.budget != NULL) {
             *run.budget = run.budget_full;
         }
-        say("INFO", "crafted %d/%d", run.crafted, target);
+        say("INFO", "crafted %d (%d/%d)", units, run.crafted, target);
     } else {
-        ++frame->made;
+        frame->made += units;
         if (frame->position > 0) {
-            say("INFO", "crafted 1 of the %s ingredient (depth %d)", position_name(frame->position), frame->depth);
+            say("INFO", "crafted %d of the %s ingredient (depth %d)", units, position_name(frame->position), frame->depth);
         } else {
-            say("INFO", "crafted 1 ingredient (depth %d)", frame->depth);
+            say("INFO", "crafted %d ingredient%s (depth %d)", units, units == 1 ? "" : "s", frame->depth);
         }
     }
     return true;
+}
+
+/* The plugin's LowMood requests: the look before it chooses an operator takes 2 looks (a miss there is caught by
+   the last one, which ends the run instead of changing the operator); the last look before 加工 takes 2 only when
+   the page read morale left >= the cost of one unit, else the plugin's own 6. */
+static bool mood_check(struct frame *frame, const void *name, int retry_times)
+{
+    if (frame->before_choice) {
+        frame->before_choice = false;
+        return core.run_task(frame->self, name, retry_times > 1 ? 1 : retry_times);
+    }
+    read_unit(frame);
+    return core.run_task(frame->self, name, overload_retry(frame, 1, retry_times));
 }
 
 /* The hooks ----------------------------------------------------------------------------------------------------- */
@@ -561,7 +806,7 @@ int hook_synthesize_material(void *self, int depth, void *material_stack, int *o
         run.started = true;
         run.budget = operation_budget;
         run.budget_full = operation_budget != NULL ? *operation_budget : 0;
-        say("INFO", "crafting %d of the opened material, one unit at a time", target);
+        say("INFO", "crafting %d of the opened material, %s", target, setting.readings ? "in batches read back from the page" : "one unit at a time");
     } else if (run.stop != STOP_NONE) {
         return run.stop_result; /* the plugin passes the reason up (see prepare_ingredients) */
     }
@@ -652,10 +897,20 @@ bool hook_run_task(void *self, const void *task_name, int retry_times)
         break;
     case TASK_INCREASE:
         if (run.stop == STOP_NONE) {
-            say("ERROR", "refused to press + at depth %d: every batch is one unit (MaaCore changed?)", frame->depth);
+            say("ERROR", "refused to press + for MaaCore at depth %d: the hook makes the batches (MaaCore changed?)", frame->depth);
             stop_run(STOP_REFUSED, RESULT_NAVIGATION_FAILED, 0, NULL);
         }
         return false;
+    case TASK_NO_OPERATOR: {
+        bool empty = core.run_task(self, task_name, retry_times);
+        frame->before_choice = !empty; /* with an operator stationed, the plugin's next request is LowMood */
+        return empty;
+    }
+    case TASK_LOW_MOOD:
+        if (run.stop != STOP_NONE) {
+            return true;
+        }
+        return mood_check(frame, task_name, retry_times);
     case TASK_START:
         if (run.stop != STOP_NONE) {
             return false;
@@ -692,6 +947,12 @@ static void say_stop_detail(void)
     case STOP_EMPTY_SLOT:
         say("WARN", "%s: the workshop operator slot was empty right before 加工; nothing is crafted without an operator", where);
         break;
+    case STOP_UNREADABLE:
+        say("WARN", "%s: after + the number on the page could not be read back, nor confirmed back at one unit; nothing more is crafted", where);
+        break;
+    case STOP_OVERLOAD:
+        say("WARN", "%s: 超负荷加工 still showed with one unit selected right before 加工; nothing is crafted overloaded", where);
+        break;
     case STOP_NONE:
     case STOP_RESULT:
     case STOP_REFUSED:
@@ -716,6 +977,10 @@ void hook_report_result(void *self, int result)
             say("WARN", "stopped after %d/%d: could not return to the parent recipe", crafted, target);
         } else if (run.stop == STOP_EMPTY_SLOT) {
             say("WARN", "stopped after %d/%d: no workshop operator with full morale is left (the slot is empty)", crafted, target);
+        } else if (run.stop == STOP_UNREADABLE) {
+            say("WARN", "stopped after %d/%d: the number on the page could not be read", crafted, target);
+        } else if (run.stop == STOP_OVERLOAD) {
+            say("WARN", "stopped after %d/%d: no workshop operator with full morale is left (overloaded)", crafted, target);
         } else if (run.stop == STOP_REFUSED) {
             say("WARN", "stopped after %d/%d: refused a step that would craft more than asked", crafted, target);
         } else {

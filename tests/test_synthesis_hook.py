@@ -1,5 +1,8 @@
 """native/synthesis_count.c against a fake libMaaCore.so (tests/fake_maacore.c), loaded the way maa-cli loads MaaCore (DESIGN 7.1).
 
+Without page readings the hook crafts one unit per press of 加工; with them (MAA_WEBUI_SYNTHESIS_READINGS=1 and the
+web UI's tasks known to the fake) it crafts batches it reads back from the page.
+
 Needs a C compiler (`$CC`, else `cc`); skipped without one. Nothing here touches a device or the installed MaaCore.
 """
 
@@ -22,6 +25,9 @@ STRICT = ["-Wall", "-Wextra", "-Werror"]
 PROBES = "Begin|MiniGame@Synthesis@Cut|MiniGame@Synthesis@Long|MiniGame@MaterialSynthesis@Material|"
 # The user's page: 7 wanted, the game asks for 2, the top ingredient at 5/1, the other two ample (the lower right needs 2 a unit).
 USER_PAGE = ("required=2", "A=5", "B=29", "C=27", "need_C=2", "sub=badge", "A1=100", "A2=100")
+# The same page with the device's morale: 24 an operator, 8 a unit of the opened material, 4 a unit of the top ingredient.
+DEVICE_PAGE = (*USER_PAGE, "per=24", "cost_T=8", "cost_A=4", "money_T=400", "money_A=200")
+READINGS = ("MaaWebuiSynthesisCount", "MaaWebuiSynthesisMoraleCost", "MaaWebuiSynthesisMoneyCost", "MaaWebuiSynthesisMorale")
 
 
 def compile_c(*args: str) -> None:
@@ -35,7 +41,17 @@ class Outcome:
 
     def __init__(self, stdout: str, stderr: str) -> None:
         self.values: dict[str, str] = {}
+        self.calls: dict[str, tuple[int, int, int]] = {}
+        self.reads: dict[str, int] = {}
         for line in stdout.splitlines():
+            if line.startswith("call "):
+                _, name, calls, looks, hits = line.split()
+                self.calls[name.removeprefix("MiniGame@MaterialSynthesis@")] = (int(calls), int(looks), int(hits))
+                continue
+            if line.startswith("read "):
+                _, name, reads = line.split()
+                self.reads[name.removeprefix("MaaWebuiSynthesis")] = int(reads)
+                continue
             key, _, value = line.partition("=")
             self.values[key] = value
         self.stdout = stdout
@@ -62,6 +78,13 @@ class Outcome:
     def number(self, key: str) -> int:
         return int(self.values[key])
 
+    def presses(self, task: str) -> int:
+        """Matches of a task that reached MaaCore (a press, for + / - / 加工 / 最少)."""
+        return self.calls.get(task, (0, 0, 0))[2]
+
+    def looks(self, task: str) -> int:
+        return self.calls.get(task, (0, 0, 0))[1]
+
 
 @unittest.skipUnless(HAVE_CC, f"no C compiler ({CC[0]})")
 class SynthesisHookTest(unittest.TestCase):
@@ -81,18 +104,23 @@ class SynthesisHookTest(unittest.TestCase):
         compile_c(*fake, "-Wl,-soname,libOther.so", "-o", str(cls.tmp / "other" / "libMaaCore.so"), str(TESTS_DIR / "fake_maacore.c"))
         compile_c(*STRICT, "-o", str(cls.tmp / "driver"), str(TESTS_DIR / "fake_maacore_driver.c"), "-ldl")
 
-    def play(self, *page: str, count: str | None = None, hook: bool = True, library: str = "core") -> Outcome:
-        env = {key: value for key, value in os.environ.items() if key not in ("LD_PRELOAD", "MAA_WEBUI_SYNTHESIS_COUNT")}
+    def play(self, *page: str, count: str | None = None, hook: bool = True, library: str = "core", readings: bool = False) -> Outcome:
+        env = {key: value for key, value in os.environ.items() if key not in ("LD_PRELOAD", "MAA_WEBUI_SYNTHESIS_COUNT", "MAA_WEBUI_SYNTHESIS_READINGS")}
         if hook:
             env["LD_PRELOAD"] = str(self.tmp / "synthesis_count.so")
         if count is not None:
             env["MAA_WEBUI_SYNTHESIS_COUNT"] = count
+        if readings:
+            env["MAA_WEBUI_SYNTHESIS_READINGS"] = "1"
         result = subprocess.run([str(self.tmp / "driver"), str(self.tmp / library / "libMaaCore.so"), *page], env=env, capture_output=True, text=True, timeout=60)
         self.assertEqual(result.returncode, 0, result.stderr)
         outcome = Outcome(result.stdout, result.stderr)
         if library == "core":
             self.assertEqual(outcome.values["probe"], PROBES, "names of both std::string forms reach the original unchanged")
         self.assertEqual(outcome.values["unknown"], "", "the loop only used the plugin's own task names")
+        if not readings:
+            self.assertEqual(sum(outcome.reads.values()), 0, "no page reading without MAA_WEBUI_SYNTHESIS_READINGS")
+            self.assertNotIn("MaaWebuiSynthesisLoaded", outcome.calls)
         # The hard rule: never a unit with an empty operator slot or with 超负荷加工 showing, at any depth.
         self.assertEqual(outcome.number("overloaded"), 0, "a unit was crafted with 超负荷加工 showing")
         if hook or "miss_slot" not in " ".join(page):
@@ -101,7 +129,10 @@ class SynthesisHookTest(unittest.TestCase):
 
     def assert_progress(self, outcome: Outcome, crafted: int, target: int) -> None:
         self.assertEqual(outcome.lines[0], f"synthesis count: crafting {target} of the opened material, one unit at a time")
-        self.assertEqual([line for line in outcome.lines if "/" in line and line.startswith("synthesis count: crafted ")], [f"synthesis count: crafted {index}/{target}" for index in range(1, crafted + 1)])
+        self.assertEqual([line for line in outcome.lines if "/" in line and line.startswith("synthesis count: crafted ")], [f"synthesis count: crafted 1 ({index}/{target})" for index in range(1, crafted + 1)])
+
+    def progress(self, outcome: Outcome) -> list[str]:
+        return [line.removeprefix("synthesis count: ") for line in outcome.lines if line.startswith("synthesis count: crafted ")]
 
     # The user's case and the game's own markers ------------------------------------------------------------------
 
@@ -117,10 +148,11 @@ class SynthesisHookTest(unittest.TestCase):
         self.assertEqual(outcome.units, ["0:T"] * 5 + ["1:A", "0:T", "1:A", "0:T"])
         self.assert_progress(outcome, 7, 7)
         self.assertEqual(outcome.lines.count("synthesis count: crafted 1 of the top ingredient (depth 1)"), 2)
+        self.assertEqual(outcome.presses("Start"), 9)
         self.assertEqual(outcome.lines[-1], "synthesis count: done: crafted 7/7")
         # Without the hook the same page makes the game's 2, in one batch.
         plain = self.play(*USER_PAGE, hook=False)
-        self.assertEqual((plain.material("T"), plain.units, plain.stderr), ((2, 0, 2), ["0:T*n"], ""))
+        self.assertEqual((plain.material("T"), plain.units, plain.stderr), ((2, 0, 2), ["0:Tx2"], ""))
 
     def test_badge_from_the_start_and_no_number(self) -> None:
         for required, plain_result in (("0", 0), ("-1", 3)):
@@ -193,7 +225,7 @@ class SynthesisHookTest(unittest.TestCase):
         outcome = self.play("A=0", "need_A=12", count="3")
         self.assertEqual(outcome.reported, 1)
         self.assertEqual((outcome.material("T"), outcome.material("A")), ((0, 0, 0), (9, 0, 9)))
-        self.assertEqual(outcome.lines[-2], "synthesis count: depth 0 (the opened material): the top ingredient is still short after 9 units of it were crafted for one unit of its parent")
+        self.assertEqual(outcome.lines[-2], "synthesis count: depth 0 (the opened material): the top ingredient is still short after 9 batches of it were crafted for one unit of its parent")
         self.assertEqual(outcome.lines[-1], "synthesis count: stopped after 0/3: an ingredient stayed short")
 
     def test_no_return_arrow(self) -> None:
@@ -252,6 +284,103 @@ class SynthesisHookTest(unittest.TestCase):
         outcome = self.play("cancel_after=3", count="5")
         self.assertEqual((outcome.result, outcome.reported, outcome.material("T")), (5, None, (3, 0, 3)))
         self.assertEqual(outcome.lines[-1], "synthesis count: cancelled after 3/5")
+
+    # Batches read back from the page ---------------------------------------------------------------------------
+
+    def test_device_page_in_batches(self) -> None:
+        outcome = self.play(*DEVICE_PAGE, count="7", readings=True)
+        self.assertEqual(outcome.reported, 0)
+        self.assertEqual(outcome.units, ["0:Tx3", "0:Tx2", "1:Ax2", "0:Tx2"])
+        self.assertEqual(self.progress(outcome), ["crafted 3 (3/7)", "crafted 2 (5/7)", "crafted 2 of the top ingredient (depth 1)", "crafted 2 (7/7)"])
+        self.assertEqual(outcome.lines[0], "synthesis count: crafting 7 of the opened material, in batches read back from the page")
+        self.assertEqual(outcome.lines[-1], "synthesis count: done: crafted 7/7")
+        self.assertEqual((outcome.material("T"), outcome.material("A"), outcome.material("B"), outcome.material("C"), outcome.material("A1"), outcome.material("A2")), ((7, 0, 7), (0, 7, 2), (22, 7, 0), (13, 14, 0), (98, 2, 0), (98, 2, 0)))
+        # 4 presses of 加工 instead of 9, the same 3 operator choices, 20 overload looks instead of 68 (92 before the look before
+        # choosing an operator went from 6 to 2).
+        self.assertEqual((outcome.presses("Start"), outcome.presses("Increase"), outcome.presses("Decrease"), outcome.number("operator_changes")), (4, 6, 0, 3))
+        self.assertEqual(outcome.looks("LowMood"), 20)
+        self.assertEqual(outcome.reads, {"Count": 8, "MoraleCost": 8, "MoneyCost": 4, "Morale": 4})
+        self.assertEqual(outcome.calls["MaaWebuiSynthesisLoaded"], (1, 0, 1), "the marker is asked once per run")
+        one_at_a_time = self.play(*DEVICE_PAGE, count="7")
+        self.assertEqual((one_at_a_time.presses("Start"), one_at_a_time.looks("LowMood"), one_at_a_time.number("operator_changes")), (9, 68, 3))
+
+    def test_one_batch_when_morale_covers_all(self) -> None:
+        outcome = self.play("per=24", "cost_T=1", count="5", readings=True)
+        self.assertEqual((outcome.units, outcome.presses("Increase"), outcome.presses("Start")), (["0:Tx5"], 4, 1))
+        self.assertEqual(outcome.material("T"), (5, 0, 5), "never more than N")
+
+    def test_last_unit_reads_but_does_not_raise(self) -> None:
+        outcome = self.play("per=24", "cost_T=8", count="1", readings=True)
+        self.assertEqual((outcome.units, outcome.presses("Increase"), outcome.looks("LowMood")), (["0:T"], 0, 2))
+        self.assertEqual(outcome.reads, {"Count": 1, "MoraleCost": 1, "MoneyCost": 1, "Morale": 1})
+
+    def test_batches_until_the_operators_run_out(self) -> None:
+        outcome = self.play("spares=2", "per=24", "cost_T=8", count="20", readings=True)
+        self.assertEqual((outcome.reported, outcome.units), (2, ["0:Tx3", "0:Tx3"]))
+        self.assertEqual(outcome.lines[-1], "synthesis count: stopped after 6/20: no workshop operator with full morale is left")
+
+    def test_operator_runs_out_inside_depth_1(self) -> None:
+        outcome = self.play("A=0", "spares=1", "per=12", "cost_A=4", "cost_T=8", count="5", readings=True)
+        self.assertEqual((outcome.reported, outcome.units, outcome.material("T")), (2, ["1:Ax3"], (0, 0, 0)))
+
+    def test_batches_two_levels_down(self) -> None:
+        outcome = self.play("A=0", "A1=0", "craft_A1=1", "need_A1=2", "X=100", "per=24", count="2", readings=True)
+        self.assertEqual(outcome.reported, 0)
+        # Depth 2 makes at most the units still wanted (2), which covers one unit of A; + for a second A only toasts.
+        self.assertEqual(outcome.units, ["2:A1x2", "1:A", "0:T", "2:A1", "2:A1", "1:A", "0:T"])
+        self.assertEqual((outcome.material("T"), outcome.material("A"), outcome.material("A1"), outcome.material("X")), ((2, 0, 2), (0, 2, 2), (0, 4, 4), (96, 4, 0)))
+
+    def test_cancelled_after_a_batch(self) -> None:
+        outcome = self.play(*DEVICE_PAGE, "cancel_after=3", count="7", readings=True)
+        self.assertEqual((outcome.result, outcome.reported, outcome.units), (5, None, ["0:Tx3"]))
+        self.assertEqual(outcome.lines[-1], "synthesis count: cancelled after 3/7")
+
+    # Readings that fail or lie ------------------------------------------------------------------------------------
+
+    def test_count_misread_once_is_read_again(self) -> None:
+        outcome = self.play(*DEVICE_PAGE, "ocr_count=once_wrong", count="7", readings=True)
+        self.assertEqual((outcome.units, outcome.reads["Count"]), (["0:Tx3", "0:Tx2", "1:Ax2", "0:Tx2"], 9))
+
+    def test_count_misread_after_raising_goes_back_to_one(self) -> None:
+        for kind in ("wrong", "drop", "none"):
+            with self.subTest(kind=kind):
+                outcome = self.play(*DEVICE_PAGE, f"ocr_count=raised_{kind}", count="7", readings=True)
+                self.assertEqual(outcome.reported, 0)
+                self.assertEqual(outcome.units, ["0:T"] * 5 + ["1:A", "0:T", "1:A", "0:T"], "one unit per press, each counted")
+                self.assertEqual((outcome.presses("Increase"), outcome.presses("MaaWebuiSynthesisFewest"), outcome.presses("Start")), (3, 2, 9))
+                self.assertIn("synthesis count: the page's numbers could not be read 2 times; one unit per press of 加工 from now on", outcome.lines)
+                self.assertEqual(outcome.lines.count("synthesis count: the number on the page did not read back as expected; back to one unit (depth 0)"), 2)
+
+    def test_cost_misread_is_caught_by_the_money_cost(self) -> None:
+        # The 龙门币 cost confirms the number where the morale cost lies; the top ingredient costs no 龙门币, so there
+        # the lie sends it back to one unit.
+        page = tuple(item for item in DEVICE_PAGE if not item.startswith("money_A"))
+        outcome = self.play(*page, "ocr_cost=raised_wrong", count="7", readings=True)
+        self.assertEqual(outcome.units, ["0:Tx3", "0:Tx2", "1:A", "0:T", "1:A", "0:T"])
+        self.assertEqual(outcome.material("T"), (7, 0, 7))
+        plain = self.play(*page[:-1], "ocr_cost=raised_wrong", count="7", readings=True)  # no 龙门币 at all
+        self.assertEqual(plain.units, ["0:T"] * 5 + ["1:A", "0:T", "1:A", "0:T"])
+
+    def test_count_unreadable_at_one(self) -> None:
+        outcome = self.play(*DEVICE_PAGE, "ocr_count=all_none", count="7", readings=True)
+        self.assertEqual((outcome.reported, outcome.presses("Start"), outcome.presses("Increase")), (0, 9, 0))
+        self.assertEqual(outcome.reads["Count"], 4, "two units, each read twice, then no more readings")
+
+    def test_morale_unreadable(self) -> None:
+        outcome = self.play(*DEVICE_PAGE, "ocr_morale=all_none", count="7", readings=True)
+        self.assertEqual((outcome.reported, outcome.presses("Start"), outcome.presses("Increase")), (0, 9, 0))
+        self.assertEqual(outcome.reads["Morale"], 4)
+
+    def test_morale_misread_high_never_overloads(self) -> None:
+        # Morale 4 reads as 9: two units look affordable, the page shows 超负荷加工 at two, the batch goes back to one.
+        outcome = self.play("operator=4", "spares=0", "cost_T=4", "ocr_morale=all_wrong", count="3", readings=True)
+        self.assertEqual((outcome.reported, outcome.units, outcome.presses("Increase"), outcome.presses("Decrease")), (2, ["0:T"], 1, 1))
+
+    def test_readings_not_loaded(self) -> None:
+        outcome = self.play(*DEVICE_PAGE, "user_resource=0", count="7", readings=True)
+        self.assertEqual((outcome.reported, outcome.presses("Start"), sum(outcome.reads.values())), (0, 9, 0), "no reading of an unknown task, which would crash MaaCore")
+        self.assertEqual(outcome.calls["MaaWebuiSynthesisLoaded"], (1, 0, 0))
+        self.assertEqual(outcome.lines[1], "synthesis count: the web UI's page readings are not loaded; one unit per press of 加工")
 
     # Off and fail-safe -------------------------------------------------------------------------------------------
 
