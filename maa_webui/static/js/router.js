@@ -2,6 +2,11 @@
 
 export const VIEW_PATHS = {farm: "/", niuza: "/niuza", settings: "/settings"};
 
+// Views that show the side column (log and screenshot panel); 设置 does not.
+export function hasSideColumn(view) {
+  return view in VIEW_PATHS && view !== "settings";
+}
+
 export function viewOfPath(pathname) {
   const path = pathname.replace(/\/+$/, "") || "/";
   return Object.keys(VIEW_PATHS).find((view) => VIEW_PATHS[view] === path) || "farm";

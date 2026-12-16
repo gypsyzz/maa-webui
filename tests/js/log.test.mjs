@@ -6,7 +6,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 
 import {LogStore, MAX_LINES} from "../../maa_webui/static/js/log.js";
-import {VIEW_PATHS, viewOfPath} from "../../maa_webui/static/js/router.js";
+import {VIEW_PATHS, hasSideColumn, viewOfPath} from "../../maa_webui/static/js/router.js";
 
 function fakeView() {
   return {pushed: [], resets: 0, push(line) { this.pushed.push(line.seq); }, reset() { this.resets += 1; this.pushed = []; }};
@@ -70,4 +70,12 @@ test("router maps paths to views", () => {
   assert.equal(viewOfPath("/settings"), "settings");
   assert.equal(viewOfPath("/unknown"), "farm");
   assert.deepEqual(VIEW_PATHS, {farm: "/", niuza: "/niuza", settings: "/settings"});
+});
+
+test("the side column (log, screenshot auto-refresh) is on every view but settings", () => {
+  assert.equal(hasSideColumn("farm"), true);
+  assert.equal(hasSideColumn("niuza"), true);
+  assert.equal(hasSideColumn(viewOfPath("/niuza")), true);
+  assert.equal(hasSideColumn("settings"), false);
+  assert.equal(hasSideColumn("unknown"), false);
 });

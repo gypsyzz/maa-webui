@@ -5,7 +5,7 @@ import {initBadge} from "./badge.js";
 import {h} from "./dom.js";
 import {applyI18n, initI18n, onLangChange, t} from "./i18n.js";
 import {LogStore, LogView} from "./log.js";
-import {Router} from "./router.js";
+import {Router, hasSideColumn} from "./router.js";
 import {ShotPanel} from "./shot.js";
 import {catalog, config, loadCatalog, queue, runState} from "./store.js";
 import {FarmView} from "./views/farm.js";
@@ -61,11 +61,11 @@ async function boot() {
   initBadge(document.getElementById("run-badge"), () => niuza.entries);
 
   const router = new Router(document.getElementById("tabs"), (view, previous) => {
-    if (previous && previous !== "settings") mainLog.saveScroll();
+    if (previous && hasSideColumn(previous)) mainLog.saveScroll();
     app.dataset.view = view;
     for (const [name, instance] of Object.entries(views)) instance.el.classList.toggle("active", name === view);
-    if (view !== "settings") mainLog.restoreScroll();
-    shot.setActive(view === "farm");
+    if (hasSideColumn(view)) mainLog.restoreScroll();
+    shot.setActive(hasSideColumn(view));
     if (views[view].onShow) views[view].onShow();
     document.title = pageTitle(view);
   });

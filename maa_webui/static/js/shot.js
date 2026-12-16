@@ -1,5 +1,6 @@
-// Collapsible screenshot panel (GET /api/screenshot.png). Auto-refresh runs only while the panel is open, its view
-// is shown and the browser tab is visible; one request at a time.
+// Collapsible screenshot panel (GET /api/screenshot.png) in the side column of 一键长草 and 牛杂. Auto-refresh runs
+// only while the panel is open, a view with the side column is shown and the browser tab is visible; one request at
+// a time. When that becomes true again, a picture older than the interval is replaced at once.
 
 import {errorText} from "./api.js";
 import {clear, h, icon, iconButton, nextId} from "./dom.js";
@@ -26,6 +27,7 @@ export class ShotPanel {
     this.busy = false;
     this.timer = null;
     this.url = null;
+    this.shotAt = 0; // when the last capture started (ms)
 
     const bodyId = nextId("shot");
     this.toggle = h("button", {type: "button", class: "shot-toggle", attrs: {"aria-expanded": String(this.open), "aria-controls": bodyId}, on: {click: () => this.setOpen(!this.open)}}, icon("right", 14), h("span", {class: "panel-title", i18n: "shot.title"}));
@@ -48,7 +50,7 @@ export class ShotPanel {
       this.body,
     );
     bindText(this.message, "shot.empty");
-    document.addEventListener("visibilitychange", () => this.schedule(true));
+    document.addEventListener("visibilitychange", () => this.resume());
   }
 
   save() {
@@ -71,7 +73,18 @@ export class ShotPanel {
 
   setActive(active) {
     this.active = active;
-    this.schedule(true);
+    this.resume();
+  }
+
+  // Back on a view with the panel, or in a visible tab: take a new picture now if the one shown is old.
+  resume() {
+    if (this.running() && Date.now() - this.shotAt >= INTERVAL_MS) {
+      clearTimeout(this.timer);
+      this.timer = null;
+      this.capture();
+    } else {
+      this.schedule(true);
+    }
   }
 
   running() {
@@ -93,6 +106,7 @@ export class ShotPanel {
   async capture() {
     if (this.busy) return;
     this.busy = true;
+    this.shotAt = Date.now();
     this.refreshButton.disabled = true;
     try {
       await config.flush(); // the server reads the saved connection settings
