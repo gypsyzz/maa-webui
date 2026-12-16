@@ -85,7 +85,8 @@ const withDrops = {
   options: [
     event("UR-8", {drops: [["30073"]]}),
     event("UR-7", {drops: [["31013"]]}),
-    event("UR-4", {drops: []}), // its Drop was a text such as 搓玉效率0.69
+    event("UR-4", {drops: [], drop_text: "搓玉效率0.69"}),
+    event("UR-3", {drops: [], drop_text: ""}),
     permanent("1-7", [], true, {drops: [["30012"]]}),
     permanent("CE-6", [2, 4, 6, 7], true, {tip: name("CE-6: 龙门币", "CE-6: LMD"), drops: []}),
     permanent("CA-5", [2, 3, 5, 7], true, {tip: name("CA-5: 技能", "CA-5: Skill Summary"), drops: [["3301", "3302", "3303"]]}),
@@ -138,9 +139,17 @@ test("drop line: the catalog's tip with the groups, -- for a count not known, no
   initI18n(strings, "zh");
 });
 
+test("drop line without an item: the event's text or the stage's tip, no number", () => {
+  initI18n(strings, "zh");
+  assert.equal(dropLine(withDrops, "UR-4"), "UR-4: 搓玉效率0.69");
+  assert.equal(dropLine(withDrops, "CE-6"), "CE-6: 龙门币");
+  initI18n(strings, "en");
+  assert.equal(dropLine(withDrops, "CE-6"), "CE-6: LMD");
+});
+
 test("drop line: none for 当前/上次, stages without a known drop item and unknown codes", () => {
   initI18n(strings, "zh");
-  for (const value of ["", "CE-6", "UR-4", "Annihilation", "ZZ-9", "SSReopen-UR", "constructor", "__proto__", "toString"]) {
+  for (const value of ["", "UR-3", "Annihilation", "ZZ-9", "SSReopen-UR", "constructor", "__proto__", "toString"]) {
     assert.equal(dropLine(withDrops, value), null, value);
   }
   assert.equal(dropLine(null, "UR-8"), null);

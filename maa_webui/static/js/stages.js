@@ -77,13 +77,14 @@ export function stockText(groups) {
 }
 
 // The line under the stage field, the GUI's stage tip: "UR-8: 扭转醇 (库存 12)" for a stage with one item, the
-// catalog's tip for the others, "PR-A-1/2: 奶&盾芯片 (库存 12&3 / 4&5 / 0&1)". Null for 当前/上次 (empty) and for
-// stages without a known drop item.
+// catalog's tip for the others, "PR-A-1/2: 奶&盾芯片 (库存 12&3 / 4&5 / 0&1)". Without a known drop item there is no
+// number: an event stage's text ("UR-5: 每理智0.7玉") or the tip alone ("CE-6: 龙门币"). Null for 当前/上次 (empty) and
+// for stages nothing is known about.
 export function dropLine(doc, value) {
   const groups = stageDrops(doc, value);
-  if (!groups.length) return null;
-  const entry = entriesOf(doc).find((item) => item.value === value);
+  const entry = value ? entriesOf(doc).find((item) => item.value === value) : null;
   const tip = entry && entry.kind === "permanent" ? L(entry.tip) : "";
+  if (!groups.length) return tip || (entry && typeof entry.drop_text === "string" && entry.drop_text ? `${value}: ${entry.drop_text}` : null);
   const single = groups.length === 1 && groups[0].length === 1 ? groups[0][0] : null;
   const head = tip || (single && single.name ? `${value}: ${L(single.name, single.id)}` : "");
   if (!head) return null;

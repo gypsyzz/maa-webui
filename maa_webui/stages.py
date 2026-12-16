@@ -27,6 +27,9 @@ DAY_CHANGE_HOUR = 4
 _DIFFICULTY_RE = re.compile(r"-(HARD|NORMAL)$", re.IGNORECASE)
 _SEMVER_RE = re.compile(r"^v?(\d+)\.(\d+)\.(\d+)(?:-([0-9A-Za-z.-]+))?(?:\+[0-9A-Za-z.-]+)?$")
 
+# An activity's `Drop` that is an id (an item the resource does not name, an event token), not a text to show.
+_ITEM_ID_RE = re.compile(r"[A-Za-z0-9_]*")
+
 Version = tuple[int, int, int, tuple[Any, ...]]
 
 
@@ -103,13 +106,16 @@ def stage_code(value: str) -> str:
 
 
 def _add_drops(result: dict[str, Any], events: dict[str, str], permanent: dict[str, dict[str, Any]], drops: DropData) -> None:
-    """Each entry's `drops`, groups of item ids as the GUI shows them: an event stage its activity's `Drop` (when that
-    is a known item, not a text such as 代理1~9关), a permanent stage the catalog's `drops` (CA-5, chip stages), else the
-    resource's one main drop. Then `main_drops` for codes typed by hand and `items`, the names and counts of every id."""
+    """Each entry's `drops`, groups of item ids as the GUI shows them: an event stage its activity's `Drop`, a permanent
+    stage the catalog's `drops` (CA-5, chip stages), else the resource's one main drop. An event stage whose `Drop` is a
+    text (代理1~9关, 每理智0.7玉) gets that as `drop_text`. Then `main_drops` for codes typed by hand and `items`, the
+    names and counts of every id."""
     used: set[str] = set()
     for entry in result["options"]:
         if entry["kind"] == "event":
-            groups = [[events[entry["value"]]]] if events.get(entry["value"]) in drops.names else []
+            drop = events.get(entry["value"], "")
+            groups = [[drop]] if drop in drops.names else []
+            entry["drop_text"] = "" if groups or _ITEM_ID_RE.fullmatch(drop) else drop
         else:
             groups = [list(group) for group in permanent.get(entry["value"], {}).get("drops", [])]
             main = drops.main.get(stage_code(entry["value"]))

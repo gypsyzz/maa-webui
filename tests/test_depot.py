@@ -220,6 +220,9 @@ class StageDropsTest(TempDirMixin, unittest.TestCase):
         # The OS rerun of the fixture is open on 2026-11-29: OS-9's Drop is an item, OS-4's a text, SSReopen-OS's too.
         self.assertEqual(entries["OS-9"]["drops"], [["31053"]])
         self.assertEqual((entries["OS-4"]["drops"], entries["SSReopen-OS"]["drops"]), ([], []))
+        self.assertEqual((entries["OS-4"]["drop_text"], entries["SSReopen-OS"]["drop_text"]), ("搓玉效率0.69", "代理1~9关"))
+        self.assertEqual((entries["OS-9"]["drop_text"], entries["OS-8"]["drop_text"]), ("", ""))  # an item, an id without a name
+        self.assertNotIn("drop_text", entries["1-7"])
         self.assertEqual(entries["OS-8"]["drops"], [])  # 30103 is not in the test resource's item index
         self.assertEqual(entries["1-7"]["drops"], [["30012"]])  # no drops in the catalog: the resource's main drop
         self.assertEqual(entries["12-17-HARD"]["drops"], [["31053"]])  # the tough stage drops what 12-17 drops
