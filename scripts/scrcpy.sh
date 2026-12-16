@@ -52,14 +52,15 @@ desktop_quote() {
 }
 
 install_launcher() {
-    local name=$1 dir file
+    # The main instance has no NAME; its MAA_WEBUI_NAME tells the entries apart in the menu.
+    local name=$1 dir file label=${1:-${MAA_WEBUI_NAME:-}}
     [[ "$ROOT" != *$'\n'* ]] || fail "the project path contains a line break"
     dir="${XDG_DATA_HOME:-$HOME/.local/share}/applications"
     file="$dir/maa-webui-scrcpy${name:+-$name}.desktop"
     mkdir -p "$dir"
     {
         printf '[Desktop Entry]\nType=Application\nVersion=1.0\n'
-        printf 'Name=MAA WebUI scrcpy%s\n' "${name:+ ($name)}"
+        printf 'Name=MAA WebUI scrcpy%s\n' "${label:+ (${label//\\/\\\\})}"
         printf 'Comment=Open the device of maa-webui%s in scrcpy, starting its container first\n' "${name:+ instance $name}"
         printf 'Exec=%s%s --detach\n' "$(desktop_quote "$ROOT/scripts/scrcpy.sh")" "${name:+ $name}"
         printf 'Icon=%s\n' "${ROOT//\\/\\\\}/maa_webui/static/icon.svg"
