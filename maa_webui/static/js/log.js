@@ -4,6 +4,7 @@
 
 import {h, icon, iconButton} from "./dom.js";
 import {bindText} from "./i18n.js";
+import {at} from "./prefix.js";
 
 export const MAX_LINES = 3000;
 
@@ -26,7 +27,7 @@ export class LogStore {
     if (this.source) this.source.close();
     const params = new URLSearchParams({after: String(this.lastSeq)});
     if (this.boot) params.set("boot", this.boot);
-    const source = new EventSource(`/api/log/stream?${params}`);
+    const source = new EventSource(at(`/api/log/stream?${params}`));
     this.source = source;
     source.addEventListener("hello", (event) => this.hello(parse(event.data)));
     source.addEventListener("line", (event) => {

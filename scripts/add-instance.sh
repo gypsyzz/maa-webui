@@ -166,6 +166,7 @@ EOF
     local host
     host=$(load_settings "$ROOT" "$NAME" >/dev/null 2>&1 && printf '%s' "${MAA_WEBUI_HOST:-127.0.0.1}")
     say "Done. Open http://${host:-127.0.0.1}:$PORT/ and set this instance's device under 设置 / Settings."
+    say "A gateway (scripts/install-gateway.sh) lists it without a restart, under /${NAME,,}/."
 }
 
 main "$@"

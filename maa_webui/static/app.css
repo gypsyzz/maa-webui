@@ -2093,6 +2093,24 @@ details.help[open] .help-preview {
   color: var(--danger);
 }
 
+/* The gateway's own pages (DESIGN 12.5): no such instance, or one that does not answer. */
+.gateway-message {
+  width: 100%;
+  max-width: 640px;
+  margin: 0 auto;
+  padding: 48px 20px;
+  overflow-wrap: anywhere;
+}
+
+.gateway-message h1 {
+  margin: 0 0 12px;
+  font-size: 20px;
+}
+
+.gateway-message .btn {
+  text-decoration: none;
+}
+
 @media (max-width: 900px) {
   .selector-title {
     order: 2;

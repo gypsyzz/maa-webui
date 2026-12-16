@@ -5,7 +5,6 @@ from __future__ import annotations
 
 import asyncio
 import json
-import socket
 import threading
 import unittest
 import warnings
@@ -13,7 +12,7 @@ from datetime import datetime
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from typing import Any
 
-from support import TempDirMixin, write_json
+from support import TempDirMixin, free_port, write_json
 from test_container import ContainerTestBase
 
 from maa_webui.controller import Controller
@@ -24,6 +23,7 @@ with warnings.catch_warnings():
     from starlette.testclient import TestClient
 
 from maa_webui.app import create_app
+from maa_webui.gateway import GatewaySettings, create_gateway
 
 WRITE = {"X-MAA-WebUI": "1"}
 SWITCHED_OFF = "timers switched off: timed runs do not start; starting by hand works as before"
@@ -245,12 +245,6 @@ class FakeInstance:
         self.server.server_close()
 
 
-def free_port() -> int:
-    with socket.socket() as sock:
-        sock.bind(("127.0.0.1", 0))
-        return sock.getsockname()[1]
-
-
 class ApiTest(TempDirMixin, unittest.TestCase):
     def setUp(self) -> None:
         self.make_tmp()
@@ -258,7 +252,13 @@ class ApiTest(TempDirMixin, unittest.TestCase):
         self.root.mkdir()
 
     def client(self, **overrides: Any) -> TestClient:
-        client = TestClient(create_app(self.make_settings(instances_root=self.root, **overrides)), base_url="http://127.0.0.1:3001")
+        client = TestClient(create_app(self.make_settings(**overrides)), base_url="http://127.0.0.1:3001")
+        client.__enter__()
+        self.addCleanup(client.__exit__, None, None, None)
+        return client
+
+    def gateway(self) -> TestClient:
+        client = TestClient(create_gateway(GatewaySettings(port=3000, root=self.root, list_ttl=0, status_ttl=0)), base_url="http://127.0.0.1:3000")
         client.__enter__()
         self.addCleanup(client.__exit__, None, None, None)
         return client
@@ -276,7 +276,7 @@ class ApiTest(TempDirMixin, unittest.TestCase):
     def test_own_switch(self) -> None:
         client = self.client()
         self.assertEqual(client.post("/api/enabled", json={"enabled": False}).status_code, 403)  # the usual guard
-        for body, field in (({}, "enabled"), ({"enabled": "false"}, "enabled"), ({"enabled": 0}, "enabled"), ({"enabled": None}, "enabled"), ({"enabled": False, "port": 3001}, "port")):
+        for body, field in (({}, "enabled"), ({"enabled": "false"}, "enabled"), ({"enabled": 0}, "enabled"), ({"enabled": None}, "enabled"), ({"enabled": False, "port": 3001}, "port"), ({"enabled": False, "slug": "main"}, "slug")):
             with self.subTest(body=body):
                 response = client.post("/api/enabled", json=body, headers=WRITE)
                 self.assertEqual((response.status_code, response.json().get("field")), (400, field))
@@ -286,50 +286,51 @@ class ApiTest(TempDirMixin, unittest.TestCase):
         self.assertFalse(client.get("/api/state").json()["enabled"])
         self.assertTrue(client.post("/api/enabled", json={"enabled": True}, headers=WRITE).json()["enabled"])
 
-    def test_passed_on_by_the_main_instance(self) -> None:
+    def test_passed_on_by_the_gateway(self) -> None:
+        main = self.fake()
         other = self.fake()
         refusing = self.fake(refuse=(421, "Host not accepted; add it to MAA_WEBUI_ALLOWED_HOSTS"))
         dead = free_port()
+        (self.root / "local.env").write_text(f"MAA_WEBUI_PORT={main.port}\n", encoding="utf-8")
         self.add_instance("second", other.port)
         self.add_instance("third", refusing.port)
         self.add_instance("fourth", dead)
-        client = self.client()
-        before = {entry["port"]: entry for entry in client.get("/api/instances").json()}
-        self.assertEqual((before[other.port]["enabled"], before[dead]["enabled"]), (True, None))
-        # This instance itself.
-        self.assertEqual(client.post("/api/instances/enabled", json={"port": 3001, "enabled": False}, headers=WRITE).json(), {"port": 3001, "enabled": False})
-        self.assertFalse(client.get("/api/state").json()["enabled"])
-        # Another one: the same address and Host as its state is asked on, with the guard's header; the next poll shows it at once.
-        self.assertEqual(client.post("/api/instances/enabled", json={"port": other.port, "enabled": False}, headers=WRITE).json(), {"port": other.port, "enabled": False})
+        client = self.gateway()
+        before = {entry["slug"]: entry for entry in client.get("/api/instances").json()}
+        self.assertEqual((before["main"]["enabled"], before["second"]["enabled"], before["fourth"]["enabled"]), (True, True, None))
+        # The main instance and another one: the same address and Host as their state is asked on, with the guard's
+        # header; the next poll shows it at once.
+        self.assertEqual(client.post("/api/instances/enabled", json={"slug": "main", "enabled": False}, headers=WRITE).json(), {"slug": "main", "enabled": False})
+        self.assertEqual(client.post("/api/instances/enabled", json={"slug": "second", "enabled": False}, headers=WRITE).json(), {"slug": "second", "enabled": False})
+        self.assertEqual(main.requests, [{"path": "/api/enabled", "host": f"127.0.0.1:{main.port}", "header": "1", "type": "application/json", "body": {"enabled": False}}])
         self.assertEqual(other.requests, [{"path": "/api/enabled", "host": f"127.0.0.1:{other.port}", "header": "1", "type": "application/json", "body": {"enabled": False}}])
-        after = {entry["port"]: entry for entry in client.get("/api/instances").json()}
-        self.assertEqual((after[3001]["enabled"], after[other.port]["enabled"], after[other.port]["next_timer"]), (False, False, None))
-        # Refused by the other side, offline, unknown, not in the list.
-        response = client.post("/api/instances/enabled", json={"port": refusing.port, "enabled": False}, headers=WRITE)
-        self.assertEqual((response.status_code, response.json()["error"]), (502, f"instance third (port {refusing.port}) refused: Host not accepted; add it to MAA_WEBUI_ALLOWED_HOSTS"))
-        response = client.post("/api/instances/enabled", json={"port": dead, "enabled": False}, headers=WRITE)
+        after = {entry["slug"]: entry for entry in client.get("/api/instances").json()}
+        self.assertEqual((after["main"]["enabled"], after["second"]["enabled"], after["second"]["next_timer"]), (False, False, None))
+        # Refused by the other side, offline, not in the list.
+        response = client.post("/api/instances/enabled", json={"slug": "third", "enabled": False}, headers=WRITE)
+        self.assertEqual((response.status_code, response.json()["error"]), (502, "instance third (/third) refused: Host not accepted; add it to MAA_WEBUI_ALLOWED_HOSTS"))
+        response = client.post("/api/instances/enabled", json={"slug": "fourth", "enabled": False}, headers=WRITE)
         self.assertEqual(response.status_code, 502)
-        self.assertIn(f"instance fourth (port {dead}) is offline", response.json()["error"])
-        response = client.post("/api/instances/enabled", json={"port": 1, "enabled": False}, headers=WRITE)
-        self.assertEqual((response.status_code, response.json()["field"]), (404, "port"))
-        for body, field in (({"port": True, "enabled": False}, "port"), ({"port": 0, "enabled": False}, "port"), ({"port": "6002", "enabled": False}, "port"), ({"port": 3001}, "enabled"), ({"port": 3001, "enabled": False, "x": 1}, "x")):
+        self.assertIn("instance fourth (/fourth) is offline", response.json()["error"])
+        response = client.post("/api/instances/enabled", json={"slug": "nope", "enabled": False}, headers=WRITE)
+        self.assertEqual((response.status_code, response.json()["field"]), (404, "slug"))
+        for body, field in (({"slug": True, "enabled": False}, "slug"), ({"port": 3001, "enabled": False}, "port"), ({"slug": "main"}, "enabled"), ({"slug": "main", "enabled": False, "x": 1}, "x")):
             with self.subTest(body=body):
                 response = client.post("/api/instances/enabled", json=body, headers=WRITE)
                 self.assertEqual((response.status_code, response.json()["field"]), (400, field))
-        self.assertEqual(client.post("/api/instances/enabled", json={"port": 3001, "enabled": True}).status_code, 403)  # the usual guard
+        self.assertEqual(client.post("/api/instances/enabled", json={"slug": "main", "enabled": True}).status_code, 403)  # the usual guard
 
-    def test_only_on_the_main_instance(self) -> None:
-        client = self.client(name="second", main_port=6001)
-        response = client.post("/api/instances/enabled", json={"port": 3001, "enabled": False}, headers=WRITE)
+    def test_instances_have_no_selector_api(self) -> None:
+        client = self.client(name="second")
+        response = client.post("/api/instances/enabled", json={"slug": "second", "enabled": False}, headers=WRITE)
         self.assertEqual(response.status_code, 404)
         self.assertTrue(client.get("/api/state").json()["enabled"])
 
     def test_the_page_has_the_switch_slot_and_the_selector_its_strings(self) -> None:
-        other = self.fake()
-        self.add_instance("second", other.port)
         client = self.client(catalog_dir=PACKAGE_DIR / "catalog")  # the shipped UI strings
         self.assertIn('<span id="timer-switch"></span>', client.get("/farm").text)
-        strings = client.get("/").context["strings"]
+        page = self.gateway().get("/").text
+        strings = json.loads(page.split("data-strings='", 1)[1].split("'", 1)[0].replace("&#34;", '"'))
         self.assertEqual((strings["timers.on"], strings["timers.off"]), ("定时已启用", "定时已停用"))
 
 

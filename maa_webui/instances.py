@@ -1,7 +1,8 @@
-"""The instance selector (DESIGN 12.3): the extra instances of this checkout, read from `instances/*/local.env` through
-`scripts/common.sh` `load_settings` (so they agree with `scripts/run.sh`), and their run state, asked from their own
-`/api/state`. Only names, ports, run state, task label, next timer and the timer switch ever leave this module for
-the page. The main instance also passes the timer switch on to the others (DESIGN 12.4)."""
+"""The instances of this checkout as the gateway sees them (DESIGN 12.3, 12.5): the main instance and every
+`instances/*/local.env`, read through `scripts/common.sh` `load_settings` (so they agree with `scripts/run.sh`), each
+with its slug, and their run state, asked from their own `/api/state`. Only slugs, names, run state, task label, next
+timer and the timer switch ever leave this module for the page. The gateway also passes the timer switch on to them
+(DESIGN 12.4)."""
 
 from __future__ import annotations
 
@@ -11,6 +12,7 @@ import os
 import re
 import subprocess
 import time
+from collections import Counter
 from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
@@ -18,27 +20,40 @@ from typing import Any
 
 import httpx
 
+from .guards import SLUG_RE
 from .util import ApiError
 
 log = logging.getLogger("maa_webui.instances")
 
 # As INSTANCE_NAME_RE in scripts/common.sh (ASCII only).
 NAME_RE = re.compile(r"[A-Za-z0-9][A-Za-z0-9_-]{0,31}")
+# The gateway's own first path segments and the words a login will want: never an instance's slug.
+RESERVED_SLUGS = frozenset({"api", "static", "login", "logout", "auth"})
+MAIN_SLUG = "main"
 RUN_STATES = ("idle", "starting", "running", "stopping")
 OFFLINE: dict[str, Any] = {"state": "offline", "label": "", "next_timer": None, "enabled": None}
 DEFAULT_HOST = "127.0.0.1"
 MAX_LABEL = 200
 MAX_BODY = 64 * 1024
-# $1 common.sh, $2 the checkout, $3 the instance. local.env may print; only the printf after it is read.
-_READ = '. "$1" && load_settings "$2" "$3" >/dev/null && printf "%s\\0%s\\0%s\\0" "${MAA_WEBUI_NAME:-}" "${MAA_WEBUI_HOST:-}" "${MAA_WEBUI_PORT:-}"'
+# $1 common.sh, $2 the checkout, $3 the instance (empty: the main one). local.env may print; only the printf after it is read.
+_READ = '. "$1" && load_settings "$2" "$3" >/dev/null && printf "%s\\0%s\\0%s\\0%s\\0" "${MAA_WEBUI_NAME:-}" "${MAA_WEBUI_HOST:-}" "${MAA_WEBUI_PORT:-}" "${MAA_WEBUI_SLUG:-}"'
 
 
 @dataclass(frozen=True)
 class Instance:
+    slug: str
     name: str
     host: str
     port: int
     main: bool = False
+
+
+@dataclass(frozen=True)
+class _Read:
+    name: str
+    host: str
+    port: int
+    slug: str
 
 
 def _stamp(path: Path) -> tuple[int, int] | None:
@@ -50,56 +65,78 @@ def _stamp(path: Path) -> tuple[int, int] | None:
 
 
 class InstanceList:
-    """The extra instances, each read once per change of its `local.env` (or of the project's `local.env` or `common.sh`)."""
+    """The main instance, then the extra ones by port and name. Each `local.env` is read again only when it (or the
+    project's `local.env`, or `common.sh`) changes, so instances added or removed show up without a restart."""
 
     def __init__(self, root: Path, common_sh: Path, timeout: float = 5.0) -> None:
         self.root = root
         self.common_sh = common_sh
         self.timeout = timeout
-        self._cache: dict[str, tuple[Any, Instance | None]] = {}
+        self._cache: dict[str, tuple[Any, _Read | None]] = {}
+        self._last: tuple[Any, list[Instance]] | None = None
 
-    def extras(self) -> list[Instance]:
-        """Instances that load, by port, then name. One that does not (bad name, no port, an error in its file) is left out, with a log line."""
+    def all(self) -> list[Instance]:
+        """Instances that load and have a slug of their own. One that does not (bad name, no port, an error in its file,
+        a reserved slug, a slug that another instance has too) is left out, with a log line once per change."""
         directory = self.root / "instances"
         try:
             names = sorted(path.parent.name for path in directory.glob("*/local.env") if path.is_file())
         except OSError:
             names = []
+        names = [name for name in names if NAME_RE.fullmatch(name)]
         shared = (_stamp(self.root / "local.env"), _stamp(self.common_sh))
-        found = []
-        for name in names:
-            if not NAME_RE.fullmatch(name):
-                continue
-            key = (shared, _stamp(directory / name / "local.env"))
+        keys = {name: (shared, _stamp(directory / name / "local.env")) for name in ["", *names]}
+        if self._last is not None and self._last[0] == keys:
+            return self._last[1]
+        found: list[Instance] = []
+        for name, key in keys.items():
             cached = self._cache.get(name)
             if cached is None or cached[0] != key:
                 cached = (key, self._read(name))
                 self._cache[name] = cached
-            if cached[1] is not None:
-                found.append(cached[1])
-        for gone in set(self._cache) - set(names):
+            read = cached[1]
+            if read is None:
+                continue
+            slug = (read.slug or MAIN_SLUG).lower() if not name else name.lower()
+            who = f"instance {name}" if name else "the main instance"
+            if not SLUG_RE.fullmatch(slug):
+                log.warning("%s left out of the gateway: MAA_WEBUI_SLUG is not letters, digits, - and _ (at most 32, starting with a letter or digit)", who)
+            elif slug in RESERVED_SLUGS:
+                log.warning("%s left out of the gateway: /%s is reserved; %s", who, slug, "rename its folder" if name else "set another MAA_WEBUI_SLUG")
+            else:
+                found.append(Instance(slug, read.name or name, read.host or DEFAULT_HOST, read.port, main=not name))
+        for gone in set(self._cache) - set(keys):
             del self._cache[gone]
-        return sorted(found, key=lambda instance: (instance.port, instance.name))
+        counts = Counter(instance.slug for instance in found)
+        for slug in sorted(slug for slug, count in counts.items() if count > 1):
+            log.warning("/%s left out of the gateway: more than one instance has that slug (instance folder names in lower case, MAA_WEBUI_SLUG of the main one)", slug)
+        unique = [instance for instance in found if counts[instance.slug] == 1]
+        result = [instance for instance in unique if instance.main] + sorted((instance for instance in unique if not instance.main), key=lambda instance: (instance.port, instance.slug))
+        self._last = (keys, result)
+        return result
 
-    def _read(self, name: str) -> Instance | None:
-        # The environment a service would start with: nothing of this (main) instance's own settings.
+    def _read(self, name: str) -> _Read | None:
+        who = f"instance {name}" if name else "the main instance"
+        # The environment a service would start with: nothing of the caller's own MAA_WEBUI_* settings.
         env = {key: value for key, value in os.environ.items() if not key.startswith("MAA_WEBUI_")}
         try:
             done = subprocess.run(["bash", "-c", _READ, "bash", str(self.common_sh), str(self.root), name], env=env, cwd=self.root, capture_output=True, timeout=self.timeout, check=False)
         except (OSError, subprocess.TimeoutExpired) as exc:
-            log.warning("instance %s left out of the selector: cannot read its settings: %s", name, exc)
+            log.warning("%s left out of the gateway: cannot read its settings: %s", who, exc)
             return None
         fields = done.stdout.split(b"\0")
-        if done.returncode != 0 or len(fields) != 4:
+        if done.returncode != 0 or len(fields) != 5:
             reason = done.stderr.decode("utf-8", "replace").strip() or f"exit code {done.returncode}"
-            log.warning("instance %s left out of the selector: %s", name, reason)
+            log.warning("%s left out of the gateway: %s", who, reason)
             return None
-        label, host, port_text = (field.decode("utf-8", "replace").strip() for field in fields[:3])
+        label, host, port_text, slug = (field.decode("utf-8", "replace").strip() for field in fields[:4])
+        if not port_text and not name:
+            port_text = "3001"  # the app's default port
         port = int(port_text) if port_text.isascii() and port_text.isdigit() else 0
         if not 1 <= port <= 65535:
-            log.warning("instance %s left out of the selector: MAA_WEBUI_PORT is not a port number", name)
+            log.warning("%s left out of the gateway: MAA_WEBUI_PORT is not a port number", who)
             return None
-        return Instance(label or name, host or DEFAULT_HOST, port)
+        return _Read(label, host, port, slug)
 
 
 def run_status(doc: Any) -> dict[str, Any]:
@@ -122,8 +159,8 @@ def run_status(doc: Any) -> dict[str, Any]:
     return {"state": state, "label": label[:MAX_LABEL] if isinstance(label, str) else "", "next_timer": next_timer if enabled else None, "enabled": enabled}
 
 
-def state_url(host: str, port: int, path: str = "/api/state") -> tuple[str, str]:
-    """Where to ask an instance bound to `host` for its state (or `path`), and the Host value its guard accepts. A wildcard bind is asked on loopback."""
+def instance_url(host: str, port: int, path: str = "") -> tuple[str, str]:
+    """Where to reach an instance bound to `host`, and the Host value its guard accepts. A wildcard bind is reached on loopback."""
     bare = host.strip().strip("[]")
     if bare in ("", "0.0.0.0"):
         bare = "127.0.0.1"
@@ -133,23 +170,12 @@ def state_url(host: str, port: int, path: str = "/api/state") -> tuple[str, str]
     return f"http://{name}:{port}{path}", f"{name}:{port}"
 
 
-def url_on_port(host_header: str, scheme: str, port: int, path: str) -> str:
-    """The same host name the page was opened with, on another port: the links between instances."""
-    host = host_header.strip()
-    if host.startswith("["):
-        name = host[: host.find("]") + 1] if "]" in host else host
-    else:
-        name = host.rsplit(":", 1)[0] if ":" in host else host
-    return f"{scheme}://{name}:{port}{path}"
-
-
 class StatusBoard:
-    """The extra instances' run states, asked in parallel with a short timeout; one result is shared for `ttl` seconds."""
+    """The instances' run states, asked in parallel with a short timeout; one result is shared for `ttl` seconds."""
 
-    def __init__(self, timeout: float = 1.5, ttl: float = 2.0, transport: httpx.AsyncBaseTransport | None = None, switch_timeout: float = 3.0) -> None:
+    def __init__(self, timeout: float = 1.5, ttl: float = 2.0, switch_timeout: float = 3.0) -> None:
         self.timeout = timeout
         self.ttl = ttl
-        self.transport = transport
         self.switch_timeout = switch_timeout
         self._lock = asyncio.Lock()
         self._last: tuple[float, tuple[Instance, ...], list[dict[str, Any]]] | None = None
@@ -160,31 +186,26 @@ class StatusBoard:
         self._generation += 1
         self._last = None
 
-    async def statuses(self, instances: list[Instance]) -> list[dict[str, Any]]:
+    async def statuses(self, client: httpx.AsyncClient, instances: list[Instance]) -> list[dict[str, Any]]:
         key = tuple(instances)
         async with self._lock:
             if self._last and self._last[1] == key and time.monotonic() - self._last[0] < self.ttl:
                 return self._last[2]
             generation = self._generation
-            if instances:
-                async with httpx.AsyncClient(transport=self.transport, trust_env=False, follow_redirects=False) as client:
-                    result = list(await asyncio.gather(*(self._ask(client, instance) for instance in instances)))
-            else:
-                result = []
+            result = list(await asyncio.gather(*(self._ask(client, instance) for instance in instances)))
             if generation == self._generation:
                 self._last = (time.monotonic(), key, result)
             return result
 
-    async def set_enabled(self, instance: Instance, enabled: bool) -> bool:
-        """Pass the timer switch on to another instance: POST /api/enabled to the address and Host its state is asked
-        on, with the header its guard wants. Returns the switch as that instance reports it. 502 when it does not
-        answer or refuses."""
-        url, host = state_url(instance.host, instance.port, "/api/enabled")
-        who = f"instance {instance.name} (port {instance.port})"
+    async def set_enabled(self, client: httpx.AsyncClient, instance: Instance, enabled: bool) -> bool:
+        """Pass the timer switch on to an instance: POST /api/enabled to the address and Host its state is asked on,
+        with the header its guard wants. Returns the switch as that instance reports it. 502 when it does not answer
+        or refuses."""
+        url, host = instance_url(instance.host, instance.port, "/api/enabled")
+        who = f"instance {instance.name or instance.slug} (/{instance.slug})"
         try:
-            async with httpx.AsyncClient(transport=self.transport, trust_env=False, follow_redirects=False) as client:
-                request = client.post(url, json={"enabled": enabled}, headers={"Host": host, "X-MAA-WebUI": "1", "Accept": "application/json"}, timeout=self.switch_timeout)
-                response = await asyncio.wait_for(request, self.switch_timeout)
+            request = client.post(url, json={"enabled": enabled}, headers={"Host": host, "X-MAA-WebUI": "1", "Accept": "application/json"}, timeout=self.switch_timeout)
+            response = await asyncio.wait_for(request, self.switch_timeout)
         except (httpx.HTTPError, TimeoutError) as exc:
             raise ApiError(502, f"{who} is offline or did not answer ({type(exc).__name__})") from None
         finally:
@@ -201,7 +222,7 @@ class StatusBoard:
         return doc["enabled"]
 
     async def _ask(self, client: httpx.AsyncClient, instance: Instance) -> dict[str, Any]:
-        url, host = state_url(instance.host, instance.port)
+        url, host = instance_url(instance.host, instance.port, "/api/state")
         try:
             response = await asyncio.wait_for(client.get(url, headers={"Host": host, "Accept": "application/json"}, timeout=self.timeout), self.timeout)
             if response.status_code != 200 or len(response.content) > MAX_BODY:

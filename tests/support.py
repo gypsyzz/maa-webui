@@ -6,8 +6,11 @@ import json
 import logging
 import os
 import shlex
+import socket
 import sys
 import tempfile
+import threading
+import time
 import unittest
 import warnings
 from pathlib import Path
@@ -157,7 +160,6 @@ class TempDirMixin:
             "catalog_dir": make_catalog(tmp / "catalog"),
             "activity_url": "http://127.0.0.1:9/StageActivityV2.json",
             "stop_timeout": 2.0,
-            "instances_root": tmp,  # no instances/: no instance selector (DESIGN 12.3)
             "scheduler_interval": 3600.0,
             "start_scheduler": False,
             "extra_env": {"FAKE_MAA_SLEEP": "0.02", "FAKE_MAA_RECORD": str(tmp / "record.jsonl")},
@@ -174,3 +176,40 @@ class TempDirMixin:
 
 def env_without(*names: str) -> dict[str, str]:
     return {key: value for key, value in os.environ.items() if key not in names}
+
+
+def free_port() -> int:
+    with socket.socket() as sock:
+        sock.bind(("127.0.0.1", 0))
+        return sock.getsockname()[1]
+
+
+class ServerThread:
+    """An ASGI app served by uvicorn on 127.0.0.1, in a thread of its own, on a socket bound before the app is built (so
+    the app can know its port, and parallel test runs never race for one). `factory(port)` builds the app. `stop` ends
+    it like a service stop."""
+
+    def __init__(self, factory: Any) -> None:
+        import uvicorn
+
+        self.sock = socket.socket()
+        self.sock.bind(("127.0.0.1", 0))
+        self.port = self.sock.getsockname()[1]
+        self.app = factory(self.port)
+        config = uvicorn.Config(self.app, log_level="critical", access_log=False, lifespan="on", proxy_headers=False, server_header=False, timeout_graceful_shutdown=1)
+        self.server = uvicorn.Server(config)
+        self.thread = threading.Thread(target=self.server.run, kwargs={"sockets": [self.sock]}, daemon=True)
+
+    def start(self) -> ServerThread:
+        self.thread.start()
+        deadline = time.monotonic() + 15
+        while not self.server.started:
+            if not self.thread.is_alive() or time.monotonic() > deadline:
+                raise RuntimeError("the test server did not start")
+            time.sleep(0.01)
+        return self
+
+    def stop(self) -> None:
+        self.server.should_exit = True
+        self.thread.join(20)
+        self.sock.close()

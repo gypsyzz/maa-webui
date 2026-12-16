@@ -10,23 +10,20 @@ valid_instance_name() {
 }
 
 # Settings that belong to one instance only: never taken from the project's local.env (or the caller's environment)
-# for an extra instance.
-INSTANCE_ONLY_VARS=(MAA_WEBUI_PORT MAA_WEBUI_ALLOWED_HOSTS MAA_WEBUI_DATA MAA_WEBUI_NAME MAA_WEBUI_CONTAINER MAA_WEBUI_TOUCH)
+# for an extra instance. MAA_WEBUI_SLUG is the main instance's path behind the gateway (an extra one's is its NAME).
+INSTANCE_ONLY_VARS=(MAA_WEBUI_PORT MAA_WEBUI_ALLOWED_HOSTS MAA_WEBUI_DATA MAA_WEBUI_NAME MAA_WEBUI_CONTAINER MAA_WEBUI_TOUCH MAA_WEBUI_SLUG)
 
 # load_settings ROOT [NAME]: export the project's local.env; with NAME, then instances/NAME/local.env, without the
-# instance-only values of the first, with instances/NAME/data as the default data folder, NAME as the default name and
-# MAA_WEBUI_MAIN_PORT set to the main instance's port (the link back to its instance selector, DESIGN 12.3). Prints the
-# reason and returns 1 when NAME is not a valid name, the instance does not exist or it has no port.
+# instance-only values of the first, with instances/NAME/data as the default data folder and NAME as the default name.
+# Prints the reason and returns 1 when NAME is not a valid name, the instance does not exist or it has no port.
 load_settings() {
-    local root=$1 name=${2:-} dir main_data main_port
+    local root=$1 name=${2:-} dir main_data
     if [[ -f "$root/local.env" ]]; then
         set -a
         # shellcheck disable=SC1091
         . "$root/local.env"
         set +a
     fi
-    # Only ever set here, for an extra instance: neither a local.env nor the caller's environment decides it.
-    unset MAA_WEBUI_MAIN_PORT
     [[ -n "$name" ]] || return 0
     if ! valid_instance_name "$name"; then
         printf "error: invalid instance name '%s': use letters, digits, - and _ (at most 32, starting with a letter or digit)\n" "$name" >&2
@@ -43,13 +40,12 @@ load_settings() {
     if [[ -z "${MAA_WEBUI_MAA_BIN:-}" && -x "$main_data/bin/maa" ]]; then
         export MAA_WEBUI_MAA_BIN="$main_data/bin/maa"
     fi
-    main_port=${MAA_WEBUI_PORT:-3001}
     unset "${INSTANCE_ONLY_VARS[@]}"
     set -a
     # shellcheck disable=SC1090
     . "$dir/local.env"
     set +a
-    export MAA_WEBUI_MAIN_PORT="$main_port" MAA_WEBUI_NAME="${MAA_WEBUI_NAME:-$name}"
+    export MAA_WEBUI_NAME="${MAA_WEBUI_NAME:-$name}"
     if [[ -z "${MAA_WEBUI_PORT:-}" ]]; then
         printf "error: instance '%s' has no MAA_WEBUI_PORT in %s\n" "$name" "$dir/local.env" >&2
         return 1

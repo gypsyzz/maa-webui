@@ -211,5 +211,9 @@
   "timers.off": "定时已停用",
   "timers.label": "定时",
   "timers.label_for": "{name}：定时",
-  "timers.failed": "无法切换定时：{error}"
+  "timers.failed": "无法切换定时：{error}",
+  "gateway.missing.title": "没有这个实例",
+  "gateway.missing.text": "这里没有地址为 /{slug} 的实例。",
+  "gateway.offline.title": "实例没有应答",
+  "gateway.offline.text": "实例 {name} 没有应答，可能已停止或正在重启。"
 }

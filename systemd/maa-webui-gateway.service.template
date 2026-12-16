@@ -1,0 +1,16 @@
+# User unit for the maa-webui gateway (DESIGN 12.5): one address and port for all instances of this checkout.
+# scripts/install-gateway.sh replaces @ROOT@ with the project directory and installs the result as
+# ~/.config/systemd/user/maa-webui-gateway.service. It runs on its own: an instance that is down does not stop it.
+[Unit]
+Description=maa-webui gateway (one address for all maa-webui instances)
+
+[Service]
+Type=simple
+WorkingDirectory=@ROOT@
+ExecStart="@ROOT@/scripts/run-gateway.sh"
+Restart=on-failure
+RestartSec=5
+TimeoutStopSec=15
+
+[Install]
+WantedBy=default.target

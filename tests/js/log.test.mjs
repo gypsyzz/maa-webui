@@ -6,7 +6,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 
 import {LogStore, MAX_LINES} from "../../maa_webui/static/js/log.js";
-import {VIEW_PATHS, hasSideColumn, viewOfPath} from "../../maa_webui/static/js/router.js";
+import {VIEW_PATHS, hasSideColumn, viewHref, viewOfPath} from "../../maa_webui/static/js/router.js";
 
 function fakeView() {
   return {pushed: [], resets: 0, push(line) { this.pushed.push(line.seq); }, reset() { this.resets += 1; this.pushed = []; }};
@@ -71,6 +71,17 @@ test("router maps paths to views", () => {
   assert.equal(viewOfPath("/settings"), "settings");
   assert.equal(viewOfPath("/unknown"), "farm");
   assert.deepEqual(VIEW_PATHS, {farm: "/farm", niuza: "/niuza", settings: "/settings"});
+});
+
+test("behind the gateway the router reads and writes addresses under the prefix", () => {
+  assert.equal(viewOfPath("/second/niuza", "/second"), "niuza");
+  assert.equal(viewOfPath("/second/settings/", "/second"), "settings");
+  assert.equal(viewOfPath("/second", "/second"), "farm");
+  assert.equal(viewOfPath("/second/", "/second"), "farm");
+  assert.equal(viewOfPath("/secondary/settings", "/second"), "farm", "only the whole first segment is the prefix");
+  assert.equal(viewOfPath("/settings", "/second"), "settings");
+  assert.equal(viewHref("niuza", "/second"), "/second/niuza");
+  assert.equal(viewHref("farm", ""), "/farm");
 });
 
 test("the side column (log, screenshot auto-refresh) is on every view but settings", () => {

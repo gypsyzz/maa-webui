@@ -39,6 +39,33 @@ class ValidationError(ApiError):
         super().__init__(400, message, field)
 
 
+async def read_json_body(request: Any) -> dict[str, Any]:
+    """The JSON object in a request's body (`{}` when it is empty); 400 for anything else."""
+    raw = await request.body()
+    if not raw.strip():
+        return {}
+    try:
+        body = json.loads(raw)
+    except (ValueError, UnicodeDecodeError):
+        raise ApiError(400, "request body is not valid JSON") from None
+    if not isinstance(body, dict):
+        raise ApiError(400, "request body must be a JSON object")
+    return body
+
+
+def switch_body(body: dict[str, Any], fields: tuple[str, ...]) -> dict[str, Any]:
+    """A timer switch request (DESIGN 12.4): exactly `fields`, `enabled` true or false. The gateway checks its `slug` itself."""
+    for name in body:
+        if name not in fields:
+            raise ValidationError(f"unknown field {name}", name)
+    for name in fields:
+        if name not in body:
+            raise ValidationError(f"{name} is required", name)
+    if not isinstance(body["enabled"], bool):
+        raise ValidationError("enabled must be true or false", "enabled")
+    return body
+
+
 def now_local() -> datetime:
     return datetime.now().astimezone()
 

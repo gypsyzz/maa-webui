@@ -211,5 +211,9 @@
   "timers.off": "Timers off",
   "timers.label": "Timers",
   "timers.label_for": "Timers of {name}",
-  "timers.failed": "Could not switch the timers: {error}"
+  "timers.failed": "Could not switch the timers: {error}",
+  "gateway.missing.title": "No such instance",
+  "gateway.missing.text": "There is no instance at /{slug}.",
+  "gateway.offline.title": "Instance not answering",
+  "gateway.offline.text": "Instance {name} did not answer; it may be stopped or restarting."
 }

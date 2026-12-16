@@ -205,7 +205,7 @@ class ForcedStartTest(TempDirMixin, unittest.IsolatedAsyncioTestCase):
         self.make_tmp()
         self.controller = Controller(self.make_settings())
         await self.controller.startup()
-        self.addAsyncCleanup(lambda: asyncio.wait_for(self.controller.shutdown(), 15))
+        self.addAsyncCleanup(asyncio.wait_for, self.controller.shutdown(), 15)
         self.day = 15
 
     async def configure(self, force: bool, post_action: str = "none") -> None:
@@ -275,7 +275,7 @@ class WeekdayTimerTest(TempDirMixin, unittest.IsolatedAsyncioTestCase):
         self.make_tmp()
         controller = Controller(self.make_settings(catalog_dir=self.tmp / "no-catalog") if without_catalog else self.make_settings())
         await controller.startup()
-        self.addAsyncCleanup(lambda: asyncio.wait_for(controller.shutdown(), 15))
+        self.addAsyncCleanup(asyncio.wait_for, controller.shutdown(), 15)
         items = [{"enabled": True, "time": "07:00"}] + [{"enabled": False, "time": "00:00"}] * 7
         await controller.store.update_config({"post_action": "exit_game", "timers": {"force": False, "items": items}}, check_rev=False)
         return controller

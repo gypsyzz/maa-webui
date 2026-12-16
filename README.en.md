@@ -54,6 +54,7 @@ Machine-specific settings go into `local.env` (not committed). Restart the servi
 | `MAA_WEBUI_RESOURCE_DIR` | `resource` in maa-cli's data directory | installed MAA resource, read-only |
 | `MAA_WEBUI_ACTIVITY_URL` | `StageActivityV2.json` on the MAA API | current-event list |
 | `MAA_WEBUI_NAME` | empty | instance name shown in the tab title and the top bar |
+| `MAA_WEBUI_SLUG` | `main` | the main instance's path behind the gateway, `/main/` (see below) |
 | `MAA_WEBUI_CONTAINER` | empty | the device's Docker container (see "Device in a Docker container" below) |
 | `MAA_WEBUI_DOCKER_BIN` | `docker` | docker used to start and stop it |
 | `MAA_WEBUI_TOUCH` | empty | `1`: the screenshot can be used to tap the device (see below) |
@@ -63,7 +64,7 @@ Device address, touch mode, client type, timers and the rest are edited on the S
 
 ### Access from other devices
 
-Set `MAA_WEBUI_HOST` to the machine's LAN address (or `0.0.0.0`) and list the `host:port` you type into the browser in `MAA_WEBUI_ALLOWED_HOSTS`.
+Set `MAA_WEBUI_HOST` to the machine's LAN address (or `0.0.0.0`) and list the `host:port` you type into the browser in `MAA_WEBUI_ALLOWED_HOSTS`. With several instances, the gateway (below) puts them all on one address and port instead.
 
 **There is no login.** Anyone who can reach the port can start tasks, including shop exchanges that spend in-game resources. Use it on a trusted LAN only and never expose it to the internet. To keep other websites from driving it, the server checks `Host` and `Origin`, refuses cross-site requests, and requires a custom header on every write.
 
@@ -85,11 +86,28 @@ This creates `instances/second/` (git-ignored) with its own `local.env` (port 30
 
 To remove one: `systemctl --user disable --now maa-webui@second.service`, then delete `instances/second`.
 
-With extra instances, the main instance's `/` is an instance selector: one large box per instance, two per row, with its name, whether it is running (and what) and its next scheduled start; a click opens that instance's farming page (`/farm`, on every instance). The name in each instance's top bar links back to the selector. Instances added or removed show up without a restart. The links keep the host name the page was opened with and change the port: a host name added to the main instance's `MAA_WEBUI_ALLOWED_HOSTS` (say `maa.example:3001`) has to be added to each instance's own `local.env` as well (`maa.example:3002`).
-
-Each instance's top bar (and each box on the selector) has a Timers on / Timers off switch, one click, like closing MAA on Windows: while off, a timer that comes due does nothing (it stops no run and starts no container), while starting by hand (Link Start!, single tasks, mini-games) and updates work as before, and a run that is active is not stopped. The timer settings are kept; switch it on again to resume.
+Each instance's top bar (and each box on the gateway's selector, below) has a Timers on / Timers off switch, one click, like closing MAA on Windows: while off, a timer that comes due does nothing (it stops no run and starts no container), while starting by hand (Link Start!, single tasks, mini-games) and updates work as before, and a run that is active is not stopped. The timer settings are kept; switch it on again to resume.
 
 All instances share one maa-cli, MaaCore and resource, so a lock keeps them apart: while one instance updates, Link Start!, single tasks and mini-games in the others are refused (409) and their timers wait for the update (at most 30 minutes); while any instance runs maa, an update is refused and an automatic update waits. Automatic updates in one instance are enough.
+
+### One address for all instances: the gateway
+
+```sh
+scripts/install-gateway.sh
+```
+
+The gateway is a small process of its own (`maa-webui-gateway.service`) on one port, 3000 by default. `/` lists every instance of the checkout, the main one included: one large box per instance, two per row, with its name, whether it is running (and what), its next scheduled start and its timer switch. A click opens the instance under its own path: `/main/` for the main instance (`MAA_WEBUI_SLUG` in `local.env` changes that), `/second/` for `instances/second`. The name in an instance's top bar links back to `/`. Instances added or removed show up without a restart; one instance being down affects neither the others nor the list. Every instance keeps working on its own port as well.
+
+Its settings are in `gateway.env` (created from `gateway.env.example`): `MAA_WEBUI_GATEWAY_HOST`, `MAA_WEBUI_GATEWAY_PORT` and `MAA_WEBUI_GATEWAY_ALLOWED_HOSTS`, as for an instance. With the gateway, let the instances listen on `127.0.0.1` only (`MAA_WEBUI_HOST=127.0.0.1` in `local.env`) and open just the gateway to the LAN. `--no-service` only creates `gateway.env`; then start it with `scripts/run-gateway.sh`.
+
+**There is no login yet.** Whoever reaches the gateway's port controls every instance and its device. Do not open or forward this port to the internet as it is.
+
+Moving an existing setup behind the gateway, keeping the main instance's port (say 3001) as the one address:
+
+1. In `local.env`, give the main instance another free port (`MAA_WEBUI_PORT=3005`), set `MAA_WEBUI_HOST=127.0.0.1` and drop the LAN entries from `MAA_WEBUI_ALLOWED_HOSTS`. Extra instances take the host from there; remove a `MAA_WEBUI_HOST` or LAN `MAA_WEBUI_ALLOWED_HOSTS` from their own `local.env`.
+2. Restart them: `systemctl --user restart maa-webui.service maa-webui@second.service …`.
+3. `scripts/install-gateway.sh --no-service`, then in `gateway.env` set `MAA_WEBUI_GATEWAY_HOST` to the LAN address and `MAA_WEBUI_GATEWAY_PORT=3001`.
+4. `scripts/install-gateway.sh`, and open `http://<LAN address>:3001/`. Old bookmarks such as `/farm` now land on the gateway's "no such instance" page, with a link to the list.
 
 ### Device in a Docker container
 

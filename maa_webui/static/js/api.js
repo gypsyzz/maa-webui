@@ -1,7 +1,9 @@
 // HTTP client for DESIGN section 8. Every non-GET request carries X-MAA-WebUI: 1, and Content-Type: application/json
-// when it has a body. Errors become ApiError with the server's `error` and `field`.
+// when it has a body. Errors become ApiError with the server's `error` and `field`. Paths are the instance's own
+// (`/api/state`); behind the gateway they get its prefix (DESIGN 12.5).
 
 import {t} from "./i18n.js";
+import {at} from "./prefix.js";
 
 export class ApiError extends Error {
   constructor(status, message, field = null, body = null) {
@@ -23,7 +25,7 @@ export async function request(method, path, body) {
   }
   let response;
   try {
-    response = await fetch(path, init);
+    response = await fetch(at(path), init);
   } catch {
     throw new ApiError(0, t("msg.network_error"));
   }

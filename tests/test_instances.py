@@ -1,5 +1,6 @@
-"""scripts/run.sh NAME and scripts/add-instance.sh (DESIGN 12.1), run in a temporary copy of the project with a fake
-.venv/bin/python that prints the environment it was given, and a fake systemctl."""
+"""scripts/run.sh NAME and scripts/add-instance.sh (DESIGN 12.1), scripts/run-gateway.sh and scripts/install-gateway.sh
+(DESIGN 12.5), run in a temporary copy of the project with a fake .venv/bin/python that prints the environment it was
+given, a fake systemctl and a temporary HOME."""
 
 from __future__ import annotations
 
@@ -33,12 +34,14 @@ class InstanceScriptsTest(TempDirMixin, unittest.TestCase):
     def setUp(self) -> None:
         self.make_tmp()
         self.root = self.tmp / "my project"  # a space, for the unit file escaping
-        for name in ("run.sh", "common.sh", "add-instance.sh"):
+        for name in ("run.sh", "common.sh", "add-instance.sh", "run-gateway.sh", "install-gateway.sh"):
             target = self.root / "scripts" / name
             target.parent.mkdir(parents=True, exist_ok=True)
             shutil.copy2(REPO_DIR / "scripts" / name, target)
         (self.root / "systemd").mkdir()
         shutil.copy2(REPO_DIR / "systemd" / "maa-webui@.service.template", self.root / "systemd")
+        shutil.copy2(REPO_DIR / "systemd" / "maa-webui-gateway.service.template", self.root / "systemd")
+        shutil.copy2(REPO_DIR / "gateway.env.example", self.root)
         self.write_exe(self.root / ".venv" / "bin" / "python", FAKE_PYTHON)
         self.bin = self.tmp / "bin"
         self.write_exe(self.bin / "systemctl", FAKE_SYSTEMCTL)
@@ -68,6 +71,13 @@ class InstanceScriptsTest(TempDirMixin, unittest.TestCase):
         self.assertEqual(doc["args"], ["-m", "maa_webui"])
         return doc["env"]
 
+    def gateway_env(self, **env: str) -> dict[str, str]:
+        result = self.script("run-gateway.sh", **env)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        doc = json.loads(result.stdout)
+        self.assertEqual(doc["args"], ["-m", "maa_webui.gateway"])
+        return doc["env"]
+
     def write(self, relative: str, text: str) -> Path:
         path = self.root / relative
         path.parent.mkdir(parents=True, exist_ok=True)
@@ -75,7 +85,7 @@ class InstanceScriptsTest(TempDirMixin, unittest.TestCase):
         return path
 
     def main_env(self) -> None:
-        self.write("local.env", "MAA_WEBUI_HOST=0.0.0.0\nMAA_WEBUI_PORT=3001\nMAA_WEBUI_ALLOWED_HOSTS=maa.example:3001\nMAA_WEBUI_DATA=/srv/main-data\nMAA_WEBUI_NAME=main\nMAA_WEBUI_MAA_BIN=/opt/maa/maa\nMAA_WEBUI_CONTAINER=main-device\nMAA_WEBUI_TOUCH=1\n")
+        self.write("local.env", "MAA_WEBUI_HOST=0.0.0.0\nMAA_WEBUI_PORT=3001\nMAA_WEBUI_ALLOWED_HOSTS=maa.example:3001\nMAA_WEBUI_DATA=/srv/main-data\nMAA_WEBUI_NAME=main\nMAA_WEBUI_MAA_BIN=/opt/maa/maa\nMAA_WEBUI_CONTAINER=main-device\nMAA_WEBUI_TOUCH=1\nMAA_WEBUI_SLUG=home\n")
 
     def systemctl_calls(self) -> list[str]:
         return self.systemctl_log.read_text().splitlines() if self.systemctl_log.exists() else []
@@ -85,27 +95,20 @@ class InstanceScriptsTest(TempDirMixin, unittest.TestCase):
     def test_main_instance_as_before(self) -> None:
         self.main_env()
         env = self.run_env()
-        self.assertEqual(env, {"MAA_WEBUI_HOST": "0.0.0.0", "MAA_WEBUI_PORT": "3001", "MAA_WEBUI_ALLOWED_HOSTS": "maa.example:3001", "MAA_WEBUI_DATA": "/srv/main-data", "MAA_WEBUI_NAME": "main", "MAA_WEBUI_MAA_BIN": "/opt/maa/maa", "MAA_WEBUI_CONTAINER": "main-device", "MAA_WEBUI_TOUCH": "1"})
+        self.assertEqual(env, {"MAA_WEBUI_HOST": "0.0.0.0", "MAA_WEBUI_PORT": "3001", "MAA_WEBUI_ALLOWED_HOSTS": "maa.example:3001", "MAA_WEBUI_DATA": "/srv/main-data", "MAA_WEBUI_NAME": "main", "MAA_WEBUI_MAA_BIN": "/opt/maa/maa", "MAA_WEBUI_CONTAINER": "main-device", "MAA_WEBUI_TOUCH": "1", "MAA_WEBUI_SLUG": "home"})
         self.assertEqual(self.run_env(""), env)  # an empty name is the main instance too
-        # MAA_WEBUI_MAIN_PORT marks an extra instance: neither the caller nor local.env can set it for the main one.
-        self.assertEqual(self.run_env(MAA_WEBUI_MAIN_PORT="4000"), env)
-        self.write("local.env", (self.root / "local.env").read_text() + "MAA_WEBUI_MAIN_PORT=4000\n")
-        self.assertEqual(self.run_env(), env)
         os.remove(self.root / "local.env")
         self.assertEqual(self.run_env(), {})
 
     def test_instance_takes_nothing_instance_only_from_the_main_file(self) -> None:
         self.main_env()
         self.write("instances/second/local.env", "MAA_WEBUI_PORT=3002\n")
-        env = self.run_env("second", MAA_WEBUI_ALLOWED_HOSTS="from.caller:1", MAA_WEBUI_CONTAINER="from-caller", MAA_WEBUI_TOUCH="1", MAA_WEBUI_MAIN_PORT="4000")
-        # The name defaults to the instance's; MAA_WEBUI_MAIN_PORT is the main instance's port, for the link back to its selector.
-        self.assertEqual(env, {"MAA_WEBUI_HOST": "0.0.0.0", "MAA_WEBUI_PORT": "3002", "MAA_WEBUI_DATA": f"{self.root}/instances/second/data", "MAA_WEBUI_MAA_BIN": "/opt/maa/maa", "MAA_WEBUI_NAME": "second", "MAA_WEBUI_MAIN_PORT": "3001"})
-        self.write("instances/second/local.env", "MAA_WEBUI_PORT=3002\nMAA_WEBUI_ALLOWED_HOSTS=maa.example:3002\nMAA_WEBUI_DATA=/srv/second\nMAA_WEBUI_NAME='Second device'\nMAA_WEBUI_HOST=127.0.0.1\nMAA_WEBUI_CONTAINER=second-device\nMAA_WEBUI_TOUCH=1\nMAA_WEBUI_MAIN_PORT=4000\n")
+        env = self.run_env("second", MAA_WEBUI_ALLOWED_HOSTS="from.caller:1", MAA_WEBUI_CONTAINER="from-caller", MAA_WEBUI_TOUCH="1", MAA_WEBUI_SLUG="from-caller")
+        # The name defaults to the instance's; the main instance's slug is not this one's (its slug is its NAME).
+        self.assertEqual(env, {"MAA_WEBUI_HOST": "0.0.0.0", "MAA_WEBUI_PORT": "3002", "MAA_WEBUI_DATA": f"{self.root}/instances/second/data", "MAA_WEBUI_MAA_BIN": "/opt/maa/maa", "MAA_WEBUI_NAME": "second"})
+        self.write("instances/second/local.env", "MAA_WEBUI_PORT=3002\nMAA_WEBUI_ALLOWED_HOSTS=maa.example:3002\nMAA_WEBUI_DATA=/srv/second\nMAA_WEBUI_NAME='Second device'\nMAA_WEBUI_HOST=127.0.0.1\nMAA_WEBUI_CONTAINER=second-device\nMAA_WEBUI_TOUCH=1\n")
         env = self.run_env("second")
-        self.assertEqual((env["MAA_WEBUI_NAME"], env["MAA_WEBUI_MAIN_PORT"]), ("Second device", "3001"))
-        os.remove(self.root / "local.env")
-        self.assertEqual(self.run_env("second")["MAA_WEBUI_MAIN_PORT"], "3001")  # the app's default port
-        self.main_env()
+        self.assertEqual(env["MAA_WEBUI_NAME"], "Second device")
         self.assertEqual(env["MAA_WEBUI_TOUCH"], "1")
         self.assertEqual((env["MAA_WEBUI_ALLOWED_HOSTS"], env["MAA_WEBUI_DATA"], env["MAA_WEBUI_NAME"], env["MAA_WEBUI_HOST"], env["MAA_WEBUI_CONTAINER"]), ("maa.example:3002", "/srv/second", "Second device", "127.0.0.1", "second-device"))
 
@@ -216,6 +219,56 @@ class InstanceScriptsTest(TempDirMixin, unittest.TestCase):
         self.assertIn("Start it with: scripts/run.sh second", result.stdout)
         self.assertEqual(self.systemctl_calls(), [])
         self.assertFalse((self.home / ".config" / "systemd").exists())
+
+    # The gateway ------------------------------------------------------------------------------------------------------
+
+    def test_run_gateway_reads_gateway_env(self) -> None:
+        self.main_env()
+        self.assertEqual(self.gateway_env(), {})  # defaults are the app's; nothing of local.env
+        self.write("gateway.env", "MAA_WEBUI_GATEWAY_HOST=192.0.2.10\nMAA_WEBUI_GATEWAY_PORT=3000\nMAA_WEBUI_GATEWAY_ALLOWED_HOSTS=maa.example:3000\n")
+        self.assertEqual(self.gateway_env(MAA_WEBUI_GATEWAY_PORT="4000"), {"MAA_WEBUI_GATEWAY_HOST": "192.0.2.10", "MAA_WEBUI_GATEWAY_PORT": "3000", "MAA_WEBUI_GATEWAY_ALLOWED_HOSTS": "maa.example:3000"})
+        os.remove(self.root / ".venv" / "bin" / "python")
+        result = self.script("run-gateway.sh")
+        self.assertEqual(result.returncode, 1)
+        self.assertIn(".venv is missing", result.stderr)
+
+    def test_install_gateway_and_run_it_again(self) -> None:
+        result = self.script("install-gateway.sh")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        settings = self.root / "gateway.env"
+        self.assertEqual(settings.read_text(), (REPO_DIR / "gateway.env.example").read_text())
+        self.assertEqual(stat.S_IMODE(settings.stat().st_mode), 0o600)
+        unit = (self.home / ".config" / "systemd" / "user" / "maa-webui-gateway.service").read_text()
+        self.assertIn(f'ExecStart="{self.root}/scripts/run-gateway.sh"', unit)
+        self.assertIn(f"WorkingDirectory={self.root}\n", unit)
+        self.assertEqual(self.systemctl_calls(), ["--user daemon-reload", "--user enable maa-webui-gateway.service", "--user restart maa-webui-gateway.service"])
+        self.assertIn("Open http://127.0.0.1:3000/", result.stdout)
+        self.assertIn("no login", result.stdout)
+        # Again: gateway.env untouched (even edited), the unit written and restarted again.
+        settings.write_text("MAA_WEBUI_GATEWAY_HOST=192.0.2.10\nMAA_WEBUI_GATEWAY_PORT=3005\n")
+        result = self.script("install-gateway.sh")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("gateway.env exists; leaving it as it is", result.stdout)
+        self.assertIn("Open http://192.0.2.10:3005/", result.stdout)
+        self.assertEqual(settings.read_text(), "MAA_WEBUI_GATEWAY_HOST=192.0.2.10\nMAA_WEBUI_GATEWAY_PORT=3005\n")
+        self.assertEqual(len(self.systemctl_calls()), 6)
+        self.assertEqual(self.gateway_env(), {"MAA_WEBUI_GATEWAY_HOST": "192.0.2.10", "MAA_WEBUI_GATEWAY_PORT": "3005"})
+
+    def test_install_gateway_without_service_and_errors(self) -> None:
+        result = self.script("install-gateway.sh", "--no-service")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("scripts/run-gateway.sh", result.stdout)
+        self.assertTrue((self.root / "gateway.env").is_file())
+        self.assertEqual(self.systemctl_calls(), [])
+        self.assertFalse((self.home / ".config" / "systemd").exists())
+        result = self.script("install-gateway.sh", "--bogus")
+        self.assertEqual(result.returncode, 1)
+        self.assertIn("unknown option", result.stderr)
+        os.remove(self.root / ".venv" / "bin" / "python")
+        result = self.script("install-gateway.sh")
+        self.assertEqual(result.returncode, 1)
+        self.assertIn("run scripts/install.sh first", result.stderr)
+        self.assertEqual(self.systemctl_calls(), [])
 
 
 if __name__ == "__main__":

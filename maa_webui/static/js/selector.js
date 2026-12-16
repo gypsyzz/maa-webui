@@ -1,9 +1,9 @@
-// Instance selector (DESIGN 12.3): one large box per instance, two per row, the main instance first. A box is a plain
-// link to that instance's 一键长草 on the host name this page was opened with. The run states come from
+// Instance selector (DESIGN 12.3), the gateway's own page (DESIGN 12.5): one large box per instance, two per row, the
+// main instance first. A box is a plain link to that instance's 一键长草, /<slug>/farm. The run states come from
 // /api/instances every 5 s while the page is visible; the boxes are there before the first answer.
 //
 // Each box has the instance's timer switch (DESIGN 12.4) in a strip at its foot. The strip is not part of the link, so
-// a click on the switch, or beside it, never opens the instance. The main instance passes the switch on to the others.
+// a click on the switch, or beside it, never opens the instance. The gateway passes the switch on to the instance.
 
 import {errorText, get, post} from "./api.js";
 import {h, icon} from "./dom.js";
@@ -22,17 +22,17 @@ let shown = [];
 let boxes = [];
 let asking = false;
 let askAgain = false; // a switch changed while a poll was under way: ask once more when it ends
-// port -> {on, at}: a switch changed here. An answer asked for before that change does not undo it on the page.
+// slug -> {on, at}: a switch changed here. An answer asked for before that change does not undo it on the page.
 const switched = new Map();
 
 function render(list) {
-  shown = list.map(({name, port, main}) => ({name, port, main: Boolean(main)}));
+  shown = list.map(({slug, name, main}) => ({slug, name, main: Boolean(main)}));
   boxes = shown.map((entry) => {
     const label = boxName(entry, t);
     const mark = h("span", {class: "instance-box-mark", attrs: {"aria-hidden": "true"}});
     const text = h("span", {class: "instance-box-text"});
     const timer = h("span", {class: "instance-box-timer", hidden: true});
-    const link = h("a", {class: "instance-box", href: boxHref(location.href, entry.port), dataset: {state: "unknown"}}, h("span", {class: "instance-box-name", text: label, title: label}), h("span", {class: "instance-box-status"}, mark, text), timer);
+    const link = h("a", {class: "instance-box", href: boxHref(entry.slug), dataset: {state: "unknown"}}, h("span", {class: "instance-box-name", text: label, title: label}), h("span", {class: "instance-box-status"}, mark, text), timer);
     const name = t("timers.label_for", {name: label});
     const box = {link, mark, text, timer, entry: {...entry}, busy: false};
     box.control = createTimerSwitch({label: name, className: "box-switch", onToggle: (on) => toggle(box, on)});
@@ -57,9 +57,9 @@ async function toggle(box, on) {
   box.error.hidden = true;
   renderSwitch(box);
   try {
-    const answer = await post("/api/instances/enabled", {port: box.entry.port, enabled: on});
+    const answer = await post("/api/instances/enabled", {slug: box.entry.slug, enabled: on});
     box.entry.enabled = answer.enabled;
-    switched.set(box.entry.port, {on: answer.enabled, at: Date.now()});
+    switched.set(box.entry.slug, {on: answer.enabled, at: Date.now()});
     update(boxes.map((item) => item.entry));
   } catch (error) {
     box.error.textContent = errorText(error);
@@ -98,7 +98,7 @@ async function poll() {
     const list = await get("/api/instances");
     if (!Array.isArray(list)) return;
     for (const entry of list) {
-      const mine = switched.get(entry.port);
+      const mine = switched.get(entry.slug);
       if (mine && mine.at > askedAt && entry.state !== "offline") Object.assign(entry, {enabled: mine.on, next_timer: mine.on ? entry.next_timer : null});
     }
     if (!sameInstances(list, shown)) render(list);

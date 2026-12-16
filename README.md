@@ -54,6 +54,7 @@ scripts/install.sh
 | `MAA_WEBUI_RESOURCE_DIR` | maa-cli 数据目录下的 `resource` | 已安装的 MAA 资源（只读） |
 | `MAA_WEBUI_ACTIVITY_URL` | MAA 接口的 `StageActivityV2.json` | 当期活动列表 |
 | `MAA_WEBUI_NAME` | 空 | 显示在标签页标题和顶栏的实例名称 |
+| `MAA_WEBUI_SLUG` | `main` | 主实例在网关后面的路径，即 `/main/`（见下文） |
 | `MAA_WEBUI_CONTAINER` | 空 | 设备所在的 Docker 容器（见下文「设备在 Docker 容器里」） |
 | `MAA_WEBUI_DOCKER_BIN` | `docker` | 启动和停止该容器用的 docker |
 | `MAA_WEBUI_TOUCH` | 空 | 设为 `1` 时可以在截图上点击设备（见下文） |
@@ -63,7 +64,7 @@ scripts/install.sh
 
 ### 从其他设备访问
 
-把 `MAA_WEBUI_HOST` 设为本机的局域网地址（或 `0.0.0.0`），并把浏览器里实际输入的 `主机:端口` 写进 `MAA_WEBUI_ALLOWED_HOSTS`。
+把 `MAA_WEBUI_HOST` 设为本机的局域网地址（或 `0.0.0.0`），并把浏览器里实际输入的 `主机:端口` 写进 `MAA_WEBUI_ALLOWED_HOSTS`。有多个实例时，可以改用下文的网关，把它们都放到同一个地址和端口上。
 
 **没有登录。** 能访问这个端口的人都可以启动任务，包括会消耗游戏内资源的商店兑换。只在可信的局域网里使用，不要暴露到公网。为挡住来自其他网站的请求，服务端会检查 `Host` 和 `Origin`，拒绝跨站请求，写操作必须带自定义请求头。
 
@@ -85,11 +86,28 @@ scripts/add-instance.sh second 3002
 
 删除：`systemctl --user disable --now maa-webui@second.service`，再删掉 `instances/second`。
 
-有额外实例时，主实例的首页 `/` 是实例选择页：每个实例一个大方框，每行两个，显示名称、是否在运行（以及正在运行的任务）和下次定时启动，点一下就进入该实例的一键长草（`/farm`，各实例都有这个地址）。各实例顶栏里的名称是回到选择页的链接。新增或删除的实例无需重启就会出现或消失。链接沿用打开页面时的主机名、只换端口：如果在主实例的 `MAA_WEBUI_ALLOWED_HOSTS` 里加了主机名（如 `maa.example:3001`），也要在每个实例自己的 `local.env` 里加上（如 `maa.example:3002`）。
-
-每个实例的顶栏（以及选择页的每个方框）都有一个「定时已启用 / 定时已停用」开关，点一下即可切换，像在 Windows 上关掉 MAA 一样：停用后到点的定时什么也不做（不停止正在运行的任务，也不启动容器），手动启动（Link Start!、单项运行、牛杂）和更新照常可用，正在运行的任务也不会被停止。定时设置本身保持不变，重新启用即可恢复。
+每个实例的顶栏（以及网关选择页的每个方框，见下文）都有一个「定时已启用 / 定时已停用」开关，点一下即可切换，像在 Windows 上关掉 MAA 一样：停用后到点的定时什么也不做（不停止正在运行的任务，也不启动容器），手动启动（Link Start!、单项运行、牛杂）和更新照常可用，正在运行的任务也不会被停止。定时设置本身保持不变，重新启用即可恢复。
 
 所有实例共用同一套 maa-cli、MaaCore 和资源，因此有一把锁：某个实例在更新时，其他实例的「Link Start!」、单项运行和牛杂会被拒绝（409），定时启动会等更新结束（最多 30 分钟）；有实例在运行 maa 时，更新会被拒绝，自动更新会等到之后。开一个实例的自动更新就够了。
+
+### 所有实例一个地址：网关
+
+```sh
+scripts/install-gateway.sh
+```
+
+网关是一个独立的小进程（`maa-webui-gateway.service`），只占一个端口，默认 3000。它的首页 `/` 列出这份代码的所有实例（包括主实例）：每个实例一个大方框，每行两个，显示名称、是否在运行（以及正在运行的任务）、下次定时启动和定时开关。点一下就在该实例自己的路径下打开它：主实例是 `/main/`（可用 `local.env` 里的 `MAA_WEBUI_SLUG` 修改），`instances/second` 是 `/second/`。实例顶栏里的名称是回到 `/` 的链接。新增或删除的实例无需重启就会出现或消失；某个实例停了，不影响其他实例和列表。各实例在自己的端口上也照常可用。
+
+网关的设置在 `gateway.env`（由 `gateway.env.example` 生成）：`MAA_WEBUI_GATEWAY_HOST`、`MAA_WEBUI_GATEWAY_PORT` 和 `MAA_WEBUI_GATEWAY_ALLOWED_HOSTS`，用法和实例的相同。用网关时，让各实例只监听 `127.0.0.1`（`local.env` 里 `MAA_WEBUI_HOST=127.0.0.1`），只把网关开放给局域网。加 `--no-service` 时只创建 `gateway.env`，之后用 `scripts/run-gateway.sh` 启动。
+
+**目前没有登录。** 能访问网关端口的人可以操作所有实例和它们的设备。不要就这样把这个端口开放或转发到公网。
+
+把现有的安装搬到网关后面，并沿用主实例原来的端口（例如 3001）作为唯一地址：
+
+1. 在 `local.env` 里给主实例换一个空闲端口（`MAA_WEBUI_PORT=3005`），设 `MAA_WEBUI_HOST=127.0.0.1`，并从 `MAA_WEBUI_ALLOWED_HOSTS` 删掉局域网地址。额外实例沿用这里的监听地址；它们自己的 `local.env` 里如有 `MAA_WEBUI_HOST` 或局域网的 `MAA_WEBUI_ALLOWED_HOSTS`，一并删掉。
+2. 重启它们：`systemctl --user restart maa-webui.service maa-webui@second.service …`。
+3. 运行 `scripts/install-gateway.sh --no-service`，然后在 `gateway.env` 里把 `MAA_WEBUI_GATEWAY_HOST` 设为局域网地址，`MAA_WEBUI_GATEWAY_PORT=3001`。
+4. 运行 `scripts/install-gateway.sh`，打开 `http://<局域网地址>:3001/`。以前收藏的 `/farm` 之类地址现在会落到网关的「没有这个实例」页面，上面有回到列表的链接。
 
 ### 设备在 Docker 容器里
 

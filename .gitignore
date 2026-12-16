@@ -1,6 +1,7 @@
 # Runtime state and machine-specific settings
 data/
 local.env
+gateway.env
 # Extra instances (scripts/add-instance.sh): their local.env and data
 instances/
 

@@ -1,0 +1,22 @@
+<!DOCTYPE html>
+<html lang="{{ 'zh-CN' if lang == 'zh' else 'en' }}">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<meta name="referrer" content="no-referrer">
+<title>{{ title }} · MAA WebUI</title>
+<link rel="icon" href="/static/icon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="/static/app.css">
+</head>
+<body class="selector-page">
+<header class="topbar">
+  <div class="brand"><img src="/static/icon.svg" alt="" width="20" height="20"><span>MAA WebUI</span></div>
+</header>
+<main class="gateway-message">
+  <h1>{{ title }}</h1>
+  <p>{{ text }}</p>
+  <p><a class="btn" href="/">{{ back }}</a></p>
+</main>
+</body>
+</html>

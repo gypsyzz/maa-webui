@@ -9,11 +9,13 @@
 import {errorText, post} from "./api.js";
 import {clear, h, icon, iconButton, nextId} from "./dom.js";
 import {bindText} from "./i18n.js";
+import {at, storageKey} from "./prefix.js";
 import {config, runState} from "./store.js";
 import {blockReason, gestureAction, runBlocks, toImagePoint} from "./touch.js";
 
 const INTERVAL_MS = 3000;
-const STORAGE_KEY = "maa-webui.screenshot";
+// Per instance: behind the gateway all instances share one origin (DESIGN 12.5), and 仅查看 must not change elsewhere.
+const STORAGE_KEY = storageKey("maa-webui.screenshot");
 const AFTER_ACTION_MS = [400, 1000]; // new pictures after an action: the game animates
 
 function loadPrefs() {
@@ -153,7 +155,7 @@ export class ShotPanel {
     this.refreshButton.disabled = true;
     try {
       await config.flush(); // the server reads the saved connection settings
-      const response = await fetch(`/api/screenshot.png?ts=${Date.now()}`, {cache: "no-store"});
+      const response = await fetch(at(`/api/screenshot.png?ts=${Date.now()}`), {cache: "no-store"});
       if (!response.ok) {
         let text = `HTTP ${response.status}`;
         try {

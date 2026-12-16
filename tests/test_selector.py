@@ -1,5 +1,6 @@
-"""The instance selector (DESIGN 12.3): the list of extra instances read through scripts/common.sh, their states from
-fake servers, the page routes on a main and on an extra instance, the badge link and the escaping of names."""
+"""The instance selector (DESIGN 12.3) on the gateway (12.5): the list of instances read through scripts/common.sh with
+their slugs, their states from fake servers, the selector page and its escaping; and on the instance side the path
+prefix the gateway names, put into the page only when it has the strict form."""
 
 from __future__ import annotations
 
@@ -7,7 +8,6 @@ import asyncio
 import json
 import os
 import shlex
-import socket
 import threading
 import time
 import unittest
@@ -17,24 +17,20 @@ from pathlib import Path
 from typing import Any
 from unittest import mock
 
-from support import REPO_DIR, TempDirMixin
+import httpx
+from support import REPO_DIR, TempDirMixin, free_port
 
 with warnings.catch_warnings():
     warnings.simplefilter("ignore")
     from starlette.testclient import TestClient
 
 from maa_webui.app import create_app
-from maa_webui.instances import Instance, InstanceList, StatusBoard, run_status, state_url, url_on_port
-from maa_webui.settings import PACKAGE_DIR, Settings
+from maa_webui.gateway import GatewaySettings, create_gateway
+from maa_webui.instances import Instance, InstanceList, StatusBoard, instance_url, run_status
+from maa_webui.settings import PACKAGE_DIR
 
 COMMON_SH = REPO_DIR / "scripts" / "common.sh"
 BASE = "http://127.0.0.1:3001"
-
-
-def free_port() -> int:
-    with socket.socket() as sock:
-        sock.bind(("127.0.0.1", 0))
-        return sock.getsockname()[1]
 
 
 def write(path: Path, text: str) -> None:
@@ -54,9 +50,9 @@ class InstanceListTest(TempDirMixin, unittest.TestCase):
         write(path, text)
         return path
 
-    def test_order_names_and_broken_files(self) -> None:
-        self.instance("second", "MAA_WEBUI_PORT=3003\nMAA_WEBUI_NAME='Second device'\n")
-        self.instance("third", "MAA_WEBUI_PORT=3002\n")  # no name: the instance's own
+    def test_order_names_slugs_and_broken_files(self) -> None:
+        self.instance("second", "MAA_WEBUI_PORT=3003\nMAA_WEBUI_NAME='Second device'\nMAA_WEBUI_SLUG=ignored\n")  # an extra one's slug is its folder's
+        self.instance("Third", "MAA_WEBUI_PORT=3002\n")  # no name: the instance's own; the slug in lower case
         self.instance("noisy", "echo hello\nMAA_WEBUI_PORT=3005\nMAA_WEBUI_HOST=127.0.0.1\n")  # output of the file is ignored
         self.instance("noport", "MAA_WEBUI_NAME=noport\n")
         self.instance("badport", "MAA_WEBUI_PORT=abc\n")
@@ -65,52 +61,85 @@ class InstanceListTest(TempDirMixin, unittest.TestCase):
         self.instance("-bad", "MAA_WEBUI_PORT=3007\n")  # not a valid instance name
         (self.root / "instances" / "nofile").mkdir()
         with self.assertLogs("maa_webui.instances", "WARNING") as logs:
-            found = self.list.extras()
-        self.assertEqual(found, [Instance("third", "0.0.0.0", 3002), Instance("Second device", "0.0.0.0", 3003), Instance("noisy", "127.0.0.1", 3005), Instance("failing", "0.0.0.0", 3006)])
+            found = self.list.all()
+        self.assertEqual(
+            found,
+            [
+                Instance("main", "main", "0.0.0.0", 3001, main=True),
+                Instance("third", "Third", "0.0.0.0", 3002),
+                Instance("second", "Second device", "0.0.0.0", 3003),
+                Instance("noisy", "noisy", "127.0.0.1", 3005),
+                Instance("failing", "failing", "0.0.0.0", 3006),
+            ],
+        )
         text = "\n".join(logs.output)
         for name in ("noport", "badport", "bigport"):
             self.assertIn(f"instance {name} left out", text)
 
-    def test_this_instances_own_settings_do_not_leak(self) -> None:
+    def test_the_main_instance_and_its_slug(self) -> None:
+        write(self.root / "local.env", "MAA_WEBUI_PORT=3001\nMAA_WEBUI_SLUG=' Home '\n")
+        self.assertEqual(self.list.all(), [Instance("home", "", "127.0.0.1", 3001, main=True)])
+        write(self.root / "local.env", "MAA_WEBUI_NAME=x\n")  # no port: the app's default
+        self.assertEqual(self.list.all(), [Instance("main", "x", "127.0.0.1", 3001, main=True)])
+        (self.root / "local.env").unlink()
+        self.assertEqual(self.list.all(), [Instance("main", "", "127.0.0.1", 3001, main=True)])
+        for slug, reason in (("my home", "MAA_WEBUI_SLUG is not"), ("-x", "MAA_WEBUI_SLUG is not"), ("x" * 33, "MAA_WEBUI_SLUG is not"), ("API", "/api is reserved"), ("static", "/static is reserved"), ("login", "/login is reserved")):
+            with self.subTest(slug=slug):
+                write(self.root / "local.env", f"MAA_WEBUI_PORT=3001\nMAA_WEBUI_SLUG={shlex.quote(slug)}\n")
+                with self.assertLogs("maa_webui.instances", "WARNING") as logs:
+                    self.assertEqual(self.list.all(), [])
+                self.assertIn(reason, "\n".join(logs.output))
+
+    def test_reserved_and_duplicate_slugs_are_left_out(self) -> None:
+        self.instance("static", "MAA_WEBUI_PORT=3002\n")
+        self.instance("Auth", "MAA_WEBUI_PORT=3003\n")
+        self.instance("twin", "MAA_WEBUI_PORT=3004\n")
+        self.instance("TWIN", "MAA_WEBUI_PORT=3005\n")
+        self.instance("Main", "MAA_WEBUI_PORT=3006\n")  # the main instance's default slug
+        self.instance("fine", "MAA_WEBUI_PORT=3007\n")
+        with self.assertLogs("maa_webui.instances", "WARNING") as logs:
+            self.assertEqual([item.slug for item in self.list.all()], ["fine"])
+        text = "\n".join(logs.output)
+        for part in ("instance static left out of the gateway: /static is reserved", "instance Auth left out of the gateway: /auth is reserved", "/twin left out of the gateway: more than one instance", "/main left out"):
+            self.assertIn(part, text)
+        # Logged once per change, not on every look.
+        with self.assertNoLogs("maa_webui.instances", "WARNING"):
+            self.list.all()
+        write(self.root / "local.env", "MAA_WEBUI_PORT=3001\nMAA_WEBUI_SLUG=home\n")
+        with self.assertLogs("maa_webui.instances", "WARNING"):
+            self.assertEqual([item.slug for item in self.list.all()], ["home", "main", "fine"])
+
+    def test_the_callers_own_settings_do_not_leak(self) -> None:
         self.instance("second", "MAA_WEBUI_PORT=3002\n")
-        with mock.patch.dict(os.environ, {"MAA_WEBUI_NAME": "leaked", "MAA_WEBUI_PORT": "9999", "MAA_WEBUI_MAIN_PORT": "1"}):
-            self.assertEqual(self.list.extras(), [Instance("second", "0.0.0.0", 3002)])
+        with mock.patch.dict(os.environ, {"MAA_WEBUI_NAME": "leaked", "MAA_WEBUI_PORT": "9999", "MAA_WEBUI_SLUG": "leaked", "MAA_WEBUI_GATEWAY_PORT": "3000"}):
+            self.assertEqual(self.list.all(), [Instance("main", "main", "0.0.0.0", 3001, main=True), Instance("second", "second", "0.0.0.0", 3002)])
 
     def test_added_changed_and_removed_without_a_restart(self) -> None:
-        self.assertEqual(self.list.extras(), [])
+        self.assertEqual(len(self.list.all()), 1)
         self.instance("second", "MAA_WEBUI_PORT=3002\n")
         with mock.patch.object(self.list, "_read", wraps=self.list._read) as read:
-            self.assertEqual([item.port for item in self.list.extras()], [3002])
-            self.assertEqual([item.port for item in self.list.extras()], [3002])
+            self.assertEqual([item.port for item in self.list.all()], [3001, 3002])
+            self.assertEqual([item.port for item in self.list.all()], [3001, 3002])
             self.assertEqual(read.call_count, 1)  # cached by file time
             path = self.instance("second", "MAA_WEBUI_PORT=3012\n")
             stamp = time.time() + 5
             os.utime(path, (stamp, stamp))
-            self.assertEqual([item.port for item in self.list.extras()], [3012])
+            self.assertEqual([item.port for item in self.list.all()], [3001, 3012])
             self.assertEqual(read.call_count, 2)
         (self.root / "instances" / "second" / "local.env").unlink()
-        self.assertEqual(self.list.extras(), [])
-        self.assertEqual(InstanceList(self.tmp / "nowhere", COMMON_SH).extras(), [])
+        self.assertEqual(len(self.list.all()), 1)
+        self.assertEqual(InstanceList(self.tmp / "nowhere", COMMON_SH).all(), [])  # no checkout there
 
     def test_a_hanging_file_is_left_out(self) -> None:
         self.instance("slow", "sleep 5\nMAA_WEBUI_PORT=3002\n")
         quick = InstanceList(self.root, COMMON_SH, timeout=0.5)
         started = time.monotonic()
         with self.assertLogs("maa_webui.instances", "WARNING"):
-            self.assertEqual(quick.extras(), [])
+            self.assertEqual([item.slug for item in quick.all()], ["main"])
         self.assertLess(time.monotonic() - started, 3)
 
 
 class HelpersTest(unittest.TestCase):
-    def test_main_port_setting(self) -> None:
-        # Set by scripts/run.sh NAME only: present means an extra instance.
-        self.assertIsNone(Settings.from_env({}).main_port)
-        self.assertIsNone(Settings.from_env({"MAA_WEBUI_MAIN_PORT": " "}).main_port)
-        self.assertEqual(Settings.from_env({"MAA_WEBUI_MAIN_PORT": "6001"}).main_port, 6001)
-        for bad in ("abc", "0", "70000", "\u00b2", "-1"):
-            with self.subTest(bad=bad), self.assertRaises(SystemExit):
-                Settings.from_env({"MAA_WEBUI_MAIN_PORT": bad})
-
     def test_run_status(self) -> None:
         running = {"run": {"state": "running", "label": "StartUp, Fight", "kind": "queue"}, "next_timer": "2026-12-16T07:00:00+08:00", "container": {"configured": True}}
         self.assertEqual(run_status(running), {"state": "running", "label": "StartUp, Fight", "next_timer": "2026-12-16T07:00:00+08:00", "enabled": True})  # an older instance: timers on
@@ -125,19 +154,13 @@ class HelpersTest(unittest.TestCase):
         self.assertEqual(run_status({"run": {"state": "running", "label": 5}, "next_timer": "soon"}), {"state": "running", "label": "", "next_timer": None, "enabled": True})
         self.assertEqual(len(run_status({"run": {"state": "running", "label": "x" * 1000}})["label"]), 200)
 
-    def test_state_url(self) -> None:
-        self.assertEqual(state_url("0.0.0.0", 3002), ("http://127.0.0.1:3002/api/state", "127.0.0.1:3002"))
-        self.assertEqual(state_url("", 3002), ("http://127.0.0.1:3002/api/state", "127.0.0.1:3002"))
-        self.assertEqual(state_url("::", 3002), ("http://[::1]:3002/api/state", "[::1]:3002"))
-        self.assertEqual(state_url("192.0.2.5", 3002), ("http://192.0.2.5:3002/api/state", "192.0.2.5:3002"))
-        self.assertEqual(state_url("2001:db8::5", 3002), ("http://[2001:db8::5]:3002/api/state", "[2001:db8::5]:3002"))
-        self.assertEqual(state_url("localhost", 3002), ("http://localhost:3002/api/state", "localhost:3002"))
-
-    def test_url_on_port(self) -> None:
-        self.assertEqual(url_on_port("192.0.2.5:6002", "http", 6001, "/"), "http://192.0.2.5:6001/")
-        self.assertEqual(url_on_port("[::1]:6002", "http", 6001, "/"), "http://[::1]:6001/")
-        self.assertEqual(url_on_port("maa.example", "http", 6001, "/"), "http://maa.example:6001/")
-        self.assertEqual(url_on_port("localhost:3002", "https", 3001, "/farm"), "https://localhost:3001/farm")
+    def test_instance_url(self) -> None:
+        self.assertEqual(instance_url("0.0.0.0", 3002, "/api/state"), ("http://127.0.0.1:3002/api/state", "127.0.0.1:3002"))
+        self.assertEqual(instance_url("", 3002), ("http://127.0.0.1:3002", "127.0.0.1:3002"))
+        self.assertEqual(instance_url("::", 3002), ("http://[::1]:3002", "[::1]:3002"))
+        self.assertEqual(instance_url("192.0.2.5", 3002), ("http://192.0.2.5:3002", "192.0.2.5:3002"))
+        self.assertEqual(instance_url("2001:db8::5", 3002), ("http://[2001:db8::5]:3002", "[2001:db8::5]:3002"))
+        self.assertEqual(instance_url("localhost", 3002), ("http://localhost:3002", "localhost:3002"))
 
 
 class FakeInstances:
@@ -156,11 +179,14 @@ class FakeInstances:
                 fake.hosts.append(self.headers.get("Host", ""))
                 wait, code, payload = fake.behaviour[self.server.server_address[1]]
                 time.sleep(wait)
-                self.send_response(code)
-                self.send_header("Content-Type", "application/json")
-                self.send_header("Content-Length", str(len(payload)))
-                self.end_headers()
-                self.wfile.write(payload)
+                try:
+                    self.send_response(code)
+                    self.send_header("Content-Type", "application/json")
+                    self.send_header("Content-Length", str(len(payload)))
+                    self.end_headers()
+                    self.wfile.write(payload)
+                except (BrokenPipeError, ConnectionResetError):
+                    pass
 
             def log_message(self, *args: Any) -> None:
                 pass
@@ -192,21 +218,27 @@ class StatusBoardTest(unittest.TestCase):
         garbage = self.fake.add(b"<html>not json</html>")
         refused = self.fake.add({"error": "Host not accepted"}, status=421)
         dead = free_port()
-        instances = [Instance(str(port), "0.0.0.0", port) for port in (running, idle, slow, too_slow, garbage, refused, dead)]
+        instances = [Instance(str(port), str(port), "0.0.0.0", port) for port in (running, idle, slow, too_slow, garbage, refused, dead)]
         board = StatusBoard(timeout=1.0)
+
+        async def ask() -> list[dict[str, Any]]:
+            async with httpx.AsyncClient(trust_env=False) as client:
+                return await board.statuses(client, instances)
+
         started = time.monotonic()
-        result = asyncio.run(board.statuses(instances))
+        result = asyncio.run(ask())
         self.assertLess(time.monotonic() - started, 2.0)  # in parallel, bounded by the timeout
+        offline = {"state": "offline", "label": "", "next_timer": None, "enabled": None}
         self.assertEqual(
             result,
             [
                 {"state": "running", "label": "Fight", "next_timer": "2026-12-16T07:00:00+08:00", "enabled": True},
                 {"state": "idle", "label": "", "next_timer": None, "enabled": True},
                 {"state": "stopping", "label": "Mall", "next_timer": None, "enabled": True},
-                {"state": "offline", "label": "", "next_timer": None, "enabled": None},
-                {"state": "offline", "label": "", "next_timer": None, "enabled": None},
-                {"state": "offline", "label": "", "next_timer": None, "enabled": None},
-                {"state": "offline", "label": "", "next_timer": None, "enabled": None},
+                offline,
+                offline,
+                offline,
+                offline,
             ],
         )
         # Asked on loopback, with a Host value the instance's guard accepts.
@@ -214,28 +246,32 @@ class StatusBoardTest(unittest.TestCase):
 
     def test_one_result_shared_for_a_moment(self) -> None:
         port = self.fake.add({"run": {"state": "idle"}, "next_timer": None})
-        instances = [Instance("second", "127.0.0.1", port)]
+        instances = [Instance("second", "second", "127.0.0.1", port)]
         board = StatusBoard(timeout=1.0, ttl=60)
 
         async def twice() -> None:
-            first, second = await asyncio.gather(board.statuses(instances), board.statuses(instances))
-            self.assertIs(first, second)
-            await board.statuses(instances)
+            async with httpx.AsyncClient(trust_env=False) as client:
+                first, second = await asyncio.gather(board.statuses(client, instances), board.statuses(client, instances))
+                self.assertIs(first, second)
+                await board.statuses(client, instances)
+                self.assertEqual(await StatusBoard().statuses(client, []), [])
 
         asyncio.run(twice())
         self.assertEqual(len(self.fake.hosts), 1)
-        self.assertEqual(asyncio.run(StatusBoard().statuses([])), [])
 
 
-class SelectorRoutesTest(TempDirMixin, unittest.TestCase):
+class SelectorPageTest(TempDirMixin, unittest.TestCase):
+    """The gateway's `/`, through the in-process client (the real sockets are in test_gateway)."""
+
     def setUp(self) -> None:
         self.make_tmp()
         self.root = self.tmp / "project"
         self.root.mkdir()
+        self.fake = FakeInstances()
+        self.addCleanup(self.fake.close)
 
-    def client(self, **overrides: Any) -> TestClient:
-        settings = self.make_settings(instances_root=self.root, catalog_dir=PACKAGE_DIR / "catalog", **overrides)  # the shipped UI strings
-        client = TestClient(create_app(settings), base_url=BASE)
+    def client(self) -> TestClient:
+        client = TestClient(create_gateway(GatewaySettings(port=3000, root=self.root, list_ttl=0, status_ttl=0)), base_url="http://127.0.0.1:3000")
         client.__enter__()
         self.addCleanup(client.__exit__, None, None, None)
         return client
@@ -244,72 +280,104 @@ class SelectorRoutesTest(TempDirMixin, unittest.TestCase):
         text = f"MAA_WEBUI_PORT={port}\n" + (f"MAA_WEBUI_NAME={shlex.quote(label)}\n" if label is not None else "")
         write(self.root / "instances" / name / "local.env", text)
 
-    def test_main_without_extra_instances(self) -> None:
-        client = self.client(name="")
-        for path in ("/", "/farm"):
-            with self.subTest(path=path):
-                response = client.get(path)
-                self.assertEqual((response.template.name, response.context["initial_view"], response.context["selector_url"]), ("index.html", "farm", None))
-        self.assertNotIn('class="instance-name"', client.get("/farm").text)
-        self.assertEqual(client.get("/api/instances").json(), [{"name": "", "port": 3001, "main": True, "state": "idle", "label": "", "next_timer": None, "enabled": True}])
-        # With a name and no selector, the badge stays plain text.
-        named = self.client(name="main")
-        self.assertIn('<span class="instance-name" title="main">main</span>', named.get("/farm").text)
+    def instances_on_page(self, text: str) -> list[dict[str, Any]]:
+        attribute = text.split("data-instances='", 1)[1].split("'", 1)[0]
+        return json.loads(attribute.replace("&#34;", '"').replace("&amp;", "&"))
 
-    def test_main_with_extra_instances(self) -> None:
-        fake = FakeInstances()
-        self.addCleanup(fake.close)
-        running = fake.add({"run": {"state": "running", "label": "StartUp, Fight"}, "next_timer": None})
-        dead = free_port()
-        self.add_instance("second", running, "second")
-        self.add_instance("third", dead)
-        client = self.client(name="")
+    def test_the_selector_lists_the_main_instance_and_the_others(self) -> None:
+        main = self.fake.add({"run": {"state": "idle"}, "next_timer": None, "enabled": False})
+        running = self.fake.add({"run": {"state": "running", "label": "StartUp, Fight"}, "next_timer": None})
+        write(self.root / "local.env", f"MAA_WEBUI_PORT={main}\n")
+        self.add_instance("second", running, "Second device")
+        self.add_instance("third", free_port())
+        client = self.client()
         page = client.get("/")
-        self.assertEqual(page.template.name, "selector.html")
-        self.assertEqual(page.context["instances"], [{"name": "", "port": 3001, "main": True}, *sorted(({"name": "second", "port": running, "main": False}, {"name": "third", "port": dead, "main": False}), key=lambda item: item["port"])])
+        self.assertEqual(page.status_code, 200)
         self.assertIn("default-src 'self'", page.headers["content-security-policy"])
-        self.assertEqual(page.context["strings"]["selector.title"], "选择实例")
-        self.assertEqual(client.get("/?lang=en").context["strings"]["selector.title"], "Choose an instance")
-        farm = client.get("/farm")
-        self.assertEqual((farm.template.name, farm.context["initial_view"], farm.context["selector_url"]), ("index.html", "farm", "/"))
-        # Without MAA_WEBUI_NAME the main instance's badge says what it is; it links to its selector.
-        self.assertIn('<a class="instance-name" href="/" title="返回实例列表">主实例</a>', farm.text)
-        self.assertIn('href="/farm" data-view="farm"', farm.text)
-        states = {entry["port"]: entry for entry in client.get("/api/instances").json()}
-        self.assertEqual(list(states)[0], 3001)
-        self.assertEqual(states[running], {"name": "second", "port": running, "main": False, "state": "running", "label": "StartUp, Fight", "next_timer": None, "enabled": True})
-        self.assertEqual(states[dead]["state"], "offline")
-        self.assertEqual(set(states[3001]), {"name", "port", "main", "state", "label", "next_timer", "enabled"})  # nothing else, no paths
-        # Removed: / shows 一键长草 again, without a restart.
+        listed = self.instances_on_page(page.text)
+        self.assertEqual(listed[0], {"slug": "main", "name": "", "main": True})
+        self.assertEqual(sorted(entry["slug"] for entry in listed[1:]), ["second", "third"])
+        self.assertIn("选择实例", page.text)
+        self.assertIn("Choose an instance", client.get("/?lang=en").text)
+        states = {entry["slug"]: entry for entry in client.get("/api/instances").json()}
+        self.assertEqual(list(states)[0], "main")
+        self.assertEqual(states["main"], {"slug": "main", "name": "", "main": True, "state": "idle", "label": "", "next_timer": None, "enabled": False})
+        self.assertEqual(states["second"], {"slug": "second", "name": "Second device", "main": False, "state": "running", "label": "StartUp, Fight", "next_timer": None, "enabled": True})
+        self.assertEqual(states["third"]["state"], "offline")
+        self.assertEqual(set(states["main"]), {"slug", "name", "main", "state", "label", "next_timer", "enabled"})  # nothing else: no ports, no paths
+        # Strings for the page: the selector's and the timer switch's, nothing else.
+        attribute = page.text.split("data-strings='", 1)[1].split("'", 1)[0]
+        strings = json.loads(attribute.replace("&#34;", '"'))
+        self.assertTrue(strings and all(key.startswith(("selector.", "timers.")) for key in strings))
+        self.assertEqual((strings["timers.on"], strings["timers.off"]), ("定时已启用", "定时已停用"))
+        # Removed: gone from the list without a restart.
         for name in ("second", "third"):
             (self.root / "instances" / name / "local.env").unlink()
-        self.assertEqual(client.get("/").template.name, "index.html")
-
-    def test_extra_instance(self) -> None:
-        self.add_instance("second", 3002)
-        client = self.client(name="second", main_port=6001)
-        for path in ("/", "/farm"):
-            with self.subTest(path=path):
-                response = client.get(path)
-                self.assertEqual((response.template.name, response.context["initial_view"]), ("index.html", "farm"))
-                self.assertEqual(response.context["selector_url"], "http://127.0.0.1:6001/")
-        self.assertIn('<a class="instance-name" href="http://127.0.0.1:6001/" title="返回实例列表">second</a>', client.get("/farm").text)
-        # The host name the page was opened with.
-        self.assertEqual(client.get("/farm", headers={"Host": "localhost:3001"}).context["selector_url"], "http://localhost:6001/")
-        response = client.get("/api/instances")
-        self.assertEqual(response.status_code, 404)
+        self.assertEqual([entry["slug"] for entry in self.instances_on_page(client.get("/").text)], ["main"])
 
     def test_names_are_escaped(self) -> None:
         nasty = "<b>\"x'&amp;"
+        write(self.root / "local.env", f"MAA_WEBUI_PORT={free_port()}\nMAA_WEBUI_NAME={shlex.quote(nasty)}\n")
         self.add_instance("second", free_port(), nasty)
-        client = self.client(name=nasty)
-        page = client.get("/")
-        self.assertEqual(page.template.name, "selector.html")
+        page = self.client().get("/")
         self.assertNotIn("<b>", page.text)
-        self.assertIn("data-instances='[", page.text)
-        attribute = page.text.split("data-instances='", 1)[1].split("'", 1)[0]
-        self.assertEqual([entry["name"] for entry in json.loads(attribute.replace("&#34;", '"'))], [nasty, nasty])
-        farm = client.get("/farm").text
+        self.assertEqual([entry["name"] for entry in self.instances_on_page(page.text)], [nasty, nasty])
+
+
+class InstancePageTest(TempDirMixin, unittest.TestCase):
+    """An instance's pages on its own port and behind the gateway (the prefix it names in X-Forwarded-Prefix)."""
+
+    def client(self, **overrides: Any) -> TestClient:
+        self.make_tmp()
+        client = TestClient(create_app(self.make_settings(catalog_dir=PACKAGE_DIR / "catalog", **overrides)), base_url=BASE)  # the shipped UI strings
+        client.__enter__()
+        self.addCleanup(client.__exit__, None, None, None)
+        return client
+
+    def test_on_its_own_port(self) -> None:
+        client = self.client(name="")
+        for path in ("/", "/farm"):
+            with self.subTest(path=path):
+                response = client.get(path)
+                self.assertEqual((response.template.name, response.context["initial_view"], response.context["prefix"], response.context["selector_url"]), ("index.html", "farm", "", None))
+        text = client.get("/farm").text
+        self.assertNotIn('class="instance-name"', text)
+        self.assertIn('href="/static/app.css"', text)
+        self.assertIn('href="/farm" data-view="farm"', text)
+        self.assertEqual(client.get("/api/instances").status_code, 404)
+        self.assertEqual(client.post("/api/instances/enabled", json={"slug": "main", "enabled": False}, headers={"X-MAA-WebUI": "1"}).status_code, 404)
+        # With a name and no gateway, the badge stays plain text.
+        named = self.client(name="second")
+        self.assertIn('<span class="instance-name" title="second">second</span>', named.get("/farm").text)
+
+    def test_behind_the_gateway(self) -> None:
+        client = self.client(name="")
+        response = client.get("/niuza", headers={"X-Forwarded-Prefix": "/main"})
+        self.assertEqual((response.context["prefix"], response.context["selector_url"], response.context["initial_view"]), ("/main", "/", "niuza"))
+        text = response.text
+        self.assertIn('data-prefix="/main"', text)
+        for url in ("/main/static/icon.svg", "/main/static/app.css", "/main/static/js/main.js", "/main/farm", "/main/niuza", "/main/settings"):
+            self.assertIn(f'"{url}"', text)
+        # Without MAA_WEBUI_NAME the main instance's badge says what it is; it links back to the selector.
+        self.assertIn('<a class="instance-name" href="/" title="返回实例列表">主实例</a>', text)
+        named = self.client(name="Second device")
+        self.assertIn('<a class="instance-name" href="/" title="Back to all instances">Second device</a>', named.get("/farm?lang=en", headers={"X-Forwarded-Prefix": "/second"}).text)
+
+    def test_only_a_strict_prefix_is_taken(self) -> None:
+        client = self.client(name="second")
+        for value in ("/second", "/a", "/0-x_y", "/" + "a" * 32):
+            with self.subTest(value=value):
+                self.assertEqual(client.get("/farm", headers={"X-Forwarded-Prefix": value}).context["prefix"], value)
+        for value in ("", "/", "second", "/Second", "/second/", "/second/x", "//second", "/-x", "/_x", "/" + "a" * 33, "/x\"><script>", "/x y", "/../x", "/x%2f", "https://evil.example/x"):
+            with self.subTest(value=value):
+                response = client.get("/farm", headers={"X-Forwarded-Prefix": value})
+                self.assertEqual((response.context["prefix"], response.context["selector_url"]), ("", None))
+                self.assertIn('href="/static/app.css"', response.text)
+
+    def test_names_are_escaped(self) -> None:
+        nasty = "<b>\"x'&amp;"
+        client = self.client(name=nasty)
+        farm = client.get("/farm", headers={"X-Forwarded-Prefix": "/second"}).text
         self.assertNotIn("<b>", farm)
         self.assertIn("&lt;b&gt;&#34;x&#39;&amp;amp;</a>", farm)
 
@@ -317,7 +385,7 @@ class SelectorRoutesTest(TempDirMixin, unittest.TestCase):
         client = self.client()
         headers = {"Sec-Fetch-Site": "cross-site", "Sec-Fetch-Mode": "navigate"}
         self.assertEqual(client.get("/farm", headers=headers).status_code, 200)
-        self.assertEqual(client.get("/api/instances", headers=headers).status_code, 403)
+        self.assertEqual(client.get("/api/state", headers=headers).status_code, 403)
 
 
 if __name__ == "__main__":

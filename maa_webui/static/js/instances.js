@@ -1,22 +1,17 @@
 // The instance selector's rules (DESIGN 12.3), without the DOM: where a box links to, what its status line says, and
-// whether the list of instances has changed.
+// whether the list of instances has changed. The selector is the gateway's page (DESIGN 12.5); an instance is /<slug>.
 
 const BUSY = ["starting", "running", "stopping"];
 const STATES = ["idle", ...BUSY, "offline"];
 
-// The instance's 一键长草 on the host name this page was opened with.
-export function boxHref(pageHref, port) {
-  const url = new URL(pageHref);
-  url.port = String(port);
-  url.pathname = "/farm";
-  url.search = "";
-  url.hash = "";
-  return url.href;
+// The instance's 一键长草 behind the gateway.
+export function boxHref(slug) {
+  return `/${encodeURIComponent(slug)}/farm`;
 }
 
 // The name in the box; the main instance without MAA_WEBUI_NAME gets a word for it.
 export function boxName(entry, t) {
-  return entry.name || (entry.main ? t("selector.main") : String(entry.port));
+  return entry.name || (entry.main ? t("selector.main") : entry.slug);
 }
 
 // {state, text, timer}: `state` is one of STATES or "unknown" (before the first answer); the texts are for the box.
@@ -40,7 +35,7 @@ export function switchFor(entry) {
 
 // Whether two lists name the same instances in the same order (the boxes are then kept and only their status changes).
 export function sameInstances(a, b) {
-  return a.length === b.length && a.every((entry, index) => entry.name === b[index].name && entry.port === b[index].port && Boolean(entry.main) === Boolean(b[index].main));
+  return a.length === b.length && a.every((entry, index) => entry.slug === b[index].slug && entry.name === b[index].name && Boolean(entry.main) === Boolean(b[index].main));
 }
 
 // Rows of the 2-column grid.
