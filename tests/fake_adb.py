@@ -2,7 +2,7 @@
 
 FAKE_ADB_MODE: `ok` (default), `offline` (device not found), `booting` (boot not completed). With FAKE_DOCKER_STATE
 set the device follows the fake docker's container instead: offline while stopped, booting until its boot time.
-FAKE_ADB_LOG: each call is appended there as a JSON line.
+FAKE_ADB_LOG: each call is appended there as a JSON line. FAKE_ADB_SIZE: the screenshot's size, WIDTHxHEIGHT.
 """
 
 from __future__ import annotations
@@ -16,11 +16,15 @@ import zlib
 
 
 def tiny_png() -> bytes:
+    """A valid PNG, 1x1 unless FAKE_ADB_SIZE is WIDTHxHEIGHT (a grey picture with a lighter left half)."""
+
     def chunk(kind: bytes, data: bytes) -> bytes:
         return struct.pack(">I", len(data)) + kind + data + struct.pack(">I", zlib.crc32(kind + data) & 0xFFFFFFFF)
 
-    header = struct.pack(">IIBBBBB", 1, 1, 8, 2, 0, 0, 0)
-    pixels = zlib.compress(b"\x00\x20\x40\x60")
+    width, height = (int(part) for part in os.environ.get("FAKE_ADB_SIZE", "1x1").split("x"))
+    header = struct.pack(">IIBBBBB", width, height, 8, 2, 0, 0, 0)
+    row = b"\x00" + b"\x90\x90\x90" * (width // 2) + b"\x40\x40\x40" * (width - width // 2)
+    pixels = zlib.compress(b"\x00\x20\x40\x60" if (width, height) == (1, 1) else row * height)
     return b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", header) + chunk(b"IDAT", pixels) + chunk(b"IEND", b"")
 
 
@@ -61,6 +65,8 @@ def main() -> int:
         return 0
     if args == ["shell", "getprop", "sys.boot_completed"]:
         print("" if mode == "booting" else "1")
+        return 0
+    if args[:2] == ["shell", "input"]:
         return 0
     if args == ["exec-out", "screencap", "-p"]:
         sys.stdout.buffer.write(tiny_png())

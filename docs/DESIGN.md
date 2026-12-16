@@ -38,6 +38,7 @@ Read by the app; `scripts/run.sh` loads them from `local.env`.
 | `MAA_WEBUI_NAME` | empty | shown in the tab title and the top bar (escaped like every page value), to tell instances apart (12.1); empty: not shown |
 | `MAA_WEBUI_CONTAINER` | empty | the device's Docker container (9.2), a name matching Docker's `[a-zA-Z0-9][a-zA-Z0-9_.-]+` (the service refuses to start otherwise); empty: no container handling. Never sent to the page |
 | `MAA_WEBUI_DOCKER_BIN` | `docker` | docker command for 9.2 |
+| `MAA_WEBUI_TOUCH` | empty | `1`: the screenshot panel may tap the device (9.3); anything else: `POST /api/touch` answers 403. Never taken from the project's file for an extra instance |
 | `MAA_WEBUI_ACTIVITY_URL` | `https://api.maa.plus/MaaAssistantArknights/api/gui/StageActivityV2.json` | current-event list |
 | `CC` | `cc` | C compiler for the 合成数量 hook (7.1); may carry words of its own (`ccache gcc`) |
 
@@ -284,7 +285,7 @@ JSON in, JSON out. Errors: `{"error": "message", "field": "optional.path"}` with
 
 | Method and path | Body | Result |
 |---|---|---|
-| `GET /api/state` | | `{"run": {"state": "idle|starting|running|stopping", "kind": "queue|task|niuza|update|null", "label": "", "started_at": iso, "ended_at": iso, "exit_code": int}, "next_timer": iso or null, "next_update": iso or null, "container": {"configured": bool, "stop_at": iso or null}}`; `next_update` is `null` while automatic updates are off; `container` says whether `MAA_WEBUI_CONTAINER` is set (never its name) and when a stop is planned (9.2) |
+| `GET /api/state` | | `{"run": {"state": "idle|starting|running|stopping", "kind": "queue|task|niuza|update|null", "label": "", "started_at": iso, "ended_at": iso, "exit_code": int}, "next_timer": iso or null, "next_update": iso or null, "container": {"configured": bool, "stop_at": iso or null}, "touch": bool}`; `touch` is `MAA_WEBUI_TOUCH` (9.3); `next_update` is `null` while automatic updates are off; `container` says whether `MAA_WEBUI_CONTAINER` is set (never its name) and when a stop is planned (9.2) |
 | `GET /api/log?after=<seq>` | | `{"boot": "", "lines": [{"seq": 1, "ts": iso, "level": "info|warn|error|debug", "text": ""}], "last_seq": 1}` |
 | `GET /api/log/stream` | | server-sent events: first `hello` (`{"boot": "", "last_seq": 0}`), then `line` (one log line object, `id` = `seq`) and `state` (the `run` object) |
 | `GET /api/catalog` | | `{"tasks": {"<Type>": schema}, "order": [...], "minigames": {...}, "i18n": {"zh": {...}, "en": {...}}, "cli_types": ["StartUp", …]}` |
@@ -300,6 +301,7 @@ JSON in, JSON out. Errors: `{"error": "message", "field": "optional.path"}` with
 | `PUT /api/config` | `{"config": {...partial sections...}, "rev": "hash"}` | new `{"config", "rev"}`; 409 when stale |
 | `POST /api/connection/test` | | `{"ok": bool, "steps": [{"name": "", "ok": bool, "detail": ""}]}`; when it fails and the configured container is not running, a last step `container` says so |
 | `GET /api/screenshot.png` | | PNG, or 503 with an error body (saying the container is not running, when that is the cause) |
+| `POST /api/touch` | `{"action": "tap", "x", "y"}`, `{"action": "swipe", "x1", "y1", "x2", "y2", "duration_ms"}` or `{"action": "key", "key": "back"}` | `{"ok": true}`; 403 unless `MAA_WEBUI_TOUCH=1`, 409 during a run or a container start or stop, or before any screenshot; 400 for anything else than these exact fields (9.3) |
 | `GET /api/versions` | | `{"webui": "", "maa_cli": "", "maa_core": "", "resource": {"last_updated": "", "activity": ""}}` |
 | `POST /api/update` | `{"target": "hot-update|core|cli|all"}` | starts a run of kind `update` (label: the target); 409 when a run is active. `all` is what the automatic update runs |
 
@@ -354,6 +356,16 @@ On Windows, MAA starts the emulator before a run and closes it some minutes afte
 - The container is never stopped for any other reason: not at service shutdown, not after an update. A stop under way at shutdown is waited for (at most 30 s).
 - When the screenshot or the connection test fails and the container is not running, their error says so instead of adb's message.
 - Several instances with different containers are independent. Two instances with the same container would start and stop it for each other: give each instance its own.
+
+### 9.3 Touch input from the screenshot
+
+The page has no login, so this is off unless `MAA_WEBUI_TOUCH=1` is in `local.env` (main or instance, never taken from the project's file for an extra instance). Off: `POST /api/touch` answers 403 and `/api/state` has `"touch": false`, so the page shows neither the 仅查看 box nor the Back button.
+
+- Server: `{"action": "tap", "x", "y"}`, `{"action": "swipe", "x1", "y1", "x2", "y2", "duration_ms"}` (a long press is a swipe on one point) or `{"action": "key", "key": "back"}`, with exactly those fields. Positions are integers (not booleans) inside the size of the last captured picture, read from its PNG header; `duration_ms` is 50 to 3000; `back` is the only key. No text input, no other keys. 409 while a run is active (any kind but an update), while the container (9.2) is being started or stopped, and, for a position, before any screenshot has been taken. A failing adb (the device is gone) answers 503, naming a stopped container when that is the cause. The usual guards for changing requests apply.
+- The command is `adb [-s <address>] shell input tap X Y`, `... input swipe X1 Y1 X2 Y2 MS` or `... input keyevent 4`. `adb shell` joins its arguments into a command line for the device's shell, so it is built only from fixed words and the checked integers. Actions run one at a time.
+- The one-second sharing of screenshots never hands out a picture whose capture started before the last action ended.
+- Page: a 仅查看 box beside 自动刷新, ticked by default and remembered in the browser. Ticked, the picture is only a picture and the Back button is hidden. Unticked, a press and release without moving taps, a drag swipes with its real duration (50 to 3000 ms), holding still for 0.5 s or more is a long press of that duration; Back sends the back key. Pointer events, primary button only (right click does nothing); the picture does not scroll the page on a phone while used. Positions are mapped from the displayed picture to its own pixels (`object-fit: contain`, bars ignored; a swipe ending outside is held to the edge). A small ring shows where it went. After each action a new picture is taken after 400 ms and again 1 s after the action; the next action waits for the first.
+- Never on an old picture: when the shown picture is older than 10 s or the last refresh failed, a click only refreshes it, with a hint to tap again. While a run is active (not an update), clicks send nothing and a hint says a task is running; it goes away when the run ends. The rules are in `static/js/touch.js`.
 
 ## 10. Scheduler
 

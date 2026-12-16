@@ -56,6 +56,7 @@ Machine-specific settings go into `local.env` (not committed). Restart the servi
 | `MAA_WEBUI_NAME` | empty | instance name shown in the tab title and the top bar |
 | `MAA_WEBUI_CONTAINER` | empty | the device's Docker container (see "Device in a Docker container" below) |
 | `MAA_WEBUI_DOCKER_BIN` | `docker` | docker used to start and stop it |
+| `MAA_WEBUI_TOUCH` | empty | `1`: the screenshot can be used to tap the device (see below) |
 | `CC` | `cc` | C compiler for the number-to-craft library |
 
 Device address, touch mode, client type, timers and the rest are edited on the Settings view and stored in `data/config.json`.
@@ -70,6 +71,7 @@ Set `MAA_WEBUI_HOST` to the machine's LAN address (or `0.0.0.0`) and list the `h
 
 - **Other controllers are not checked.** If another MAA (the GUI, maa-cli, a script) drives the same device at the same time, the two will interfere. When to run is your call, and that includes the timers.
 - **Shop entries spend in-game resources** (event tokens, certificates, tokens, LMD). They ask for confirmation first.
+- **Using the device from the screenshot**: with `MAA_WEBUI_TOUCH=1` in `local.env`, untick View only in the screenshot panel to tap, swipe, long-press or press Back. The page has no login: once this is on, anyone who can open the page can control the device, so switch it on only in a network you trust. Clicks do nothing while a task runs.
 - A run is a child process of the web service. Restarting the service ends a running task, like closing the GUI.
 - One instance is one device. For more devices, add instances from the same checkout (next section).
 

@@ -75,7 +75,7 @@ class InstanceScriptsTest(TempDirMixin, unittest.TestCase):
         return path
 
     def main_env(self) -> None:
-        self.write("local.env", "MAA_WEBUI_HOST=0.0.0.0\nMAA_WEBUI_PORT=3001\nMAA_WEBUI_ALLOWED_HOSTS=maa.example:3001\nMAA_WEBUI_DATA=/srv/main-data\nMAA_WEBUI_NAME=main\nMAA_WEBUI_MAA_BIN=/opt/maa/maa\nMAA_WEBUI_CONTAINER=main-device\n")
+        self.write("local.env", "MAA_WEBUI_HOST=0.0.0.0\nMAA_WEBUI_PORT=3001\nMAA_WEBUI_ALLOWED_HOSTS=maa.example:3001\nMAA_WEBUI_DATA=/srv/main-data\nMAA_WEBUI_NAME=main\nMAA_WEBUI_MAA_BIN=/opt/maa/maa\nMAA_WEBUI_CONTAINER=main-device\nMAA_WEBUI_TOUCH=1\n")
 
     def systemctl_calls(self) -> list[str]:
         return self.systemctl_log.read_text().splitlines() if self.systemctl_log.exists() else []
@@ -85,7 +85,7 @@ class InstanceScriptsTest(TempDirMixin, unittest.TestCase):
     def test_main_instance_as_before(self) -> None:
         self.main_env()
         env = self.run_env()
-        self.assertEqual(env, {"MAA_WEBUI_HOST": "0.0.0.0", "MAA_WEBUI_PORT": "3001", "MAA_WEBUI_ALLOWED_HOSTS": "maa.example:3001", "MAA_WEBUI_DATA": "/srv/main-data", "MAA_WEBUI_NAME": "main", "MAA_WEBUI_MAA_BIN": "/opt/maa/maa", "MAA_WEBUI_CONTAINER": "main-device"})
+        self.assertEqual(env, {"MAA_WEBUI_HOST": "0.0.0.0", "MAA_WEBUI_PORT": "3001", "MAA_WEBUI_ALLOWED_HOSTS": "maa.example:3001", "MAA_WEBUI_DATA": "/srv/main-data", "MAA_WEBUI_NAME": "main", "MAA_WEBUI_MAA_BIN": "/opt/maa/maa", "MAA_WEBUI_CONTAINER": "main-device", "MAA_WEBUI_TOUCH": "1"})
         self.assertEqual(self.run_env(""), env)  # an empty name is the main instance too
         os.remove(self.root / "local.env")
         self.assertEqual(self.run_env(), {})
@@ -93,10 +93,11 @@ class InstanceScriptsTest(TempDirMixin, unittest.TestCase):
     def test_instance_takes_nothing_instance_only_from_the_main_file(self) -> None:
         self.main_env()
         self.write("instances/second/local.env", "MAA_WEBUI_PORT=3002\n")
-        env = self.run_env("second", MAA_WEBUI_ALLOWED_HOSTS="from.caller:1", MAA_WEBUI_CONTAINER="from-caller")
+        env = self.run_env("second", MAA_WEBUI_ALLOWED_HOSTS="from.caller:1", MAA_WEBUI_CONTAINER="from-caller", MAA_WEBUI_TOUCH="1")
         self.assertEqual(env, {"MAA_WEBUI_HOST": "0.0.0.0", "MAA_WEBUI_PORT": "3002", "MAA_WEBUI_DATA": f"{self.root}/instances/second/data", "MAA_WEBUI_MAA_BIN": "/opt/maa/maa"})
-        self.write("instances/second/local.env", "MAA_WEBUI_PORT=3002\nMAA_WEBUI_ALLOWED_HOSTS=maa.example:3002\nMAA_WEBUI_DATA=/srv/second\nMAA_WEBUI_NAME=second\nMAA_WEBUI_HOST=127.0.0.1\nMAA_WEBUI_CONTAINER=second-device\n")
+        self.write("instances/second/local.env", "MAA_WEBUI_PORT=3002\nMAA_WEBUI_ALLOWED_HOSTS=maa.example:3002\nMAA_WEBUI_DATA=/srv/second\nMAA_WEBUI_NAME=second\nMAA_WEBUI_HOST=127.0.0.1\nMAA_WEBUI_CONTAINER=second-device\nMAA_WEBUI_TOUCH=1\n")
         env = self.run_env("second")
+        self.assertEqual(env["MAA_WEBUI_TOUCH"], "1")
         self.assertEqual((env["MAA_WEBUI_ALLOWED_HOSTS"], env["MAA_WEBUI_DATA"], env["MAA_WEBUI_NAME"], env["MAA_WEBUI_HOST"], env["MAA_WEBUI_CONTAINER"]), ("maa.example:3002", "/srv/second", "second", "127.0.0.1", "second-device"))
 
     def test_bundled_maa_serves_the_instances(self) -> None:

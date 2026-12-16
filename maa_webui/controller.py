@@ -23,6 +23,7 @@ from .settings import Settings
 from .stages import StageSource
 from .store import Store
 from .synthesis import READINGS_ENV, SynthesisHook, synthesis_count, task_file
+from .touch import input_words
 from .updates import MaaInfo, update_argvs
 from .util import ApiError, ValidationError, iso
 from .weekdays import NO_TASK_ENABLED, NothingScheduled, QueuePlan, plan_queue, task_label
@@ -257,13 +258,31 @@ class Controller:
     def state(self) -> dict[str, Any]:
         # Whether a container is configured, never its name (it comes from local.env only).
         container = {"configured": self.container.configured, "stop_at": iso(self.scheduler.container_stop_at) if self.container.configured else None}
-        return {"boot": self.runner.boot, "run": self.runner.run_obj(), "next_timer": self.scheduler.next_timer(), "next_update": self.scheduler.next_update(), "container": container}
+        return {"boot": self.runner.boot, "run": self.runner.run_obj(), "next_timer": self.scheduler.next_timer(), "next_update": self.scheduler.next_update(), "container": container, "touch": self.settings.touch}
 
     async def test_connection(self) -> dict[str, Any]:
         result = await self.adb.test(self.store.config)
         if not result["ok"] and (note := await self.container.not_running_note()):
             result["steps"].append({"name": "container", "ok": False, "detail": note})
         return result
+
+    async def touch(self, body: dict[str, Any]) -> dict[str, Any]:
+        """POST /api/touch (DESIGN 9.3): a tap, a swipe or the back key, never while a task or the container's start or stop runs."""
+        if not self.settings.touch:
+            raise ApiError(403, "touch input is off; set MAA_WEBUI_TOUCH=1 in local.env to allow it")
+        if not self.runner.idle and self.runner.kind != "update":
+            raise ApiError(409, "a task is running; touch input is possible again when it has ended")
+        if self.container.lock.locked():
+            raise ApiError(409, "the device's container is being started or stopped")
+        words = input_words(body, self.screenshots.size)
+        try:
+            await self.screenshots.input(self.store.config, words)
+        except ApiError as exc:
+            note = await self.container.not_running_note() if exc.status == 503 else None
+            if note:
+                raise ApiError(503, note) from exc
+            raise
+        return {"ok": True}
 
     async def screenshot(self) -> bytes:
         try:

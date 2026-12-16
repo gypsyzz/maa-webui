@@ -170,6 +170,9 @@ def create_app(settings: Settings | None = None) -> Starlette:
         png = await controller.screenshot()
         return Response(png, media_type="image/png", headers={"Cache-Control": "no-store"})
 
+    async def api_touch(request: Request) -> Response:
+        return JSONResponse(await controller.touch(await read_json_body(request)))
+
     async def api_versions(request: Request) -> Response:
         return JSONResponse(await controller.maa.versions())
 
@@ -210,6 +213,7 @@ def create_app(settings: Settings | None = None) -> Starlette:
         Route("/api/config", api_config_put, methods=["PUT"]),
         Route("/api/connection/test", api_connection_test, methods=["POST"]),
         Route("/api/screenshot.png", api_screenshot, methods=["GET"]),
+        Route("/api/touch", api_touch, methods=["POST"]),
         Route("/api/versions", api_versions, methods=["GET"]),
         Route("/api/update", api_update, methods=["POST"]),
         Mount("/static", app=StaticFiles(directory=str(PACKAGE_DIR / "static")), name="static"),

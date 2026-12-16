@@ -337,6 +337,8 @@ class RunStore extends Emitter {
     this.nextUpdate = doc.next_update || null;
     // Whether this instance has a device container (MAA_WEBUI_CONTAINER in local.env; the API never names it).
     this.container = doc.container && doc.container.configured ? doc.container : null;
+    // Touch input from the screenshot panel is allowed (MAA_WEBUI_TOUCH=1 on the server).
+    this.touch = doc.touch === true;
     if (!this.streamConnected) this.setRun(doc.run);
     this.emit("state", doc);
   }

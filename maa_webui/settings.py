@@ -112,6 +112,8 @@ class Settings:
     # The device's Docker container (DESIGN 9.2), from the environment only; empty: no container handling.
     container: str = ""
     docker_bin: str = "docker"
+    # Taps and swipes from the screenshot panel (DESIGN 9.3); off unless MAA_WEBUI_TOUCH=1, because the page has no login.
+    touch: bool = False
     catalog_dir: Path = PACKAGE_DIR / "catalog"
     # Tunables that are not part of the environment contract; tests shorten them.
     stop_timeout: float = 20.0
@@ -161,6 +163,7 @@ class Settings:
             name=(env.get("MAA_WEBUI_NAME") or "").strip(),
             container=container,
             docker_bin=env.get("MAA_WEBUI_DOCKER_BIN") or "docker",
+            touch=(env.get("MAA_WEBUI_TOUCH") or "").strip() == "1",
         )
 
     def resolve_maa(self) -> Path | None:
