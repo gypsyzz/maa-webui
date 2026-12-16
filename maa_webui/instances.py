@@ -1,6 +1,7 @@
 """The instance selector (DESIGN 12.3): the extra instances of this checkout, read from `instances/*/local.env` through
 `scripts/common.sh` `load_settings` (so they agree with `scripts/run.sh`), and their run state, asked from their own
-`/api/state`. Only names, ports, run state, task label and next timer ever leave this module for the page."""
+`/api/state`. Only names, ports, run state, task label, next timer and the timer switch ever leave this module for
+the page. The main instance also passes the timer switch on to the others (DESIGN 12.4)."""
 
 from __future__ import annotations
 
@@ -17,12 +18,14 @@ from typing import Any
 
 import httpx
 
+from .util import ApiError
+
 log = logging.getLogger("maa_webui.instances")
 
 # As INSTANCE_NAME_RE in scripts/common.sh (ASCII only).
 NAME_RE = re.compile(r"[A-Za-z0-9][A-Za-z0-9_-]{0,31}")
 RUN_STATES = ("idle", "starting", "running", "stopping")
-OFFLINE: dict[str, Any] = {"state": "offline", "label": "", "next_timer": None}
+OFFLINE: dict[str, Any] = {"state": "offline", "label": "", "next_timer": None, "enabled": None}
 DEFAULT_HOST = "127.0.0.1"
 MAX_LABEL = 200
 MAX_BODY = 64 * 1024
@@ -100,7 +103,8 @@ class InstanceList:
 
 
 def run_status(doc: Any) -> dict[str, Any]:
-    """`{state, label, next_timer}` from an instance's `/api/state` document; anything unexpected counts as offline."""
+    """`{state, label, next_timer, enabled}` from an instance's `/api/state` document; anything unexpected counts as
+    offline. `enabled` is the timer switch, true when an older instance does not report it."""
     run = doc.get("run") if isinstance(doc, dict) else None
     state = run.get("state") if isinstance(run, dict) else None
     if state not in RUN_STATES:
@@ -114,18 +118,19 @@ def run_status(doc: Any) -> dict[str, Any]:
             next_timer = None
     else:
         next_timer = None
-    return {"state": state, "label": label[:MAX_LABEL] if isinstance(label, str) else "", "next_timer": next_timer}
+    enabled = doc.get("enabled") is not False
+    return {"state": state, "label": label[:MAX_LABEL] if isinstance(label, str) else "", "next_timer": next_timer if enabled else None, "enabled": enabled}
 
 
-def state_url(host: str, port: int) -> tuple[str, str]:
-    """Where to ask an instance bound to `host` for its state, and the Host value its guard accepts. A wildcard bind is asked on loopback."""
+def state_url(host: str, port: int, path: str = "/api/state") -> tuple[str, str]:
+    """Where to ask an instance bound to `host` for its state (or `path`), and the Host value its guard accepts. A wildcard bind is asked on loopback."""
     bare = host.strip().strip("[]")
     if bare in ("", "0.0.0.0"):
         bare = "127.0.0.1"
     elif bare == "::":
         bare = "::1"
     name = f"[{bare}]" if ":" in bare else bare
-    return f"http://{name}:{port}/api/state", f"{name}:{port}"
+    return f"http://{name}:{port}{path}", f"{name}:{port}"
 
 
 def url_on_port(host_header: str, scheme: str, port: int, path: str) -> str:
@@ -141,25 +146,59 @@ def url_on_port(host_header: str, scheme: str, port: int, path: str) -> str:
 class StatusBoard:
     """The extra instances' run states, asked in parallel with a short timeout; one result is shared for `ttl` seconds."""
 
-    def __init__(self, timeout: float = 1.5, ttl: float = 2.0, transport: httpx.AsyncBaseTransport | None = None) -> None:
+    def __init__(self, timeout: float = 1.5, ttl: float = 2.0, transport: httpx.AsyncBaseTransport | None = None, switch_timeout: float = 3.0) -> None:
         self.timeout = timeout
         self.ttl = ttl
         self.transport = transport
+        self.switch_timeout = switch_timeout
         self._lock = asyncio.Lock()
         self._last: tuple[float, tuple[Instance, ...], list[dict[str, Any]]] | None = None
+        self._generation = 0  # raised by invalidate(): a result asked for before it is not shared
+
+    def invalidate(self) -> None:
+        """Drop the shared result, so the next poll asks again (after a switch was changed)."""
+        self._generation += 1
+        self._last = None
 
     async def statuses(self, instances: list[Instance]) -> list[dict[str, Any]]:
         key = tuple(instances)
         async with self._lock:
             if self._last and self._last[1] == key and time.monotonic() - self._last[0] < self.ttl:
                 return self._last[2]
+            generation = self._generation
             if instances:
                 async with httpx.AsyncClient(transport=self.transport, trust_env=False, follow_redirects=False) as client:
                     result = list(await asyncio.gather(*(self._ask(client, instance) for instance in instances)))
             else:
                 result = []
-            self._last = (time.monotonic(), key, result)
+            if generation == self._generation:
+                self._last = (time.monotonic(), key, result)
             return result
+
+    async def set_enabled(self, instance: Instance, enabled: bool) -> bool:
+        """Pass the timer switch on to another instance: POST /api/enabled to the address and Host its state is asked
+        on, with the header its guard wants. Returns the switch as that instance reports it. 502 when it does not
+        answer or refuses."""
+        url, host = state_url(instance.host, instance.port, "/api/enabled")
+        who = f"instance {instance.name} (port {instance.port})"
+        try:
+            async with httpx.AsyncClient(transport=self.transport, trust_env=False, follow_redirects=False) as client:
+                request = client.post(url, json={"enabled": enabled}, headers={"Host": host, "X-MAA-WebUI": "1", "Accept": "application/json"}, timeout=self.switch_timeout)
+                response = await asyncio.wait_for(request, self.switch_timeout)
+        except (httpx.HTTPError, TimeoutError) as exc:
+            raise ApiError(502, f"{who} is offline or did not answer ({type(exc).__name__})") from None
+        finally:
+            self.invalidate()
+        try:
+            doc = response.json() if len(response.content) <= MAX_BODY else None
+        except (ValueError, UnicodeDecodeError):
+            doc = None
+        if response.status_code != 200:
+            reason = doc.get("error") if isinstance(doc, dict) and isinstance(doc.get("error"), str) else f"HTTP {response.status_code}"
+            raise ApiError(502, f"{who} refused: {reason[:MAX_LABEL]}")
+        if not isinstance(doc, dict) or not isinstance(doc.get("enabled"), bool):
+            raise ApiError(502, f"{who} answered without the timer switch; it may run an older version")
+        return doc["enabled"]
 
     async def _ask(self, client: httpx.AsyncClient, instance: Instance) -> dict[str, Any]:
         url, host = state_url(instance.host, instance.port)

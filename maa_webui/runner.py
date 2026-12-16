@@ -176,6 +176,10 @@ class Runner:
     def unsubscribe(self, subscriber: Subscriber) -> None:
         self._subscribers.discard(subscriber)
 
+    def notify(self, event: str, data: Any) -> None:
+        """Send an event other than a line or the run state to the event streams (`enabled`, DESIGN 12.4)."""
+        self._publish(event, data)
+
     def _publish(self, event: str, data: Any) -> None:
         for subscriber in list(self._subscribers):
             try:
@@ -421,7 +425,7 @@ async def event_stream(runner: Runner, after: int, is_disconnected: Callable[[],
                     continue
                 last = data.seq
                 yield _sse("line", data.to_dict(), data.seq)
-            elif event == "state":
-                yield _sse("state", data)
+            elif event in ("state", "enabled"):
+                yield _sse(event, data)
     finally:
         runner.unsubscribe(subscriber)

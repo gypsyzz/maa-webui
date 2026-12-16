@@ -113,13 +113,16 @@ class HelpersTest(unittest.TestCase):
 
     def test_run_status(self) -> None:
         running = {"run": {"state": "running", "label": "StartUp, Fight", "kind": "queue"}, "next_timer": "2026-12-16T07:00:00+08:00", "container": {"configured": True}}
-        self.assertEqual(run_status(running), {"state": "running", "label": "StartUp, Fight", "next_timer": "2026-12-16T07:00:00+08:00"})
+        self.assertEqual(run_status(running), {"state": "running", "label": "StartUp, Fight", "next_timer": "2026-12-16T07:00:00+08:00", "enabled": True})  # an older instance: timers on
         idle = {"run": {"state": "idle", "label": "the last run"}, "next_timer": None}
-        self.assertEqual(run_status(idle), {"state": "idle", "label": "", "next_timer": None})
+        self.assertEqual(run_status(idle), {"state": "idle", "label": "", "next_timer": None, "enabled": True})
+        off = {"run": {"state": "running", "label": "Fight"}, "next_timer": "2026-12-16T07:00:00+08:00", "enabled": False}
+        self.assertEqual(run_status(off), {"state": "running", "label": "Fight", "next_timer": None, "enabled": False})
+        self.assertTrue(run_status({**off, "enabled": "no"})["enabled"])
         for doc in (None, [], "x", {}, {"run": None}, {"run": {"state": "dancing"}}, {"run": {"state": 1}}):
             with self.subTest(doc=doc):
-                self.assertEqual(run_status(doc), {"state": "offline", "label": "", "next_timer": None})
-        self.assertEqual(run_status({"run": {"state": "running", "label": 5}, "next_timer": "soon"}), {"state": "running", "label": "", "next_timer": None})
+                self.assertEqual(run_status(doc), {"state": "offline", "label": "", "next_timer": None, "enabled": None})
+        self.assertEqual(run_status({"run": {"state": "running", "label": 5}, "next_timer": "soon"}), {"state": "running", "label": "", "next_timer": None, "enabled": True})
         self.assertEqual(len(run_status({"run": {"state": "running", "label": "x" * 1000}})["label"]), 200)
 
     def test_state_url(self) -> None:
@@ -197,13 +200,13 @@ class StatusBoardTest(unittest.TestCase):
         self.assertEqual(
             result,
             [
-                {"state": "running", "label": "Fight", "next_timer": "2026-12-16T07:00:00+08:00"},
-                {"state": "idle", "label": "", "next_timer": None},
-                {"state": "stopping", "label": "Mall", "next_timer": None},
-                {"state": "offline", "label": "", "next_timer": None},
-                {"state": "offline", "label": "", "next_timer": None},
-                {"state": "offline", "label": "", "next_timer": None},
-                {"state": "offline", "label": "", "next_timer": None},
+                {"state": "running", "label": "Fight", "next_timer": "2026-12-16T07:00:00+08:00", "enabled": True},
+                {"state": "idle", "label": "", "next_timer": None, "enabled": True},
+                {"state": "stopping", "label": "Mall", "next_timer": None, "enabled": True},
+                {"state": "offline", "label": "", "next_timer": None, "enabled": None},
+                {"state": "offline", "label": "", "next_timer": None, "enabled": None},
+                {"state": "offline", "label": "", "next_timer": None, "enabled": None},
+                {"state": "offline", "label": "", "next_timer": None, "enabled": None},
             ],
         )
         # Asked on loopback, with a Host value the instance's guard accepts.
@@ -248,7 +251,7 @@ class SelectorRoutesTest(TempDirMixin, unittest.TestCase):
                 response = client.get(path)
                 self.assertEqual((response.template.name, response.context["initial_view"], response.context["selector_url"]), ("index.html", "farm", None))
         self.assertNotIn('class="instance-name"', client.get("/farm").text)
-        self.assertEqual(client.get("/api/instances").json(), [{"name": "", "port": 3001, "main": True, "state": "idle", "label": "", "next_timer": None}])
+        self.assertEqual(client.get("/api/instances").json(), [{"name": "", "port": 3001, "main": True, "state": "idle", "label": "", "next_timer": None, "enabled": True}])
         # With a name and no selector, the badge stays plain text.
         named = self.client(name="main")
         self.assertIn('<span class="instance-name" title="main">main</span>', named.get("/farm").text)
@@ -274,9 +277,9 @@ class SelectorRoutesTest(TempDirMixin, unittest.TestCase):
         self.assertIn('href="/farm" data-view="farm"', farm.text)
         states = {entry["port"]: entry for entry in client.get("/api/instances").json()}
         self.assertEqual(list(states)[0], 3001)
-        self.assertEqual(states[running], {"name": "second", "port": running, "main": False, "state": "running", "label": "StartUp, Fight", "next_timer": None})
+        self.assertEqual(states[running], {"name": "second", "port": running, "main": False, "state": "running", "label": "StartUp, Fight", "next_timer": None, "enabled": True})
         self.assertEqual(states[dead]["state"], "offline")
-        self.assertEqual(set(states[3001]), {"name", "port", "main", "state", "label", "next_timer"})  # nothing else, no paths
+        self.assertEqual(set(states[3001]), {"name", "port", "main", "state", "label", "next_timer", "enabled"})  # nothing else, no paths
         # Removed: / shows 一键长草 again, without a restart.
         for name in ("second", "third"):
             (self.root / "instances" / name / "local.env").unlink()

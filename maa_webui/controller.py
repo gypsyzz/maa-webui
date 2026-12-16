@@ -106,6 +106,16 @@ class Controller:
             raise ApiError(503, f"maa-cli not found ({self.settings.maa_bin}); set MAA_WEBUI_MAA_BIN or run scripts/install.sh")
         return str(found)
 
+    async def set_enabled(self, enabled: Any) -> dict[str, Any]:
+        """POST /api/enabled, the instance's timer switch (DESIGN 12.4). Off: no timer starts a run. Runs started by hand
+        and updates are not affected, and a run that is active goes on. On: nothing starts by itself."""
+        if not isinstance(enabled, bool):
+            raise ValidationError("enabled must be true or false", "enabled")
+        if enabled != self.scheduler.enabled:
+            await self.scheduler.set_enabled(enabled)
+            self.runner.notify("enabled", {"enabled": enabled})
+        return self.state()
+
     def _claim(self, kind: str, label: str, exclusive: bool) -> None:
         """Reserve the runner together with the installation lock: shared for a run, exclusive for an update. Raises
         Busy (this instance runs something) or InstallBusy (another instance does) without waiting."""
@@ -260,7 +270,7 @@ class Controller:
     def state(self) -> dict[str, Any]:
         # Whether a container is configured, never its name (it comes from local.env only).
         container = {"configured": self.container.configured, "stop_at": iso(self.scheduler.container_stop_at) if self.container.configured else None}
-        return {"boot": self.runner.boot, "run": self.runner.run_obj(), "next_timer": self.scheduler.next_timer(), "next_update": self.scheduler.next_update(), "container": container, "touch": self.settings.touch}
+        return {"boot": self.runner.boot, "run": self.runner.run_obj(), "next_timer": self.scheduler.next_timer(), "next_update": self.scheduler.next_update(), "container": container, "touch": self.settings.touch, "enabled": self.scheduler.enabled}
 
     async def test_connection(self) -> dict[str, Any]:
         result = await self.adb.test(self.store.config)

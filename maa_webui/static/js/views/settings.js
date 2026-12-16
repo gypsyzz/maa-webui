@@ -260,8 +260,12 @@ export class SettingsView {
 
   renderNextTimer() {
     if (!this.nextTimerLine) return;
+    // The timer switch in the top bar (DESIGN 12.4): off, the times below are kept but nothing starts at them.
+    const off = runState.enabled === false;
     const next = runState.nextTimer;
-    bindText(this.nextTimerLine, next ? "settings.schedule.next" : "settings.schedule.next_none", next ? {time: formatTime(next)} : null);
+    this.nextTimerLine.classList.toggle("timers-off", off);
+    if (off) bindText(this.nextTimerLine, "settings.schedule.timers_off");
+    else bindText(this.nextTimerLine, next ? "settings.schedule.next" : "settings.schedule.next_none", next ? {time: formatTime(next)} : null);
   }
 
   performanceSection() {

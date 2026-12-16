@@ -8,6 +8,7 @@ import {LogStore, LogView} from "./log.js";
 import {Router, hasSideColumn} from "./router.js";
 import {ShotPanel} from "./shot.js";
 import {catalog, config, loadCatalog, queue, runState} from "./store.js";
+import {initTimerSwitch} from "./timers.js";
 import {FarmView} from "./views/farm.js";
 import {NiuzaView} from "./views/niuza.js";
 import {SettingsView} from "./views/settings.js";
@@ -43,6 +44,7 @@ async function boot() {
   }
 
   const logStore = new LogStore((run) => runState.setRun(run));
+  logStore.onEnabled = () => runState.refresh().catch(() => {});
   logStore.statusListeners.add((connected) => {
     runState.streamConnected = connected;
     // Catch up on anything missed while the stream was down.
@@ -59,6 +61,7 @@ async function boot() {
 
   app.replaceChildren(farm.el, niuza.el, settings.el, side);
   initBadge(document.getElementById("run-badge"), () => niuza.entries);
+  initTimerSwitch(document.getElementById("timer-switch"));
 
   const router = new Router(document.getElementById("tabs"), (view, previous) => {
     if (previous && hasSideColumn(previous)) mainLog.saveScroll();

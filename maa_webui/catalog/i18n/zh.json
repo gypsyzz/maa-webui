@@ -147,6 +147,7 @@
   "settings.schedule.force_help": "停止当前任务，重启游戏并开始新任务：每次定时启动都先关闭游戏再启动，没有任务在运行时也是如此（更新不会被打断）。不勾选时，到点若有任务正在运行则跳过这次定时，也不会关闭游戏",
   "settings.schedule.next": "下次定时启动：{time}",
   "settings.schedule.next_none": "未启用定时",
+  "settings.schedule.timers_off": "定时已停用：到点不会启动任务，这里的时间保持不变。用顶栏的开关重新启用。手动启动不受影响。",
   "settings.update.auto": "自动更新",
   "settings.update.auto_help": "按设定的间隔依次更新 maa-cli、MaaCore 和资源；有任务在运行时，等它结束后再更新。",
   "settings.update.interval": "更新间隔（小时）",
@@ -205,5 +206,10 @@
   "selector.state.offline": "离线",
   "selector.state.unknown": "正在查询……",
   "selector.with_label": "{state}：{label}",
-  "selector.next_timer": "下次定时 {time}"
+  "selector.next_timer": "下次定时 {time}",
+  "timers.on": "定时已启用",
+  "timers.off": "定时已停用",
+  "timers.label": "定时",
+  "timers.label_for": "{name}：定时",
+  "timers.failed": "无法切换定时：{error}"
 }

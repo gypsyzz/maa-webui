@@ -75,6 +75,8 @@ class Scheduler:
         self._save_lock = asyncio.Lock()  # writes of state.json in order, the last one with the latest state
         self._saves: set[asyncio.Task[None]] = set()  # those not finished yet: kept alive here, waited for at shutdown
         self.fired: list[str] = []
+        # The instance's timer switch (DESIGN 12.4), kept in state.json: off, a timer that comes due does nothing.
+        self.enabled = True
         # Automatic updates are due `interval_hours` after the anchor (set on switch-on and after each automatic update).
         self.update_anchor: datetime | None = None
         self._auto_running = False
@@ -100,6 +102,8 @@ class Scheduler:
         doc = doc if isinstance(doc, dict) else {}
         fired = doc.get("fired")
         self.fired = [slot for slot in fired if isinstance(slot, str)] if isinstance(fired, list) else []
+        # An older state.json has no switch: timers on.
+        self.enabled = doc.get("timers_enabled") is not False
         self.update_anchor = _parse_iso(doc.get("update_anchor"))
         auto = self.store.config["updates"]["auto"]
         if auto and self.update_anchor is None:
@@ -119,7 +123,7 @@ class Scheduler:
 
     def _state_doc(self) -> dict[str, Any]:
         self.fired = self.fired[-_KEEP_SLOTS:]
-        return {"version": STATE_VERSION, "fired": list(self.fired), "update_anchor": iso(self.update_anchor), "container_stop_at": iso(self.container_stop_at)}
+        return {"version": STATE_VERSION, "fired": list(self.fired), "update_anchor": iso(self.update_anchor), "container_stop_at": iso(self.container_stop_at), "timers_enabled": self.enabled}
 
     def _write_state(self) -> None:
         try:
@@ -158,6 +162,16 @@ class Scheduler:
         else:
             return
         await self._save_state()
+
+    def set_enabled(self, enabled: bool) -> asyncio.Future[None]:
+        """The timer switch, saved in state.json. Timer settings stay as they are; off drops a timer waiting for an
+        update. A run that is active, timed or not, goes on."""
+        self.enabled = enabled
+        self.runner.log("timers switched on" if enabled else "timers switched off: timed runs do not start; starting by hand works as before")
+        if not enabled and self.deferred is not None:
+            self.runner.log(f"timer {self.deferred[0]}: dropped, timers are switched off", "warn")
+            self.deferred = None
+        return self._save_state()
 
     def _run_finished(self, kind: str | None, exit_code: int | None) -> Awaitable[None] | None:
         """Runner hook: tick again at once (a deferred timer may start), and after an automatic update set the anchor to now."""
@@ -206,17 +220,26 @@ class Scheduler:
             self.runner.log(f"timer {hhmm}: {NO_TASK_ENABLED}", "error")
         return True
 
-    async def _fire(self, hhmm: str, now: datetime) -> None:
+    async def _fire(self, hhmm: str, now: datetime, resumed: datetime | None = None) -> None:
+        """Every timed start goes through here: a slot that came due, or a deferred timer whose update has ended
+        (`resumed`: its deadline) or that found another run started meanwhile."""
+        if not self.enabled:
+            # The timer switch (DESIGN 12.4): nothing at all, no stop (timers.force), no start, no container. The slot
+            # already counts as fired, so switching on a moment later does not start it.
+            self.runner.log(f"timer {hhmm}: skipped, timers are switched off")
+            return
         if await self._nothing_to_start(hhmm):
             return
         force = self.store.config["timers"]["force"]
+        # A timer that waited already keeps its first deadline.
+        deadline = resumed or now + timedelta(seconds=self.defer_limit)
         if self.runner.idle and self.updating_elsewhere():
-            self._defer(hhmm, now + timedelta(seconds=self.defer_limit), elsewhere=True)
+            self._defer(hhmm, deadline, elsewhere=True)
             return
         if not self.runner.idle:
             if self.runner.kind == "update":
                 # Never interrupt an update, not even with timers.force: start the queue once it has ended.
-                self._defer(hhmm, now + timedelta(seconds=self.defer_limit), elsewhere=False)
+                self._defer(hhmm, deadline, elsewhere=False)
                 return
             if not force:
                 self.runner.log(f"timer {hhmm}: skipped, a run is active", "warn")
@@ -224,7 +247,7 @@ class Scheduler:
             self.runner.log(f"timer {hhmm}: stopping the current run to start the task queue", "warn")
             await self.runner.stop()
             await self.runner.wait_idle()
-        await self._start_queue(hhmm, force)
+        await self._start_queue(hhmm, force, "the update has ended; " if resumed else "", resumed)
 
     def _defer(self, hhmm: str, deadline: datetime, elsewhere: bool) -> None:
         """One deferred timer at a time (a later one replaces it); it starts the queue when the update has ended."""
@@ -254,9 +277,7 @@ class Scheduler:
         hhmm, deadline = self.deferred
         if self.runner.idle and not self.updating_elsewhere():
             self.deferred = None
-            if await self._nothing_to_start(hhmm):
-                return
-            await self._start_queue(hhmm, self.store.config["timers"]["force"], "the update has ended; ", deadline)
+            await self._fire(hhmm, now, resumed=deadline)
         elif not self.runner.idle and self.runner.kind != "update":
             # Another run started before this tick: the timer's ordinary busy rules apply.
             self.deferred = None
@@ -358,6 +379,9 @@ class Scheduler:
         return iso((anchor + timedelta(hours=updates["interval_hours"])).astimezone())
 
     def next_timer(self, now: datetime | None = None) -> str | None:
+        """The next enabled slot that has not fired; None while timers are switched off."""
+        if not self.enabled:
+            return None
         now = now or self.clock()
         minute = now.replace(second=0, microsecond=0, tzinfo=None)
         best: datetime | None = None

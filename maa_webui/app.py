@@ -26,7 +26,7 @@ from .options import get_options
 from .runner import event_stream
 from .settings import PACKAGE_DIR, REPO_DIR, Settings
 from .store import parse_task_file
-from .util import ApiError, ValidationError
+from .util import ApiError, ValidationError, is_int
 
 log = logging.getLogger("maa_webui")
 
@@ -55,6 +55,21 @@ def _int_param(value: str | None, name: str) -> int:
     except ValueError:
         raise ValidationError(f"{name} must be an integer", name) from None
     return max(number, 0)
+
+
+def _switch_body(body: dict[str, Any], fields: tuple[str, ...]) -> dict[str, Any]:
+    """A timer switch request (DESIGN 12.4): exactly `fields`, `enabled` true or false, `port` a port number."""
+    for name in body:
+        if name not in fields:
+            raise ValidationError(f"unknown field {name}", name)
+    for name in fields:
+        if name not in body:
+            raise ValidationError(f"{name} is required", name)
+    if not isinstance(body["enabled"], bool):
+        raise ValidationError("enabled must be true or false", "enabled")
+    if "port" in fields and not (is_int(body["port"]) and 1 <= body["port"] <= 65535):
+        raise ValidationError("port must be a port number", "port")
+    return body
 
 
 def create_app(settings: Settings | None = None) -> Starlette:
@@ -104,7 +119,7 @@ def create_app(settings: Settings | None = None) -> Starlette:
     def selector_page(request: Request, lang: str, strings: dict[str, str], extras: list[Instance]) -> Response:
         # Names and ports only; the run states come from /api/instances.
         instances = [{"name": settings.name, "port": settings.port, "main": True}, *({"name": item.name, "port": item.port, "main": False} for item in extras)]
-        texts = {key: text for key, text in strings.items() if key.startswith("selector.")}
+        texts = {key: text for key, text in strings.items() if key.startswith(("selector.", "timers."))}
         context = {"lang": lang, "instances": instances, "strings": texts, "title": texts.get("selector.title", "")}
         return templates.TemplateResponse(request, "selector.html", context, headers={"Content-Security-Policy": PAGE_CSP})
 
@@ -117,10 +132,27 @@ def create_app(settings: Settings | None = None) -> Starlette:
         entries += [{"name": item.name, "port": item.port, "main": False, **status} for item, status in zip(extras, others, strict=True)]
         return JSONResponse(entries)
 
+    async def api_instances_enabled(request: Request) -> Response:
+        """The timer switch of any instance in the list, this one included: the page cannot call the other ports."""
+        if not is_main:
+            raise ApiError(404, "the instance list is on the main instance")
+        body = _switch_body(await read_json_body(request), ("port", "enabled"))
+        port, enabled = body["port"], body["enabled"]
+        if port == settings.port:
+            return JSONResponse({"port": port, "enabled": (await controller.set_enabled(enabled))["enabled"]})
+        target = next((item for item in await extra_instances() if item.port == port), None)
+        if target is None:
+            raise ApiError(404, f"no instance on port {port} in this checkout", "port")
+        return JSONResponse({"port": port, "enabled": await status_board.set_enabled(target, enabled)})
+
     # State and log -----------------------------------------------------------
 
     async def api_state(request: Request) -> Response:
         return JSONResponse(controller.state())
+
+    async def api_enabled(request: Request) -> Response:
+        body = _switch_body(await read_json_body(request), ("enabled",))
+        return JSONResponse(await controller.set_enabled(body["enabled"]))
 
     async def api_log(request: Request) -> Response:
         # Optional `boot`: a client that names another process gets the log from the beginning.
@@ -241,6 +273,8 @@ def create_app(settings: Settings | None = None) -> Starlette:
         Route("/settings", page, methods=["GET"]),
         Route("/api/state", api_state, methods=["GET"]),
         Route("/api/instances", api_instances, methods=["GET"]),
+        Route("/api/instances/enabled", api_instances_enabled, methods=["POST"]),
+        Route("/api/enabled", api_enabled, methods=["POST"]),
         Route("/api/log", api_log, methods=["GET"]),
         Route("/api/log/stream", api_log_stream, methods=["GET"]),
         Route("/api/catalog", api_catalog, methods=["GET"]),

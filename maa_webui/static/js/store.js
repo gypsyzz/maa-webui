@@ -309,6 +309,7 @@ class RunStore extends Emitter {
     this.run = {state: "idle", kind: null, label: "", started_at: null, ended_at: null, exit_code: null};
     this.nextTimer = null;
     this.nextUpdate = null;
+    this.enabled = true; // the timer switch (DESIGN 12.4)
     this.boot = null;
     this.streamConnected = false;
   }
@@ -331,8 +332,14 @@ class RunStore extends Emitter {
   }
 
   async refresh() {
-    const doc = await get("/api/state");
+    this.apply(await get("/api/state"));
+  }
+
+  // An /api/state document (also the answer of POST /api/enabled).
+  apply(doc) {
+    if (!doc || typeof doc !== "object") return;
     if (doc.boot) this.boot = doc.boot;
+    this.enabled = doc.enabled !== false;
     this.nextTimer = doc.next_timer || null;
     this.nextUpdate = doc.next_update || null;
     // Whether this instance has a device container (MAA_WEBUI_CONTAINER in local.env; the API never names it).

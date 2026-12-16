@@ -147,6 +147,7 @@
   "settings.schedule.force_help": "Stop current task, restart game and start new tasks: every scheduled start closes the game and launches it again first, also when nothing is running (updates are never interrupted). When unticked, a scheduled start is skipped if something is running, and the game is never closed",
   "settings.schedule.next": "Next scheduled start: {time}",
   "settings.schedule.next_none": "No timer enabled",
+  "settings.schedule.timers_off": "Timers are off: nothing starts at the times below, which are kept. Switch them on with the switch in the top bar. Starting by hand is not affected.",
   "settings.update.auto": "Automatic updates",
   "settings.update.auto_help": "Updates maa-cli, then MaaCore and the resource, at the set interval. If a task is running, the update waits until it ends.",
   "settings.update.interval": "Update interval (hours)",
@@ -205,5 +206,10 @@
   "selector.state.offline": "Offline",
   "selector.state.unknown": "Checking…",
   "selector.with_label": "{state}: {label}",
-  "selector.next_timer": "Next timer {time}"
+  "selector.next_timer": "Next timer {time}",
+  "timers.on": "Timers on",
+  "timers.off": "Timers off",
+  "timers.label": "Timers",
+  "timers.label_for": "Timers of {name}",
+  "timers.failed": "Could not switch the timers: {error}"
 }

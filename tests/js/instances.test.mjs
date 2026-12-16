@@ -4,7 +4,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import {boxHref, boxName, rowsFor, sameInstances, statusLine} from "../../maa_webui/static/js/instances.js";
+import {boxHref, boxName, rowsFor, sameInstances, statusLine, switchFor} from "../../maa_webui/static/js/instances.js";
 
 const STRINGS = {
   "selector.main": "Main",
@@ -16,6 +16,7 @@ const STRINGS = {
   "selector.state.unknown": "Checking…",
   "selector.with_label": "{state}: {label}",
   "selector.next_timer": "Next {time}",
+  "timers.off": "Timers off",
 };
 const t = (key, vars) => (STRINGS[key] || key).replace(/\{(\w+)\}/g, (match, name) => (vars && name in vars ? String(vars[name]) : match));
 const formatTime = (iso) => `T(${iso})`;
@@ -53,4 +54,22 @@ test("the boxes are built again only when the instances change", () => {
 test("two columns: rows for N instances", () => {
   assert.deepEqual([1, 2, 3, 4, 5, 8].map(rowsFor), [1, 1, 2, 2, 3, 4]);
   assert.equal(rowsFor(0), 1);
+});
+
+test("timers switched off: the run state as usual, and Timers off in place of the next timer", () => {
+  const next = "2026-12-16T07:00:00+08:00";
+  assert.deepEqual(statusLine({state: "idle", label: "", next_timer: null, enabled: false}, t, formatTime), {state: "idle", text: "Idle", timer: "Timers off"});
+  assert.deepEqual(statusLine({state: "running", label: "GreenTicket", next_timer: next, enabled: false}, t, formatTime), {state: "running", text: "Running: GreenTicket", timer: "Timers off"});
+  assert.deepEqual(statusLine({state: "idle", label: "", next_timer: next, enabled: true}, t, formatTime), {state: "idle", text: "Idle", timer: "Next T(2026-12-16T07:00:00+08:00)"});
+  assert.equal(statusLine({state: "idle", next_timer: null, enabled: true}, t, formatTime).timer, "", "on, but no timer ticked");
+  assert.equal(statusLine({state: "offline", enabled: false}, t, formatTime).timer, "", "offline says nothing about timers");
+});
+
+test("the switch on a box works only for an instance that answered, also without any timer", () => {
+  assert.deepEqual(switchFor({state: "idle", next_timer: null, enabled: true}), {usable: true, on: true});
+  assert.deepEqual(switchFor({state: "running", enabled: false}), {usable: true, on: false});
+  assert.deepEqual(switchFor({state: "idle"}), {usable: true, on: true}, "an older instance: on");
+  assert.deepEqual(switchFor({state: "offline", enabled: null}), {usable: false, on: true});
+  assert.deepEqual(switchFor({name: "x", port: 1}), {usable: false, on: true}, "before the first answer");
+  assert.deepEqual(switchFor(null), {usable: false, on: true});
 });

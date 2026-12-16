@@ -20,12 +20,22 @@ export function boxName(entry, t) {
 }
 
 // {state, text, timer}: `state` is one of STATES or "unknown" (before the first answer); the texts are for the box.
+// With its timers switched off a box shows its run state as usual and 定时已停用 in place of the next timer.
 export function statusLine(entry, t, formatTime) {
   const state = entry && STATES.includes(entry.state) ? entry.state : "unknown";
   let text = t(`selector.state.${state}`);
   if (BUSY.includes(state) && entry.label) text = t("selector.with_label", {state: text, label: entry.label});
-  const timer = state !== "offline" && state !== "unknown" && entry.next_timer ? t("selector.next_timer", {time: formatTime(entry.next_timer)}) : "";
+  const answered = state !== "offline" && state !== "unknown";
+  let timer = "";
+  if (answered && entry.enabled === false) timer = t("timers.off");
+  else if (answered && entry.next_timer) timer = t("selector.next_timer", {time: formatTime(entry.next_timer)});
   return {state, text, timer};
+}
+
+// The timer switch of a box (DESIGN 12.4): it works only for an instance that answered; on unless it says off.
+export function switchFor(entry) {
+  const state = entry && STATES.includes(entry.state) ? entry.state : "unknown";
+  return {usable: state !== "offline" && state !== "unknown", on: !entry || entry.enabled !== false};
 }
 
 // Whether two lists name the same instances in the same order (the boxes are then kept and only their status changes).
