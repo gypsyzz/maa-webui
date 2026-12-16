@@ -41,7 +41,7 @@
       },
       "help": {
         "zh": "每种材料合成到指定数量；已达到的跳过。",
-        "en": "Crafts each item up to this number; skips those that have enough."
+        "en": "Craft each material to the designated number; skip if already fulfilled."
       },
       "tab": "general",
       "default": 10,
@@ -73,7 +73,7 @@
       },
       "help": {
         "zh": "每种材料合成到指定数量；已达到的跳过。",
-        "en": "Crafts each item up to this number; skips those that have enough."
+        "en": "Craft each material to the designated number; skip if already fulfilled."
       },
       "tab": "general",
       "default": 10,
@@ -105,7 +105,7 @@
       },
       "help": {
         "zh": "每种材料合成到指定数量；已达到的跳过。",
-        "en": "Crafts each item up to this number; skips those that have enough."
+        "en": "Craft each material to the designated number; skip if already fulfilled."
       },
       "tab": "general",
       "default": 10,
@@ -137,7 +137,7 @@
       },
       "help": {
         "zh": "每种材料合成到指定数量；已达到的跳过。",
-        "en": "Crafts each item up to this number; skips those that have enough."
+        "en": "Craft each material to the designated number; skip if already fulfilled."
       },
       "tab": "general",
       "default": 10,
@@ -169,7 +169,7 @@
       },
       "help": {
         "zh": "每种材料合成到指定数量；已达到的跳过。",
-        "en": "Crafts each item up to this number; skips those that have enough."
+        "en": "Craft each material to the designated number; skip if already fulfilled."
       },
       "tab": "general",
       "default": 4,
