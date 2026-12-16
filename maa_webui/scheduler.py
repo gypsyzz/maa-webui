@@ -256,8 +256,8 @@ class Scheduler:
         self.runner.log(f"timer {hhmm}: {what}; the task queue starts when it ends (waiting at most {self.defer_limit / 60:g} min)", "warn")
 
     async def _start_queue(self, hhmm: str, force: bool, lead: str = "", deadline: datetime | None = None) -> None:
-        """Start the queue for a timer. With `timers.force` the run closes the game and launches it again first, as the GUI's forced start does."""
-        action = "restarting the game, then starting the task queue" if force else "starting the task queue"
+        """Start the queue for a timer. With `timers.force` the run closes the game first, as the GUI's forced start does; the queue's StartUp starts it again."""
+        action = "closing the game, then starting the task queue" if force else "starting the task queue"
         self.runner.log(f"timer {hhmm}: {lead}{action}")
         try:
             await self.start_queue("timer", restart_game=force)

@@ -131,7 +131,7 @@ class ControllerTouchTest(TempDirMixin, unittest.IsolatedAsyncioTestCase):
 
     async def test_refused_during_a_run_and_a_container_start_or_stop(self) -> None:
         await self.controller.screenshot()
-        await self.controller.start_task(self.controller.store.tasks[1]["id"], False)
+        await self.controller.start_task(self.controller.store.tasks[1]["id"])
         with self.assertRaises(ApiError) as ctx:
             await self.controller.touch({"action": "key", "key": "back"})
         self.assertEqual(ctx.exception.status, 409)

@@ -61,29 +61,25 @@ class RunFileTest(unittest.TestCase):
         run = render.render_queue(config, tasks)
         self.assertEqual([task["type"] for task in run["tasks"]], ["StartUp", "Fight", "CloseDown"])
 
-    def test_restart_game_closes_first_and_launches_unless_the_first_task_does(self) -> None:
-        # A timed start with timers.force (DESIGN section 10): CloseDown in front, then StartUp unless the first task launches the game.
-        close, launch = {"type": "CloseDown", "params": {}}, {"type": "StartUp", "params": {"start_game_enabled": True}}
+    def test_restart_game_closes_first_and_adds_no_start(self) -> None:
+        # A timed start with timers.force (DESIGN section 10): CloseDown in front. Only the list's own StartUp starts the game.
+        close = {"type": "CloseDown", "params": {}}
         config = default_config()
-        run = render.render_queue(config, self.tasks, restart_game=True)
-        self.assertEqual(run["tasks"], [close, launch, {"type": "Fight", "name": "Daily", "params": {"stage": "1-7"}}])
-        for params in ({"start_game_enabled": False}, {}, {"account_name": "x"}):
+        for params in ({"start_game_enabled": True}, {"start_game_enabled": False}, {}):
             with self.subTest(params=params):
                 tasks = [dict(self.tasks[0], params=params), *self.tasks[1:]]
                 run = render.render_queue(config, tasks, restart_game=True)
-                self.assertEqual(run["tasks"][:3], [close, launch, {"type": "StartUp", "params": params}])
+                self.assertEqual(run["tasks"], [close, {"type": "StartUp", "params": params}, {"type": "Fight", "name": "Daily", "params": {"stage": "1-7"}}])
         no_startup = [dict(self.tasks[0], enabled=False), *self.tasks[1:]]
-        self.assertEqual([task["type"] for task in render.render_queue(config, no_startup, restart_game=True)["tasks"]], ["CloseDown", "StartUp", "Fight"])
+        self.assertEqual([task["type"] for task in render.render_queue(config, no_startup, restart_game=True)["tasks"]], ["CloseDown", "Fight"])
         exit_game = merge_config(config, {"post_action": "exit_game"})
         self.assertEqual([task["type"] for task in render.render_queue(exit_game, self.tasks, restart_game=True)["tasks"]], ["CloseDown", "StartUp", "Fight", "CloseDown"])
         self.assertEqual([task["type"] for task in render.render_queue(exit_game, self.tasks)["tasks"]], ["StartUp", "Fight", "CloseDown"])
 
-    def test_single_task_with_and_without_startup(self) -> None:
+    def test_single_task_alone(self) -> None:
         config = merge_config(default_config(), {"post_action": "exit_game"})
-        run = render.render_single(config, self.tasks[2], False)
-        self.assertEqual(run["tasks"], [{"type": "Mall", "params": {}}])
-        run = render.render_single(config, self.tasks[1], True)
-        self.assertEqual(run["tasks"], [{"type": "StartUp", "params": {"start_game_enabled": True}}, {"type": "Fight", "name": "Daily", "params": {"stage": "1-7"}}])
+        self.assertEqual(render.render_single(config, self.tasks[2])["tasks"], [{"type": "Mall", "params": {}}])
+        self.assertEqual(render.render_single(config, self.tasks[1])["tasks"], [{"type": "Fight", "name": "Daily", "params": {"stage": "1-7"}}])
 
     def test_argv(self) -> None:
         self.assertEqual(render.run_argv("/opt/maa"), ["/opt/maa", "run", "run", "-p", "default", "--batch"])
@@ -160,8 +156,8 @@ class ShowIfTest(unittest.TestCase):
         ]
         run = render.render_queue(default_config(), tasks, fields)
         self.assertEqual([task["params"] for task in run["tasks"]], [{"mode": 0}, {"recruitment_time": {"3": 1}}])
-        self.assertEqual(render.render_single(default_config(), tasks[0], True, fields)["tasks"][1]["params"], {"mode": 0})
-        self.assertEqual(render.render_single(default_config(), tasks[0], False)["tasks"][0]["params"], tasks[0]["params"])
+        self.assertEqual(render.render_single(default_config(), tasks[0], fields)["tasks"][0]["params"], {"mode": 0})
+        self.assertEqual(render.render_single(default_config(), tasks[0])["tasks"][0]["params"], tasks[0]["params"])
 
 
 class OmitTest(unittest.TestCase):

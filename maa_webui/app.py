@@ -122,9 +122,9 @@ def create_app(settings: Settings | None = None) -> Starlette:
         if kind == "queue":
             run = await controller.start_queue()
         elif kind == "task":
-            run = await controller.start_task(body.get("id"), body.get("startup_first", False))
+            run = await controller.start_task(body.get("id"))
         elif kind == "niuza":
-            run = await controller.start_niuza(body.get("value"), body.get("options"), body.get("startup_first"))
+            run = await controller.start_niuza(body.get("value"), body.get("options"))
         else:
             raise ValidationError("kind must be 'queue', 'task' or 'niuza'", "kind")
         return JSONResponse(run)

@@ -234,7 +234,7 @@ test("mergeConfig: sections merge key by key, niuza.options per entry, lists rep
   const base = {
     connection: {preset: "ADB", address: "a", adb_path: "adb", config: ""},
     timers: {force: false, items: [{enabled: false, time: "01:00"}, {enabled: false, time: "02:00"}]},
-    niuza: {selected: "A", startup_first: false, options: {A: {x: 1}, B: {y: 2}}},
+    niuza: {selected: "A", options: {A: {x: 1}, B: {y: 2}}},
     client_type: "Official",
   };
   const merged = mergeConfig(base, {

@@ -1,8 +1,8 @@
 // 牛杂: entries by category (left), tip + options + start (middle). The log on the right is the shared panel.
-// The selected entry, "start the game first" and each entry's options are saved to config.niuza.
+// The selected entry and each entry's options are saved to config.niuza.
 
 import {errorText, get, post} from "../api.js";
-import {clear, h, icon, iconButton, nextId} from "../dom.js";
+import {clear, h, icon, iconButton} from "../dom.js";
 import {Form, fieldsOfTab} from "../form.js";
 import {L, bindText, formatTime, onLangChange, t} from "../i18n.js";
 import {clone, isObject} from "../paths.js";
@@ -29,10 +29,8 @@ export class NiuzaView {
     const left = h("section", {class: "col col-entries"}, h("div", {class: "panel entry-panel"}, h("div", {class: "entry-scroll"}, this.list), h("div", {class: "entry-foot"}, this.infoLine, this.refreshButton)));
 
     this.detail = h("div", {class: "niuza-detail"});
-    this.startupBox = h("input", {type: "checkbox", id: nextId("nz-startup")});
-    this.startupBox.addEventListener("change", () => config.patch({niuza: {startup_first: this.startupBox.checked}}));
     this.startButton = h("button", {type: "button", class: "btn btn-start", on: {click: () => this.startOrStop()}});
-    const footer = h("div", {class: "niuza-start"}, h("label", {class: "check", htmlFor: this.startupBox.id}, this.startupBox, h("span", {i18n: "farm.startup_first"})), this.startButton);
+    const footer = h("div", {class: "niuza-start"}, this.startButton);
     const middle = h("section", {class: "col col-niuza"}, h("div", {class: "panel niuza-panel"}, h("div", {class: "niuza-scroll"}, this.detail), footer));
 
     this.el = h("section", {class: "view view-niuza", dataset: {view: "niuza"}}, left, middle);
@@ -155,8 +153,6 @@ export class NiuzaView {
 
   renderDetail() {
     clear(this.detail);
-    const niuza = config.doc.niuza || {};
-    this.startupBox.checked = niuza.startup_first === true;
     const entry = this.selectedEntry();
     if (!entry) {
       this.detail.append(h("p", {class: "empty", i18n: this.entries ? "niuza.pick" : "msg.loading"}));
@@ -211,10 +207,9 @@ export class NiuzaView {
     }
     this.startButton.disabled = true;
     try {
-      const startup = this.startupBox.checked;
       await config.exclusive(async (saved) => {
         if (!saved) return;
-        runState.fromResponse(await post("/api/run", {kind: "niuza", value: entry.value, options, startup_first: startup}));
+        runState.fromResponse(await post("/api/run", {kind: "niuza", value: entry.value, options}));
       });
     } catch (error) {
       toast(errorText(error), "error");

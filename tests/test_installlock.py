@@ -143,19 +143,19 @@ class TwoInstancesTest(TempDirMixin, unittest.IsolatedAsyncioTestCase):
 
     async def test_runs_wait_for_an_update_elsewhere(self) -> None:
         await self.a.start_update("core")
-        for start in (lambda: self.b.start_queue(), lambda: self.b.start_task(self.task_id(self.b), False), lambda: self.b.start_niuza("GreenTicket@Store@Begin", {}, False)):
+        for start in (lambda: self.b.start_queue(), lambda: self.b.start_task(self.task_id(self.b)), lambda: self.b.start_niuza("GreenTicket@Store@Begin", {})):
             with self.assertRaises(InstallBusy) as ctx:
                 await start()
             self.assertEqual((ctx.exception.status, ctx.exception.message), (409, UPDATING_ELSEWHERE))
         self.assertTrue(self.b.runner.idle)
         await self.idle(self.a)
-        await self.b.start_task(self.task_id(self.b), False)
+        await self.b.start_task(self.task_id(self.b))
         self.assertEqual(self.b.runner.kind, "task")
         await self.b.runner.stop()
 
     async def test_update_waits_for_runs_elsewhere_and_two_runs_share(self) -> None:
-        await self.a.start_task(self.task_id(self.a), False)
-        await self.b.start_task(self.task_id(self.b), False)  # two runs at once are fine
+        await self.a.start_task(self.task_id(self.a))
+        await self.b.start_task(self.task_id(self.b))  # two runs at once are fine
         with self.assertRaises(InstallBusy) as ctx:
             await self.b.runner.stop()
             await self.idle(self.b)
@@ -187,7 +187,7 @@ class TwoInstancesTest(TempDirMixin, unittest.IsolatedAsyncioTestCase):
     async def test_automatic_update_waits_for_runs_elsewhere(self) -> None:
         await self.b.store.update_config({"updates": {"auto": True, "interval_hours": 1}}, check_rev=False)
         due = datetime.fromisoformat(self.b.state()["next_update"])
-        await self.a.start_task(self.task_id(self.a), False)
+        await self.a.start_task(self.task_id(self.a))
         await self.b.scheduler.tick(due)
         await self.b.scheduler.tick(due)
         waiting = [line.text for line in self.b.runner.lines_after(0) if line.text.startswith("automatic update: waiting")]
@@ -205,7 +205,7 @@ class TwoInstancesTest(TempDirMixin, unittest.IsolatedAsyncioTestCase):
         blocker = self.a.settings.paths.maa_config_dir / "profiles"
         blocker.write_text("not a folder")  # the run files cannot be written
         with self.assertRaises(ApiError) as ctx:
-            await self.a.start_task(self.task_id(self.a), False)
+            await self.a.start_task(self.task_id(self.a))
         self.assertEqual(ctx.exception.status, 500)
         self.assertTrue(self.a.runner.idle)
         await self.b.start_update("core")  # the exclusive lock is free again

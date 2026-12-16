@@ -197,7 +197,7 @@ class Controller:
         return plan_queue(self.store.tasks, self.store.config["client_type"], self.clock(), await self._weekly_types())
 
     async def start_queue(self, trigger: str = "api", restart_game: bool = False) -> dict[str, Any]:
-        """A queue run. `restart_game`: the scheduler's forced start (`timers.force`), which closes and relaunches the game first."""
+        """A queue run. `restart_game`: the scheduler's forced start (`timers.force`), which closes the game first."""
         config = self.store.config
         # The game day is taken once, here: a run that goes on past 04:00 keeps the tasks it started with.
         plan = plan_queue(self.store.tasks, config["client_type"], self.clock(), await self._weekly_types())
@@ -209,28 +209,22 @@ class Controller:
         label = ", ".join(task_label(task) for task in plan.run)
         return await self._start_maa_run("queue", label, config, run_doc, plan.skipped_line())
 
-    async def start_task(self, task_id: Any, startup_first: Any) -> dict[str, Any]:
+    async def start_task(self, task_id: Any) -> dict[str, Any]:
         if not isinstance(task_id, str) or not task_id:
             raise ValidationError("id is required", "id")
-        if not isinstance(startup_first, bool):
-            raise ValidationError("startup_first must be true or false", "startup_first")
         task = self.store.find_task(task_id)
         if task is None:
             raise ApiError(404, f"no task with id {task_id!r}", "id")
         config = self.store.config
-        run_doc = render.render_single(config, task, startup_first, (await self.catalog.get()).fields_by_type())
+        run_doc = render.render_single(config, task, (await self.catalog.get()).fields_by_type())
         return await self._start_maa_run("task", task_label(task), config, run_doc)
 
-    async def start_niuza(self, value: Any, options: Any, startup_first: Any) -> dict[str, Any]:
+    async def start_niuza(self, value: Any, options: Any) -> dict[str, Any]:
         if not isinstance(value, str) or not value:
             raise ValidationError("value is required", "value")
         config = self.store.config
         if options is None:
             options = config["niuza"]["options"].get(value, {})
-        if startup_first is None:
-            startup_first = config["niuza"]["startup_first"]
-        if not isinstance(startup_first, bool):
-            raise ValidationError("startup_first must be true or false", "startup_first")
         if not isinstance(options, dict):
             raise ValidationError("options must be an object", "options")
         if not self.runner.idle:
@@ -252,10 +246,10 @@ class Controller:
             env.update(await self.synthesis.run_env(count, env))
             how = "in batches read back from the page" if env.get(READINGS_ENV) == "1" else "one unit at a time (this maa-cli cannot load the page readings)"
             note = f"number to craft: {count}, {how} ({self.synthesis.hook_path.name} preloaded)"
-        config = (await self.store.update_config({"niuza": {"selected": value, "startup_first": startup_first, "options": {value: options}}}, check_rev=False))["config"]
+        config = (await self.store.update_config({"niuza": {"selected": value, "options": {value: options}}}, check_rev=False))["config"]
         # Only `build: task` entries carry user params of a task type; the other builds are fixed Custom tasks.
         fields = catalog.fields_by_type() if entry["build"] == "task" else None
-        run_doc = render.render_single(config, task, startup_first, fields)
+        run_doc = render.render_single(config, task, fields)
         return await self._start_maa_run("niuza", value, config, run_doc, note, env)
 
     async def start_update(self, target: Any, automatic: bool = False) -> dict[str, Any]:

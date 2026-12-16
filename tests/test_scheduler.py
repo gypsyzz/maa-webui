@@ -88,7 +88,7 @@ class SchedulerTest(TempDirMixin, unittest.IsolatedAsyncioTestCase):
                 self.runner.release("done", "info")
                 await self.scheduler.tick(local(7, 21))
                 self.assertEqual(self.started, [("timer", force)])  # with force, the game is restarted after the update too
-                action = "restarting the game, then starting the task queue" if force else "starting the task queue"
+                action = "closing the game, then starting the task queue" if force else "starting the task queue"
                 self.assertEqual(self.texts()[-1], f"timer 07:00: the update has ended; {action}")
                 self.assertIsNone(self.scheduler.deferred)
 
@@ -171,7 +171,7 @@ class ForcedTimerTest(TempDirMixin, unittest.IsolatedAsyncioTestCase):
             items = [{"enabled": True, "time": "07:00"}] + [{"enabled": False, "time": "00:00"}] * 7
             await controller.store.update_config({"timers": {"force": True, "items": items}}, check_rev=False)
             tasks = controller.store.tasks
-            await controller.start_task(tasks[1]["id"], False)
+            await controller.start_task(tasks[1]["id"])
             self.assertEqual(controller.runner.kind, "task")
             for _ in range(250):  # let the fake install its SIGTERM handler
                 if any(line.text == "Connected" for line in controller.runner.lines_after(0)):
@@ -182,7 +182,7 @@ class ForcedTimerTest(TempDirMixin, unittest.IsolatedAsyncioTestCase):
             self.assertEqual((controller.runner.state, controller.runner.kind), ("running", "queue"))
             texts = [line.text for line in controller.runner.lines_after(0)]
             self.assertIn("timer 07:00: stopping the current run to start the task queue", texts)
-            self.assertIn("timer 07:00: restarting the game, then starting the task queue", texts)
+            self.assertIn("timer 07:00: closing the game, then starting the task queue", texts)
             self.assertIn("Interrupted by user!", texts)
             for _ in range(250):  # the second fake records its input once Python has started
                 runs = [record["run"] for record in self.records() if "run" in record]
@@ -230,7 +230,7 @@ class ForcedStartTest(TempDirMixin, unittest.IsolatedAsyncioTestCase):
         tasks = await self.run_tasks()
         self.assertEqual(tasks[:2], [{"type": "CloseDown", "params": {}}, {"type": "StartUp", "params": {"start_game_enabled": True}}])
         self.assertEqual([task["type"] for task in tasks], ["CloseDown", "StartUp", "Fight", "Recruit", "Infrast", "Mall", "Award"])
-        self.assertEqual(self.timer_lines(), ["timer 07:00: restarting the game, then starting the task queue"])
+        self.assertEqual(self.timer_lines(), ["timer 07:00: closing the game, then starting the task queue"])
         texts = [line.text for line in self.controller.runner.lines_after(0)]
         self.assertIn("run (queue): CloseDown, StartUp, Fight, Recruit, Infrast, Mall, Award", texts)
         # Link Start! with the option on: no restart.
@@ -253,12 +253,8 @@ class ForcedStartTest(TempDirMixin, unittest.IsolatedAsyncioTestCase):
                 await self.controller.store.set_tasks([first, *tasks[1:]], self.controller.store.queue_rev)
                 await self.fire()
                 types = [task["type"] for task in await self.run_tasks()]
-                if params == {"start_game_enabled": True}:
-                    self.assertEqual(types, ["CloseDown", "StartUp", "Fight", "Recruit", "Infrast", "Mall", "Award", "CloseDown"])
-                elif startup_enabled:
-                    self.assertEqual(types, ["CloseDown", "StartUp", "StartUp", "Fight", "Recruit", "Infrast", "Mall", "Award", "CloseDown"])
-                else:
-                    self.assertEqual(types, ["CloseDown", "StartUp", "Fight", "Recruit", "Infrast", "Mall", "Award", "CloseDown"])
+                # The list's own StartUp, or none at all: the run never adds one.
+                self.assertEqual(types, ["CloseDown", *(["StartUp"] if startup_enabled else []), "Fight", "Recruit", "Infrast", "Mall", "Award", "CloseDown"])
 
     async def test_deferred_behind_an_update(self) -> None:
         await self.configure(force=True)
@@ -267,7 +263,7 @@ class ForcedStartTest(TempDirMixin, unittest.IsolatedAsyncioTestCase):
         self.controller.runner.release("done", "info")
         await self.controller.scheduler.tick(local(7, 5, day=self.day))
         self.assertEqual([task["type"] for task in await self.run_tasks()][:3], ["CloseDown", "StartUp", "Fight"])
-        self.assertEqual(self.timer_lines()[-1], "timer 07:00: the update has ended; restarting the game, then starting the task queue")
+        self.assertEqual(self.timer_lines()[-1], "timer 07:00: the update has ended; closing the game, then starting the task queue")
 
 
 class WeekdayTimerTest(TempDirMixin, unittest.IsolatedAsyncioTestCase):

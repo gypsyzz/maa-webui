@@ -274,7 +274,7 @@ class ApiTest(SynthesisFixture, unittest.TestCase):
         self.addCleanup(self.client.__exit__, None, None, None)
 
     def run_niuza(self, value: str, options: dict[str, Any]) -> Any:
-        return self.client.post("/api/run", json={"kind": "niuza", "value": value, "options": options, "startup_first": False}, headers=WRITE)
+        return self.client.post("/api/run", json={"kind": "niuza", "value": value, "options": options}, headers=WRITE)
 
     def wait_idle(self) -> None:
         deadline = time.monotonic() + 10
@@ -339,7 +339,7 @@ class ApiTest(SynthesisFixture, unittest.TestCase):
         bin_dir.mkdir()
         settings = self.fixture_settings(maa_bin=str(make_fake_maa(bin_dir, user_resource=False)))
         with TestClient(create_app(settings), base_url=BASE) as client:
-            response = client.post("/api/run", json={"kind": "niuza", "value": ENTRY, "options": {"count": 4}, "startup_first": False}, headers=WRITE)
+            response = client.post("/api/run", json={"kind": "niuza", "value": ENTRY, "options": {"count": 4}}, headers=WRITE)
             self.assertEqual(response.status_code, 200)
             deadline = time.monotonic() + 10
             while client.get("/api/state").json()["run"]["state"] != "idle":

@@ -71,8 +71,8 @@ class SwitchTest(TempDirMixin, unittest.IsolatedAsyncioTestCase):
         self.assertIn(SWITCHED_OFF, self.texts())
         for start, kind in (
             (lambda: self.controller.start_queue(), "queue"),
-            (lambda: self.controller.start_task(self.task_id(), False), "task"),
-            (lambda: self.controller.start_niuza("GreenTicket@Store@Begin", {}, False), "niuza"),
+            (lambda: self.controller.start_task(self.task_id()), "task"),
+            (lambda: self.controller.start_niuza("GreenTicket@Store@Begin", {}), "niuza"),
             (lambda: self.controller.start_update("core"), "update"),
         ):
             with self.subTest(kind=kind):
@@ -86,7 +86,7 @@ class SwitchTest(TempDirMixin, unittest.IsolatedAsyncioTestCase):
                     await self.stop_run()
 
     async def test_switching_off_never_stops_a_run(self) -> None:
-        await self.controller.start_task(self.task_id(), False)
+        await self.controller.start_task(self.task_id())
         await self.until("Connected")
         state = await self.controller.set_enabled(False)
         self.assertFalse(state["enabled"])
@@ -118,13 +118,13 @@ class SwitchTest(TempDirMixin, unittest.IsolatedAsyncioTestCase):
 
     async def test_a_forced_timer_while_off_leaves_a_run_alone(self) -> None:
         await self.controller.store.update_config({"timers": {"force": True, "items": timer_items("07:00")}}, check_rev=False)
-        await self.controller.start_task(self.task_id(), False)
+        await self.controller.start_task(self.task_id())
         await self.until("Connected")
         await self.controller.set_enabled(False)
         await asyncio.wait_for(self.controller.scheduler.tick(local(7, 0)), 5)
         self.assertEqual((self.controller.runner.state, self.controller.runner.kind), ("running", "task"))
         self.assertIn("timer 07:00: skipped, timers are switched off", self.texts())
-        self.assertFalse([text for text in self.texts() if "stopping the current run" in text or "restarting the game" in text])
+        self.assertFalse([text for text in self.texts() if "stopping the current run" in text or "closing the game" in text])
         await self.stop_run()
 
     async def test_a_deferred_timer_is_dropped_when_switching_off(self) -> None:

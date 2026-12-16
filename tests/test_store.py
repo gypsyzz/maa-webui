@@ -210,6 +210,17 @@ class StoreTest(TempDirMixin, unittest.TestCase):
         self.assertEqual(self.store.config["ui"], {"lang": "en", "hide_closed_stages": True})
         self.assertEqual(json.loads(self.paths.config_json.read_text())["ui"], {"lang": "en", "hide_closed_stages": True})
 
+    def test_legacy_startup_first_dropped_on_load(self) -> None:
+        # The removed 先启动游戏 of 牛杂: such a config must load with every other setting kept, not be set aside.
+        stored = default_config()
+        stored["niuza"] = {"selected": "GreenTicket@Store@Begin", "startup_first": True, "options": {"X": {"count": 3}}}
+        stored["timers"]["items"][0] = {"enabled": True, "time": "04:02"}
+        write_json(self.paths.config_json, stored)
+        store = Store(self.paths, self.catalog.task_defaults)
+        self.assertEqual(store.load(), [])
+        self.assertEqual(store.config["niuza"], {"selected": "GreenTicket@Store@Begin", "options": {"X": {"count": 3}}})
+        self.assertEqual(store.config["timers"]["items"][0], {"enabled": True, "time": "04:02"})
+
     def test_legacy_cpu_ocr_dropped_on_load_and_written_back(self) -> None:
         # Older versions stored static_options.cpu_ocr; such a config must load with every other setting kept, not be set aside.
         absent = object()

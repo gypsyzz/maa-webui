@@ -80,7 +80,7 @@ class ContainerTestBase(TempDirMixin, unittest.IsolatedAsyncioTestCase):
         self.assertFalse([text for text in self.texts(controller) if NAME in text])
 
     async def run_task(self, controller: Controller) -> dict[str, Any]:
-        run = await controller.start_task(controller.store.tasks[1]["id"], False)
+        run = await controller.start_task(controller.store.tasks[1]["id"])
         await asyncio.wait_for(controller.runner.wait_idle(), 15)
         return run
 
@@ -143,7 +143,7 @@ class StartTest(ContainerTestBase):
         self.set_container(running=False)
         controller = await self.controller(boot="-1")
         controller.container.boot_timeout = 60
-        await controller.start_task(controller.store.tasks[1]["id"], False)
+        await controller.start_task(controller.store.tasks[1]["id"])
         await self.wait_for_line(controller, "container: waiting for Android")
         self.assertEqual(controller.state()["run"]["state"], "starting")
         started = time.monotonic()
@@ -159,7 +159,7 @@ class StartTest(ContainerTestBase):
         controller.container.boot_timeout = 60
         items = [{"enabled": True, "time": "07:00"}] + [{"enabled": False, "time": "00:00"}] * 7
         await controller.store.update_config({"timers": {"force": True, "items": items}}, check_rev=False)
-        await controller.start_task(controller.store.tasks[1]["id"], False)
+        await controller.start_task(controller.store.tasks[1]["id"])
         await self.wait_for_line(controller, "container: waiting for Android")
         await asyncio.wait_for(controller.scheduler.tick(datetime(2026, 12, 15, 7, 0, 5).astimezone()), 10)
         self.assertEqual(controller.runner.kind, "queue")  # the timer's run now waits for the container in turn
@@ -232,7 +232,7 @@ class StopTest(ContainerTestBase):
         controller = await self.controller()
         await self.run_task(controller)
         first = controller.scheduler.container_stop_at
-        await controller.start_task(controller.store.tasks[1]["id"], False)
+        await controller.start_task(controller.store.tasks[1]["id"])
         self.assertIsNone(controller.scheduler.container_stop_at)
         self.assertIn("container: planned stop cancelled, a run has started", self.texts(controller))
         await controller.scheduler.tick(first + timedelta(seconds=1))  # the old time passes during the run: nothing
@@ -244,7 +244,7 @@ class StopTest(ContainerTestBase):
         self.set_container(running=True)
         controller = await self.controller()
         controller.settings.extra_env["FAKE_MAA_HOLD"] = "30"
-        await controller.start_task(controller.store.tasks[1]["id"], False)
+        await controller.start_task(controller.store.tasks[1]["id"])
         await self.wait_for_line(controller, "Connected")
         await controller.runner.stop()
         await asyncio.wait_for(controller.runner.wait_idle(), 10)
@@ -283,7 +283,7 @@ class StopTest(ContainerTestBase):
         self.set_container(running=True)
         controller = await self.controller()
         controller.settings.extra_env["FAKE_MAA_HOLD"] = "30"
-        await controller.start_task(controller.store.tasks[1]["id"], False)
+        await controller.start_task(controller.store.tasks[1]["id"])
         await self.wait_for_line(controller, "$ ")
         await controller.shutdown()
         stop_at = controller.scheduler.container_stop_at
@@ -310,7 +310,7 @@ class StopTest(ContainerTestBase):
             if "stop" in self.docker_calls():
                 break
             await asyncio.sleep(0.02)
-        await controller.start_task(controller.store.tasks[1]["id"], False)
+        await controller.start_task(controller.store.tasks[1]["id"])
         await asyncio.wait_for(controller.runner.wait_idle(), 15)
         texts = self.texts(controller)
         order = ["container: waiting for the container stop in progress", "container: stopped (adb disconnect, docker stop)", "container: not running; starting it", "container: ready"]

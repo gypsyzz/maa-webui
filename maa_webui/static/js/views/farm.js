@@ -34,7 +34,6 @@ export class FarmView {
     this.selectedId = null;
     this.tab = "general";
     this.visibleTabs = settingsTabs(null);
-    this.startupFirst = false;
 
     this.list = h("ul", {class: "task-list", i18nLabel: "farm.task_list"});
     makeSortable(this.list, {item: ".task-row", handle: ".grip", onMove: (from, to, how) => this.moveTask(from, to, how.keyboard ? ".grip" : null)});
@@ -89,10 +88,8 @@ export class FarmView {
     });
     this.body = h("div", {class: "settings-body", id: "farm-settings-body", attrs: {role: "tabpanel"}});
 
-    this.startupBox = h("input", {type: "checkbox", id: nextId("startup")});
-    this.startupBox.addEventListener("change", () => (this.startupFirst = this.startupBox.checked));
     this.runOnceButton = h("button", {type: "button", class: "btn", on: {click: () => this.runOnce()}}, icon("play", 14), h("span", {i18n: "btn.run_once"}));
-    const runOnce = h("div", {class: "run-once"}, h("label", {class: "check", htmlFor: this.startupBox.id}, this.startupBox, h("span", {i18n: "farm.startup_first"})), h("span", {class: "spacer"}), this.runOnceButton);
+    const runOnce = h("div", {class: "run-once"}, h("span", {class: "spacer"}), this.runOnceButton);
 
     this.middle = h("section", {class: "col col-settings"}, h("div", {class: "panel settings-panel"}, h("div", {class: "panel-head"}, this.headTitle, this.headType), tabs, this.body, runOnce));
 
@@ -432,7 +429,7 @@ export class FarmView {
     try {
       const saved = await Promise.all([queue.flush(), config.flush()]);
       if (!saved.every(Boolean)) return;
-      runState.fromResponse(await post("/api/run", {kind: "task", id: task.id, startup_first: this.startupFirst}));
+      runState.fromResponse(await post("/api/run", {kind: "task", id: task.id}));
     } catch (error) {
       toast(errorText(error), "error");
     } finally {

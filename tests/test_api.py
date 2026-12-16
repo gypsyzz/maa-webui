@@ -339,6 +339,7 @@ class RunApiTest(ApiTestCase):
     def test_task_run_stop_and_update(self) -> None:
         task = self.client.get("/api/queue").json()["tasks"][6]  # Roguelike, disabled: one-off runs ignore the flag
         with mock.patch.dict(os.environ, {"FAKE_MAA_HOLD": "30"}):
+            # startup_first: a page of an older version may still send it; nothing starts the game but a StartUp task.
             run = self.post("/api/run", {"kind": "task", "id": task["id"], "startup_first": True}).json()
             self.assertEqual((run["kind"], run["label"]), ("task", "Roguelike"))
             self.wait_line("colored warning")
@@ -347,9 +348,8 @@ class RunApiTest(ApiTestCase):
             run = self.wait_idle()
         self.assertEqual(run["exit_code"], 1)
         record = next(record for record in self.records() if "run" in record)
-        self.assertEqual(record["run"]["tasks"], [{"type": "StartUp", "params": {"start_game_enabled": True}}, {"type": "Roguelike", "params": {"theme": "Sami"}}])
+        self.assertEqual(record["run"]["tasks"], [{"type": "Roguelike", "params": {"theme": "Sami"}}])
         self.assertEqual(self.post("/api/run", {"kind": "task", "id": "nope"}).status_code, 404)
-        self.assertEqual(self.post("/api/run", {"kind": "task", "id": task["id"], "startup_first": "yes"}).json()["field"], "startup_first")
         self.assertEqual(self.post("/api/run", {"kind": "dance"}).json()["field"], "kind")
 
         self.assertEqual(self.post("/api/update", {"target": "everything"}).json()["field"], "target")
@@ -367,17 +367,17 @@ class RunApiTest(ApiTestCase):
         self.assertFalse(usable["Missing@Thing"])
         self.assertEqual(self.post("/api/niuza/refresh").json()["source"], "none")
         options = {"custom": "家具;招聘许可", "presets": ["lmd"]}
-        run = self.post("/api/run", {"kind": "niuza", "value": "SS@Store@Begin", "options": options, "startup_first": True}).json()
+        run = self.post("/api/run", {"kind": "niuza", "value": "SS@Store@Begin", "options": options}).json()
         self.assertEqual(run["kind"], "niuza")
         self.wait_idle()
         record = next(record for record in self.records() if "run" in record)
-        self.assertEqual(record["run"]["tasks"][1], {"type": "Custom", "params": {"task_names": ["SS@Store@Begin"], "params": {"event_shop": {"blacklist": ["家具", "招聘许可", "龙门币"]}}}})
+        self.assertEqual(record["run"]["tasks"], [{"type": "Custom", "params": {"task_names": ["SS@Store@Begin"], "params": {"event_shop": {"blacklist": ["家具", "招聘许可", "龙门币"]}}}}])
         niuza = self.client.get("/api/config").json()["config"]["niuza"]
-        self.assertEqual(niuza, {"selected": "SS@Store@Begin", "startup_first": True, "options": {"SS@Store@Begin": options}})
+        self.assertEqual(niuza, {"selected": "SS@Store@Begin", "options": {"SS@Store@Begin": options}})
         # Without options the stored ones are used.
         self.post("/api/run", {"kind": "niuza", "value": "SS@Store@Begin"})
         self.wait_idle()
-        self.assertEqual(self.records()[-1]["run"]["tasks"][1]["params"]["params"]["event_shop"]["blacklist"], ["家具", "招聘许可", "龙门币"])
+        self.assertEqual(self.records()[-1]["run"]["tasks"][0]["params"]["params"]["event_shop"]["blacklist"], ["家具", "招聘许可", "龙门币"])
         # build: task entries are pruned by the schema of their task type.
         self.post("/api/run", {"kind": "niuza", "value": "StrongholdProtocol@Farm@Begin", "options": {"mode": "score", "target": 6, "runs": 2}})
         self.wait_idle()
@@ -448,7 +448,7 @@ class WeekdaysApiTest(ApiTestCase):
         self.assertEqual(self.client.get("/api/state").json()["run"]["state"], "idle")
         self.assertEqual(self.runs(), [])  # nothing started, not even the CloseDown of post_action
         # Running one task once and 牛杂 runs do not look at the days.
-        run = self.post("/api/run", {"kind": "task", "id": tasks[1]["id"], "startup_first": False})
+        run = self.post("/api/run", {"kind": "task", "id": tasks[1]["id"]})
         self.assertEqual((run.status_code, run.json()["label"]), (200, "Fight"))
         self.wait_idle()
         self.assertEqual(self.runs()[-1]["tasks"], [{"type": "Fight", "params": {"stage": "", "medicine": 0}}])

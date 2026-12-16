@@ -32,7 +32,7 @@ def default_config() -> dict[str, Any]:
         "client_type": "Official",
         "post_action": "none",
         "timers": {"force": False, "items": [{"enabled": False, "time": f"{index * 3:02d}:00"} for index in range(TIMER_COUNT)]},
-        "niuza": {"selected": "SS@Store@Begin", "startup_first": False, "options": {}},
+        "niuza": {"selected": "SS@Store@Begin", "options": {}},
         "updates": {"auto": False, "interval_hours": 4},
         "container": {"start": False, "stop": False, "stop_delay_minutes": 6},
         "ui": {"lang": "zh", "hide_closed_stages": True},
@@ -76,14 +76,14 @@ _SECTIONS: dict[str, tuple[str, ...]] = {
     "instance_options": ("touch_mode", "deployment_with_pause", "adb_lite_enabled", "kill_adb_on_exit"),
     "static_options": ("gpu_ocr",),
     "timers": ("force", "items"),
-    "niuza": ("selected", "startup_first", "options"),
+    "niuza": ("selected", "options"),
     "updates": ("auto", "interval_hours"),
     "container": ("start", "stop", "stop_delay_minutes"),
     "ui": ("lang", "hide_closed_stages"),
 }
 _TOP_KEYS: tuple[str, ...] = ("version", "connection", "instance_options", "static_options", "client_type", "post_action", "timers", "niuza", "updates", "container", "ui")
 # Keys that older versions stored. A stored config loses them on load instead of failing validation; the API still rejects them.
-_LEGACY_KEYS: dict[str, tuple[str, ...]] = {"static_options": ("cpu_ocr",)}
+_LEGACY_KEYS: dict[str, tuple[str, ...]] = {"static_options": ("cpu_ocr",), "niuza": ("startup_first",)}
 
 
 def validate_config(config: Any) -> dict[str, Any]:
@@ -125,7 +125,6 @@ def validate_config(config: Any) -> dict[str, Any]:
 
     niuza = config["niuza"]
     _str(niuza["selected"], "niuza.selected")
-    _bool(niuza["startup_first"], "niuza.startup_first")
     _obj(niuza["options"], "niuza.options")
     for key, value in niuza["options"].items():
         _obj(value, f"niuza.options.{key}")
