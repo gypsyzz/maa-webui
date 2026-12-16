@@ -73,6 +73,7 @@ class Scheduler:
         self.container_stop_at: datetime | None = None
         self._container_task: asyncio.Task[None] | None = None
         self._save_lock = asyncio.Lock()  # writes of state.json in order, the last one with the latest state
+        self._saves: set[asyncio.Task[None]] = set()  # those not finished yet: kept alive here, waited for at shutdown
         self.fired: list[str] = []
         # Automatic updates are due `interval_hours` after the anchor (set on switch-on and after each automatic update).
         self.update_anchor: datetime | None = None
@@ -126,9 +127,24 @@ class Scheduler:
         except OSError as exc:
             log.warning("cannot write %s: %s", self.state_path, exc)
 
-    async def _save_state(self) -> None:
+    async def _save(self) -> None:
         async with self._save_lock:
             await asyncio.to_thread(self._write_state)
+
+    def _save_state(self) -> asyncio.Future[None]:
+        """Write state.json. The write runs on its own: awaiting the result is optional, and a cancelled caller does not end it."""
+        task = asyncio.ensure_future(self._save())
+        self._saves.add(task)
+        task.add_done_callback(self._saves.discard)
+        return asyncio.shield(task)
+
+    async def flush(self) -> None:
+        """Wait for the writes under way, so a stop planned just before the service ends is in state.json."""
+        while self._saves:
+            saves = list(self._saves)
+            await asyncio.gather(*saves, return_exceptions=True)
+            # Not left to the tasks' own callbacks: awaiting finished tasks need not give those a turn.
+            self._saves.difference_update(saves)
 
     # Hooks -----------------------------------------------------------------------------------------------------------
 
@@ -293,7 +309,7 @@ class Scheduler:
             return
         self.container_stop_at = self._now() + self._stop_delay()
         self.runner.log(f"container: stopping it at {self.container_stop_at:%H:%M} ({self.store.config['container']['stop_delay_minutes']} min after this run) unless a run starts before")
-        asyncio.ensure_future(self._save_state())
+        self._save_state()
 
     def cancel_container_stop(self) -> None:
         """A run that uses the device begins: it plans its own stop when it ends."""
@@ -301,7 +317,7 @@ class Scheduler:
             return
         self.container_stop_at = None
         self.runner.log("container: planned stop cancelled, a run has started")
-        asyncio.ensure_future(self._save_state())
+        self._save_state()
 
     async def _tick_container(self, now: datetime) -> None:
         if self.container_stop_at is None or now < self.container_stop_at or self.stop_container is None:

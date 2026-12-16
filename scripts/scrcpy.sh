@@ -52,8 +52,8 @@ desktop_quote() {
 }
 
 install_launcher() {
-    # The main instance has no NAME; its MAA_WEBUI_NAME tells the entries apart in the menu.
-    local name=$1 dir file label=${1:-${MAA_WEBUI_NAME:-}}
+    # The menu shows the instance's display name, MAA_WEBUI_NAME (an extra instance without one: its NAME).
+    local name=$1 dir file label=${MAA_WEBUI_NAME:-}
     [[ "$ROOT" != *$'\n'* ]] || fail "the project path contains a line break"
     dir="${XDG_DATA_HOME:-$HOME/.local/share}/applications"
     file="$dir/maa-webui-scrcpy${name:+-$name}.desktop"

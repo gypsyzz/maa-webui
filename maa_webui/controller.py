@@ -89,6 +89,8 @@ class Controller:
     async def shutdown(self) -> None:
         await self.scheduler.stop()
         await self.runner.shutdown()
+        # Last: ending a run plans the container's stop, which must reach state.json.
+        await self.scheduler.flush()
 
     def _run_finished(self, kind: str | None, exit_code: int | None) -> None:
         if kind == "update":

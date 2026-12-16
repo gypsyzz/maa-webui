@@ -274,11 +274,21 @@ class StopTest(ContainerTestBase):
         controller = await self.controller()
         await self.run_task(controller)
         stop_at = controller.scheduler.container_stop_at
-        await asyncio.sleep(0.05)
-        await controller.shutdown()
+        await controller.shutdown()  # at once: it waits until the planned stop is in state.json
         self.assertTrue(json.loads(self.state_file.read_text())["running"])  # never stopped at shutdown
         again = await self.controller()
         self.assertEqual(again.scheduler.container_stop_at, stop_at)
+
+    async def test_shutdown_during_a_run_keeps_the_stop_it_plans(self) -> None:
+        self.set_container(running=True)
+        controller = await self.controller()
+        controller.settings.extra_env["FAKE_MAA_HOLD"] = "30"
+        await controller.start_task(controller.store.tasks[1]["id"], False)
+        await self.wait_for_line(controller, "$ ")
+        await controller.shutdown()
+        stop_at = controller.scheduler.container_stop_at
+        self.assertIsNotNone(stop_at)
+        self.assertEqual(json.loads((self.tmp / "data" / "state.json").read_text())["container_stop_at"], stop_at.isoformat())
 
     async def test_restart_with_an_overdue_stop(self) -> None:
         self.set_container(running=True)
