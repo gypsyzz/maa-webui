@@ -157,7 +157,7 @@ input[type="radio"] {
   white-space: nowrap;
 }
 
-/* MAA_WEBUI_NAME: which instance this page belongs to. */
+/* MAA_WEBUI_NAME: which instance this page belongs to. With an instance selector it links there. */
 .instance-name {
   max-width: 12em;
   overflow: hidden;
@@ -168,6 +168,16 @@ input[type="radio"] {
   font-size: 12px;
   font-weight: 600;
   color: var(--text-2);
+}
+
+a.instance-name {
+  text-decoration: none;
+}
+
+a.instance-name:hover {
+  color: var(--primary);
+  border-color: var(--primary-line);
+  background: var(--primary-soft);
 }
 
 .tabs {
@@ -1808,5 +1818,175 @@ details.help[open] .help-preview {
   * {
     transition: none !important;
     scroll-behavior: auto !important;
+  }
+}
+
+/* Instance selector (DESIGN 12.3): two equal columns at every width, one large box per instance -------------------- */
+
+.selector-page {
+  display: flex;
+  flex-direction: column;
+  min-height: 100vh;
+  min-height: 100dvh;
+}
+
+.selector-title {
+  flex: 1 1 auto;
+  align-self: center;
+  min-width: 0;
+  margin: 0;
+  overflow: hidden;
+  font-size: 15px;
+  font-weight: 600;
+  text-align: center;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.selector {
+  --box-gap: 16px;
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  justify-content: center;
+  width: 100%;
+  max-width: 1100px;
+  margin: 0 auto;
+  padding: 20px;
+}
+
+.selector-grid {
+  --rows: 1;
+  display: grid;
+  flex: 1 1 auto;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  grid-auto-rows: minmax(104px, 1fr);
+  gap: var(--box-gap);
+  max-height: calc(var(--rows) * 230px + (var(--rows) - 1) * var(--box-gap));
+}
+
+.instance-box {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 6px;
+  min-width: 0;
+  padding: 16px 22px;
+  border: 1px solid var(--border-strong);
+  border-radius: 10px;
+  background: var(--region);
+  color: var(--text);
+  text-decoration: none;
+}
+
+.instance-box:hover {
+  border-color: var(--primary);
+  background: var(--primary-soft);
+}
+
+.instance-box:focus-visible {
+  outline: 3px solid var(--primary);
+  outline-offset: 2px;
+}
+
+.instance-box-name {
+  overflow: hidden;
+  font-size: clamp(22px, 4vw, 40px);
+  font-weight: 600;
+  line-height: 1.25;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.instance-box-status,
+.instance-box-timer {
+  min-width: 0;
+  font-size: 13px;
+  line-height: 1.4;
+  color: var(--text-2);
+}
+
+.instance-box-status {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.instance-box-text,
+.instance-box-timer {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.instance-box-mark {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  width: 14px;
+  height: 14px;
+}
+
+.instance-box[data-state="unknown"] .instance-box-mark {
+  display: none;
+}
+
+/* Idle: a hollow ring; running: a play mark; stopping: a stop mark; offline: a cross and a dashed box. */
+.instance-box[data-state="idle"] .instance-box-mark::before {
+  content: "";
+  width: 10px;
+  height: 10px;
+  border: 2px solid currentColor;
+  border-radius: 50%;
+}
+
+.instance-box[data-state="starting"] .instance-box-status,
+.instance-box[data-state="running"] .instance-box-status {
+  color: var(--success);
+  font-weight: 600;
+}
+
+.instance-box[data-state="stopping"] .instance-box-status {
+  color: var(--warn);
+  font-weight: 600;
+}
+
+.instance-box[data-state="offline"] {
+  border-style: dashed;
+  background: var(--bg-sunken);
+}
+
+.instance-box[data-state="offline"] .instance-box-name {
+  color: var(--text-2);
+}
+
+.instance-box[data-state="offline"] .instance-box-status {
+  color: var(--danger);
+}
+
+@media (max-width: 900px) {
+  .selector-title {
+    order: 2;
+    min-height: 40px;
+    line-height: 40px;
+    text-align: right;
+  }
+}
+
+@media (max-width: 600px) {
+  .selector {
+    --box-gap: 10px;
+    padding: 12px;
+  }
+
+  .instance-box {
+    padding: 12px 14px;
+    border-radius: 8px;
+  }
+
+  .instance-box-status,
+  .instance-box-timer {
+    font-size: 12px;
   }
 }

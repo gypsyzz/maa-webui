@@ -1,6 +1,7 @@
 // Three views switched in place; each has its own URL through the History API (DESIGN 11).
 
-export const VIEW_PATHS = {farm: "/", niuza: "/niuza", settings: "/settings"};
+// `/` shows 一键长草 too, except on a main instance with an instance selector (DESIGN 12.3).
+export const VIEW_PATHS = {farm: "/farm", niuza: "/niuza", settings: "/settings"};
 
 // Views that show the side column (log and screenshot panel); 设置 does not.
 export function hasSideColumn(view) {

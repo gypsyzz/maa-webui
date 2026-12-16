@@ -157,6 +157,7 @@ class TempDirMixin:
             "catalog_dir": make_catalog(tmp / "catalog"),
             "activity_url": "http://127.0.0.1:9/StageActivityV2.json",
             "stop_timeout": 2.0,
+            "instances_root": tmp,  # no instances/: no instance selector (DESIGN 12.3)
             "scheduler_interval": 3600.0,
             "start_scheduler": False,
             "extra_env": {"FAKE_MAA_SLEEP": "0.02", "FAKE_MAA_RECORD": str(tmp / "record.jsonl")},

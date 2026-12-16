@@ -12,7 +12,7 @@ from .settings import Settings
 
 LOOPBACK_NAMES = ("localhost", "127.0.0.1", "[::1]")
 SAFE_METHODS = ("GET", "HEAD")
-PAGE_PATHS = ("/", "/niuza", "/settings")
+PAGE_PATHS = ("/", "/farm", "/niuza", "/settings")
 SECURITY_HEADERS: dict[str, str] = {
     "X-Content-Type-Options": "nosniff",
     "Referrer-Policy": "no-referrer",

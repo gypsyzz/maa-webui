@@ -194,5 +194,16 @@
   "conn.step.container": "Container",
   "log.empty": "No log lines yet",
   "settings.schedule.hour_n": "Timer {n} hour",
-  "settings.schedule.minute_n": "Timer {n} minute"
+  "settings.schedule.minute_n": "Timer {n} minute",
+  "selector.title": "Choose an instance",
+  "selector.main": "Main",
+  "selector.back": "Back to all instances",
+  "selector.state.idle": "Idle",
+  "selector.state.starting": "Starting",
+  "selector.state.running": "Running",
+  "selector.state.stopping": "Stopping",
+  "selector.state.offline": "Offline",
+  "selector.state.unknown": "Checking…",
+  "selector.with_label": "{state}: {label}",
+  "selector.next_timer": "Next timer {time}"
 }

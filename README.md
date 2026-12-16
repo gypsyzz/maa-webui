@@ -85,6 +85,8 @@ scripts/add-instance.sh second 3002
 
 删除：`systemctl --user disable --now maa-webui@second.service`，再删掉 `instances/second`。
 
+有额外实例时，主实例的首页 `/` 是实例选择页：每个实例一个大方框，每行两个，显示名称、是否在运行（以及正在运行的任务）和下次定时启动，点一下就进入该实例的一键长草（`/farm`，各实例都有这个地址）。各实例顶栏里的名称是回到选择页的链接。新增或删除的实例无需重启就会出现或消失。链接沿用打开页面时的主机名、只换端口：如果在主实例的 `MAA_WEBUI_ALLOWED_HOSTS` 里加了主机名（如 `maa.example:3001`），也要在每个实例自己的 `local.env` 里加上（如 `maa.example:3002`）。
+
 所有实例共用同一套 maa-cli、MaaCore 和资源，因此有一把锁：某个实例在更新时，其他实例的「Link Start!」、单项运行和牛杂会被拒绝（409），定时启动会等更新结束（最多 30 分钟）；有实例在运行 maa 时，更新会被拒绝，自动更新会等到之后。开一个实例的自动更新就够了。
 
 ### 设备在 Docker 容器里

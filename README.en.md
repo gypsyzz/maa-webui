@@ -85,6 +85,8 @@ This creates `instances/second/` (git-ignored) with its own `local.env` (port 30
 
 To remove one: `systemctl --user disable --now maa-webui@second.service`, then delete `instances/second`.
 
+With extra instances, the main instance's `/` is an instance selector: one large box per instance, two per row, with its name, whether it is running (and what) and its next scheduled start; a click opens that instance's farming page (`/farm`, on every instance). The name in each instance's top bar links back to the selector. Instances added or removed show up without a restart. The links keep the host name the page was opened with and change the port: a host name added to the main instance's `MAA_WEBUI_ALLOWED_HOSTS` (say `maa.example:3001`) has to be added to each instance's own `local.env` as well (`maa.example:3002`).
+
 All instances share one maa-cli, MaaCore and resource, so a lock keeps them apart: while one instance updates, Link Start!, single tasks and mini-games in the others are refused (409) and their timers wait for the update (at most 30 minutes); while any instance runs maa, an update is refused and an automatic update waits. Automatic updates in one instance are enough.
 
 ### Device in a Docker container

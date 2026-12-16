@@ -194,5 +194,16 @@
   "conn.step.container": "容器",
   "log.empty": "暂无日志",
   "settings.schedule.hour_n": "定时 {n} 的小时",
-  "settings.schedule.minute_n": "定时 {n} 的分钟"
+  "settings.schedule.minute_n": "定时 {n} 的分钟",
+  "selector.title": "选择实例",
+  "selector.main": "主实例",
+  "selector.back": "返回实例列表",
+  "selector.state.idle": "空闲",
+  "selector.state.starting": "正在启动",
+  "selector.state.running": "运行中",
+  "selector.state.stopping": "正在停止",
+  "selector.state.offline": "离线",
+  "selector.state.unknown": "正在查询……",
+  "selector.with_label": "{state}：{label}",
+  "selector.next_timer": "下次定时 {time}"
 }

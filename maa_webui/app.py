@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import json
 import logging
 from collections.abc import AsyncIterator
@@ -20,16 +21,17 @@ from starlette.templating import Jinja2Templates
 from .constants import UI_LANGS
 from .controller import Controller
 from .guards import PAGE_CSP, SECURITY_HEADERS, GuardMiddleware
+from .instances import Instance, InstanceList, StatusBoard, run_status, url_on_port
 from .options import get_options
 from .runner import event_stream
-from .settings import PACKAGE_DIR, Settings
+from .settings import PACKAGE_DIR, REPO_DIR, Settings
 from .store import parse_task_file
 from .util import ApiError, ValidationError
 
 log = logging.getLogger("maa_webui")
 
 MAX_BODY = 2 * 1024 * 1024
-PAGES = {"/": "farm", "/niuza": "niuza", "/settings": "settings"}
+PAGES = {"/": "farm", "/farm": "farm", "/niuza": "niuza", "/settings": "settings"}
 
 
 async def read_json_body(request: Request) -> dict[str, Any]:
@@ -59,6 +61,10 @@ def create_app(settings: Settings | None = None) -> Starlette:
     settings = settings or Settings.from_env()
     controller = Controller(settings)
     templates = Jinja2Templates(directory=str(PACKAGE_DIR / "templates"))
+    # The instance selector (DESIGN 12.3) lives on the main instance; an extra one only links back to it.
+    is_main = settings.main_port is None
+    instance_list = InstanceList(settings.instances_root, REPO_DIR / "scripts" / "common.sh")
+    status_board = StatusBoard()
 
     @asynccontextmanager
     async def lifespan(app: Starlette) -> AsyncIterator[None]:
@@ -70,11 +76,46 @@ def create_app(settings: Settings | None = None) -> Starlette:
 
     # Pages -------------------------------------------------------------------
 
+    async def extra_instances() -> list[Instance]:
+        return await asyncio.to_thread(instance_list.extras) if is_main else []
+
+    async def ui_strings(lang: str) -> dict[str, str]:
+        return (await controller.catalog.get()).i18n.get(lang, {})
+
     async def page(request: Request) -> Response:
         lang = request.query_params.get("lang")
         if lang not in UI_LANGS:
             lang = controller.store.config["ui"]["lang"]
-        return templates.TemplateResponse(request, "index.html", {"lang": lang, "initial_view": PAGES[request.url.path], "name": settings.name}, headers={"Content-Security-Policy": PAGE_CSP})
+        extras = await extra_instances()
+        strings = await ui_strings(lang)
+        if request.url.path == "/" and extras:
+            return selector_page(request, lang, strings, extras)
+        # The name badge links to the selector: this instance's own, or the main instance's on the same host name.
+        if extras:
+            selector_url: str | None = "/"
+        elif settings.main_port is not None:
+            selector_url = url_on_port(request.headers.get("host", ""), request.url.scheme, settings.main_port, "/")
+        else:
+            selector_url = None
+        badge = settings.name or (strings.get("selector.main", "") if selector_url and is_main else "")
+        context = {"lang": lang, "initial_view": PAGES[request.url.path], "name": settings.name, "badge": badge, "selector_url": selector_url, "selector_tip": strings.get("selector.back", "")}
+        return templates.TemplateResponse(request, "index.html", context, headers={"Content-Security-Policy": PAGE_CSP})
+
+    def selector_page(request: Request, lang: str, strings: dict[str, str], extras: list[Instance]) -> Response:
+        # Names and ports only; the run states come from /api/instances.
+        instances = [{"name": settings.name, "port": settings.port, "main": True}, *({"name": item.name, "port": item.port, "main": False} for item in extras)]
+        texts = {key: text for key, text in strings.items() if key.startswith("selector.")}
+        context = {"lang": lang, "instances": instances, "strings": texts, "title": texts.get("selector.title", "")}
+        return templates.TemplateResponse(request, "selector.html", context, headers={"Content-Security-Policy": PAGE_CSP})
+
+    async def api_instances(request: Request) -> Response:
+        if not is_main:
+            raise ApiError(404, "the instance list is on the main instance")
+        extras = await extra_instances()
+        others = await status_board.statuses(extras)
+        entries = [{"name": settings.name, "port": settings.port, "main": True, **run_status(controller.state())}]
+        entries += [{"name": item.name, "port": item.port, "main": False, **status} for item, status in zip(extras, others, strict=True)]
+        return JSONResponse(entries)
 
     # State and log -----------------------------------------------------------
 
@@ -195,9 +236,11 @@ def create_app(settings: Settings | None = None) -> Starlette:
 
     routes = [
         Route("/", page, methods=["GET"]),
+        Route("/farm", page, methods=["GET"]),
         Route("/niuza", page, methods=["GET"]),
         Route("/settings", page, methods=["GET"]),
         Route("/api/state", api_state, methods=["GET"]),
+        Route("/api/instances", api_instances, methods=["GET"]),
         Route("/api/log", api_log, methods=["GET"]),
         Route("/api/log/stream", api_log_stream, methods=["GET"]),
         Route("/api/catalog", api_catalog, methods=["GET"]),

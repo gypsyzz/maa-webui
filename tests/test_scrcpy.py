@@ -158,7 +158,8 @@ class ScrcpyScriptTest(TempDirMixin, unittest.TestCase):
             self.assertEqual(result.returncode, 0, result.stderr)
             self.assertIn(f"adb connect: connected to {address}", result.stderr)
         self.assertEqual(self.docker_calls(), [])
-        self.assertEqual([call["argv"][-1] for call in self.calls(self.scrcpy_log)], ["--window-title=127.0.0.1:5555", "--window-title=127.0.0.1:5556"])
+        # Without a name: the address; an extra instance's name defaults to its NAME (load_settings).
+        self.assertEqual([call["argv"][-1] for call in self.calls(self.scrcpy_log)], ["--window-title=127.0.0.1:5555", "--window-title=second"])
         # The main file's container never reaches an instance.
         self.write("local.env", "MAA_WEBUI_PORT=3001\nMAA_WEBUI_CONTAINER=main-device\n")
         result = self.script("second")

@@ -1,0 +1,23 @@
+<!DOCTYPE html>
+<html lang="{{ 'zh-CN' if lang == 'zh' else 'en' }}">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<meta name="referrer" content="no-referrer">
+<title>{% if title %}{{ title }} · {% endif %}MAA WebUI</title>
+<link rel="icon" href="/static/icon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="/static/app.css">
+<script type="module" src="/static/js/selector.js"></script>
+</head>
+<body class="selector-page" data-lang="{{ lang }}">
+<header class="topbar">
+  <div class="brand"><img src="/static/icon.svg" alt="" width="20" height="20"><span>MAA WebUI</span></div>
+  <h1 class="selector-title">{{ title }}</h1>
+</header>
+<main class="selector">
+  <nav class="selector-grid" id="instances" aria-label="{{ title }}" data-instances='{{ instances|tojson }}' data-strings='{{ strings|tojson }}'></nav>
+</main>
+<noscript><p class="boot-message">{{ '此页面需要 JavaScript。' if lang == 'zh' else 'This page needs JavaScript.' }}</p></noscript>
+</body>
+</html>

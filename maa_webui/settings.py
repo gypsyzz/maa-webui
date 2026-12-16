@@ -114,6 +114,11 @@ class Settings:
     docker_bin: str = "docker"
     # Taps and swipes from the screenshot panel (DESIGN 9.3); off unless MAA_WEBUI_TOUCH=1, because the page has no login.
     touch: bool = False
+    # Set (by scripts/run.sh NAME) for an extra instance only: the main instance's port, for the link back to its
+    # instance selector (DESIGN 12.3). None: this is the main instance.
+    main_port: int | None = None
+    # The checkout whose instances/*/local.env the main instance's selector lists (DESIGN 12.3); tests replace it.
+    instances_root: Path = REPO_DIR
     catalog_dir: Path = PACKAGE_DIR / "catalog"
     # Tunables that are not part of the environment contract; tests shorten them.
     stop_timeout: float = 20.0
@@ -147,6 +152,9 @@ class Settings:
             raise SystemExit(f"MAA_WEBUI_PORT is not a number: {port_text!r}") from None
         allowed = tuple(item.strip().lower() for item in (env.get("MAA_WEBUI_ALLOWED_HOSTS") or "").split(",") if item.strip())
         resource = env.get("MAA_WEBUI_RESOURCE_DIR") or str(maa_cli_data_dir(env) / "resource")
+        main_port_text = (env.get("MAA_WEBUI_MAIN_PORT") or "").strip()
+        if main_port_text and not (main_port_text.isascii() and main_port_text.isdigit() and 1 <= int(main_port_text) <= 65535):
+            raise SystemExit(f"MAA_WEBUI_MAIN_PORT is not a port number: {main_port_text!r}")
         container = (env.get("MAA_WEBUI_CONTAINER") or "").strip()
         if container and not CONTAINER_NAME_RE.match(container):
             raise SystemExit("MAA_WEBUI_CONTAINER is not a valid Docker container name (letters, digits, _ . -, starting with a letter or digit)")
@@ -164,6 +172,7 @@ class Settings:
             container=container,
             docker_bin=env.get("MAA_WEBUI_DOCKER_BIN") or "docker",
             touch=(env.get("MAA_WEBUI_TOUCH") or "").strip() == "1",
+            main_port=int(main_port_text) if main_port_text else None,
         )
 
     def resolve_maa(self) -> Path | None:

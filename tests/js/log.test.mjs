@@ -64,12 +64,13 @@ test("kept history is capped", () => {
 });
 
 test("router maps paths to views", () => {
-  assert.equal(viewOfPath("/"), "farm");
+  assert.equal(viewOfPath("/"), "farm"); // without an instance selector, / shows 一键长草 too
+  assert.equal(viewOfPath("/farm"), "farm");
   assert.equal(viewOfPath("/niuza"), "niuza");
   assert.equal(viewOfPath("/niuza/"), "niuza");
   assert.equal(viewOfPath("/settings"), "settings");
   assert.equal(viewOfPath("/unknown"), "farm");
-  assert.deepEqual(VIEW_PATHS, {farm: "/", niuza: "/niuza", settings: "/settings"});
+  assert.deepEqual(VIEW_PATHS, {farm: "/farm", niuza: "/niuza", settings: "/settings"});
 });
 
 test("the side column (log, screenshot auto-refresh) is on every view but settings", () => {
