@@ -4,10 +4,11 @@ import asyncio
 import os
 import time
 import unittest
+from typing import Any
 
 from support import TempDirMixin, make_catalog, make_fake_maa, make_resource, write_json
 
-from maa_webui.catalog import CatalogLoader, load_catalog
+from maa_webui.catalog import CatalogLoader, load_catalog, validate_fields
 from maa_webui.constants import TASK_TYPES
 from maa_webui.resource import ResourceIndex
 from maa_webui.settings import Settings
@@ -58,6 +59,21 @@ class CatalogLoaderTest(TempDirMixin, unittest.TestCase):
         write_json(root / "stages.json", ["CE-6"])
         self.assertEqual(load_catalog(root).stages, [])
         self.assertIn("stages.json: must be an object with a 'permanent' list", load_catalog(root).problems)
+
+    def test_beside_names_a_tick_box_before_it(self) -> None:
+        label = {"zh": "x", "en": "x"}
+
+        def problems(*fields: dict[str, Any]) -> list[str]:
+            found: list[str] = []
+            validate_fields([{"label": label, "default": 0, **field} for field in fields], "f", found)
+            return found
+
+        box, number = {"key": "a", "kind": "bool"}, {"key": "n", "kind": "int", "beside": "a"}
+        self.assertEqual(problems(box, number), [])
+        self.assertEqual(problems({**box, "tab": "advanced"}, {**number, "tab": "advanced"}), [])
+        for fields in ((number, box), (box, {**number, "beside": "b"}), (box, {**number, "kind": "string"}), ({**box, "kind": "int"}, number), ({**box, "tab": "advanced"}, number)):
+            with self.subTest(fields=fields):
+                self.assertTrue(any("'beside'" in text for text in problems(*fields)))
 
     def test_invalid_parts_dropped_and_reported(self) -> None:
         root = make_catalog(self.tmp / "catalog")

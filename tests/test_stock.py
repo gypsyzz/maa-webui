@@ -112,6 +112,7 @@ class SelectionTest(unittest.TestCase):
             self.assertEqual((schema["defaults"][key], schema["defaults"][target_key]), (False, default), key)
             field = next(field for field in schema["fields"] if field["key"] == target_key)
             self.assertEqual((field["default"], field["min"], field["max"], field["show_if"]), (default, 1, 9999, {"key": key, "eq": True}))
+            self.assertEqual(field["beside"], key, "in the row of its tick box")
 
     def test_single_run_errors(self) -> None:
         self.assertIsNone(stock.selection_error({"purple": True, "purple_target": 2}))

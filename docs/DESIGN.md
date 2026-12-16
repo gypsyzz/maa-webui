@@ -143,6 +143,7 @@ One file per maa-cli task type: StartUp, CloseDown, Fight, Recruit, Infrast, Mal
 Top level:
 - `type`: must equal the file name.
 - `label`: the GUI's name for the task in both languages.
+- `help`: optional, `{"zh": …, "en": …}`: a text about the whole task, above the first field of the 常规设置 tab.
 - `addable`: shown in the add-task picker. Diagnostic types (SingleStep, VideoRecognition) are `false`.
 - `weekly_schedule`: optional, `true` or `false` (absent means `false`; any other value is reported and counts as `false`). `true` gives the task the 周计划 tab and makes queue runs follow its `weekdays` (sections 4 and 5). Set on Fight, Infrast, Depot and OperBox: the GUI has it on 理智作战, 基建换班 and 更新数据, whose 仓库识别 and 干员识别 are maa-cli's Depot and OperBox. `/api/catalog` always carries it as a boolean.
 - `defaults`: full params object for a newly added task. It must be valid for MaaCore as it stands.
@@ -165,6 +166,7 @@ Field:
 | `min`, `max`, `step` | no | for `int` / `float` |
 | `placeholder` | no | `{"zh": …, "en": …}` |
 | `show_if` | no | condition on other fields of the same task |
+| `beside` | no | for `int` / `float`: the key of a `bool` field before it in the same tab. The number stands in that tick box's row, its help and error under the row (库存合成's targets) |
 
 Kinds:
 

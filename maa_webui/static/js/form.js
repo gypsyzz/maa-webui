@@ -132,8 +132,9 @@ function stageControls(field, input) {
 }
 
 export class Form {
-  // fields: the fields to show; allFields: every field of the same form (for show_if); getParams(): the live object.
-  constructor({fields, allFields, getParams, onChange, idPrefix = "f"}) {
+  // fields: the fields to show; allFields: every field of the same form (for show_if); getParams(): the live object;
+  // help: a text about the whole form, above its first field.
+  constructor({fields, allFields, getParams, onChange, idPrefix = "f", help = null}) {
     this.fields = fields;
     this.byKey = fieldMap(allFields || fields);
     this.getParams = getParams;
@@ -141,10 +142,18 @@ export class Form {
     this.idPrefix = idPrefix;
     this.rows = [];
     this.el = h("div", {class: "form"});
+    const intro = L(help);
+    if (intro) this.el.append(h("p", {class: "help form-help", text: intro}));
     for (const field of fields) {
       const row = this.renderField(field);
+      // `beside`: in the row of the tick box it belongs to, its help and error under that row.
+      const box = field.beside ? this.rows.find((other) => other.field.key === field.beside && other.field.kind === "bool") : null;
       this.rows.push({field, row});
-      this.el.append(row);
+      if (box) {
+        row.classList.add("field-beside");
+        box.row.classList.add("has-beside");
+      }
+      (box ? box.row : this.el).append(row);
     }
     this.refreshVisibility();
   }

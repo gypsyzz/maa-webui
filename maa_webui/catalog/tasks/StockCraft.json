@@ -5,6 +5,10 @@
     "en": "Stock Crafting"
   },
   "addable": true,
+  "help": {
+    "zh": "先识别仓库，再在加工站合成；缺少的下级材料顺带合成。金色先做（会用掉紫色），卷3先于卷2。没有满心情的加工站干员时停止。",
+    "en": "Scans the depot first, then crafts in the workshop; missing ingredients are crafted on the way. Gold goes first (it uses up purple), 卷3 before 卷2. Stops when no workshop operator with full morale is left."
+  },
   "defaults": {
     "gold": false,
     "gold_target": 10,
@@ -26,11 +30,7 @@
         "en": "All gold"
       },
       "tab": "general",
-      "default": false,
-      "help": {
-        "zh": "先识别仓库，再在加工站合成；缺少的下级材料顺带合成。金色先做（会用掉紫色），卷3先于卷2。没有满心情的加工站干员时停止。",
-        "en": "Scans the depot first, then crafts in the workshop; missing ingredients are crafted on the way. Gold goes first (it uses up purple), 卷3 before 卷2. Stops when no workshop operator with full morale is left."
-      }
+      "default": false
     },
     {
       "key": "gold_target",
@@ -41,7 +41,7 @@
       },
       "help": {
         "zh": "该组每种材料合成到拥有这么多为止；已达到的跳过。",
-        "en": "Every item of this group is crafted until you own this many; items at or above it are skipped."
+        "en": "Crafts each item of the group until you own this many; skips those that have enough."
       },
       "tab": "general",
       "default": 10,
@@ -51,7 +51,8 @@
       "show_if": {
         "key": "gold",
         "eq": true
-      }
+      },
+      "beside": "gold"
     },
     {
       "key": "purple",
@@ -72,7 +73,7 @@
       },
       "help": {
         "zh": "该组每种材料合成到拥有这么多为止；已达到的跳过。",
-        "en": "Every item of this group is crafted until you own this many; items at or above it are skipped."
+        "en": "Crafts each item of the group until you own this many; skips those that have enough."
       },
       "tab": "general",
       "default": 10,
@@ -82,7 +83,8 @@
       "show_if": {
         "key": "purple",
         "eq": true
-      }
+      },
+      "beside": "purple"
     },
     {
       "key": "skill3",
@@ -103,7 +105,7 @@
       },
       "help": {
         "zh": "该组每种材料合成到拥有这么多为止；已达到的跳过。",
-        "en": "Every item of this group is crafted until you own this many; items at or above it are skipped."
+        "en": "Crafts each item of the group until you own this many; skips those that have enough."
       },
       "tab": "general",
       "default": 10,
@@ -113,7 +115,8 @@
       "show_if": {
         "key": "skill3",
         "eq": true
-      }
+      },
+      "beside": "skill3"
     },
     {
       "key": "skill2",
@@ -134,7 +137,7 @@
       },
       "help": {
         "zh": "该组每种材料合成到拥有这么多为止；已达到的跳过。",
-        "en": "Every item of this group is crafted until you own this many; items at or above it are skipped."
+        "en": "Crafts each item of the group until you own this many; skips those that have enough."
       },
       "tab": "general",
       "default": 10,
@@ -144,7 +147,8 @@
       "show_if": {
         "key": "skill2",
         "eq": true
-      }
+      },
+      "beside": "skill2"
     },
     {
       "key": "dual_chip",
@@ -169,7 +173,7 @@
       },
       "help": {
         "zh": "该组每种材料合成到拥有这么多为止；已达到的跳过。",
-        "en": "Every item of this group is crafted until you own this many; items at or above it are skipped."
+        "en": "Crafts each item of the group until you own this many; skips those that have enough."
       },
       "tab": "general",
       "default": 4,
@@ -179,7 +183,8 @@
       "show_if": {
         "key": "dual_chip",
         "eq": true
-      }
+      },
+      "beside": "dual_chip"
     }
   ]
 }

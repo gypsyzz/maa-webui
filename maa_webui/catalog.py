@@ -14,8 +14,8 @@ from typing import Any
 from .constants import CLIENT_TYPES, FIELD_KINDS, MINIGAME_BUILDS, OPTION_KINDS, OPTION_SOURCES, QUEUE_TASK_TYPES, TASK_TYPES
 from .util import deep_copy, is_number, read_json
 
-FIELD_KEYS = ("key", "kind", "label", "help", "tab", "default", "omit", "options", "options_from", "min", "max", "step", "placeholder", "show_if")
-TASK_KEYS = ("type", "label", "addable", "weekly_schedule", "defaults", "fields")
+FIELD_KEYS = ("key", "kind", "label", "help", "tab", "default", "omit", "options", "options_from", "min", "max", "step", "placeholder", "show_if", "beside")
+TASK_KEYS = ("type", "label", "help", "addable", "weekly_schedule", "defaults", "fields")
 ENTRY_KEYS = ("value", "label", "tip", "category", "build", "check_task", "task_type", "spends_currency", "fields")
 STAGE_KEYS = ("value", "label", "tip", "days", "hidden", "drops")
 
@@ -135,9 +135,15 @@ def validate_fields(fields: Any, path: str, problems: list[str]) -> list[dict[st
                 problems.append(f"{where}: {number_key!r} must be a number")
         kept.append(item)
     keys = {item["key"] for item in kept}
+    boxes: dict[str, str] = {}
     for item in kept:
         if "show_if" in item:
             _check_condition(item["show_if"], f"{path}.{item['key']}.show_if", keys, problems)
+        tab = item.get("tab", "general")
+        if "beside" in item and (item["kind"] not in ("int", "float") or not isinstance(item["beside"], str) or boxes.get(item["beside"]) != tab):
+            problems.append(f"{path}.{item['key']}: 'beside' puts an int or float field into the row of a bool field that comes before it in the same tab")
+        if item["kind"] == "bool":
+            boxes[item["key"]] = tab
     return kept
 
 
@@ -169,6 +175,8 @@ def _load_task(path: Path, problems: list[str]) -> dict[str, Any] | None:
         if extra not in TASK_KEYS:
             problems.append(f"tasks/{path.name}: unknown key {extra!r}")
     schema = dict(schema)
+    if "help" in schema and not _is_i18n(schema["help"]):
+        problems.append(f"tasks/{path.name}: 'help' must be {{'zh': ..., 'en': ...}}")
     if not isinstance(schema.get("weekly_schedule", False), bool):
         problems.append(f"tasks/{path.name}: 'weekly_schedule' must be true or false (treated as false)")
     schema["weekly_schedule"] = schema.get("weekly_schedule") is True
