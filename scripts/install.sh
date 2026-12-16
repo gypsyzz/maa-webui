@@ -21,6 +21,9 @@ WORK=""
 MAA=""
 MAA_FROM_PATH=""
 
+# shellcheck source=scripts/common.sh
+. "$(dirname "${BASH_SOURCE[0]}")/common.sh"  # unit_escape
+
 say() { printf '==> %s\n' "$*"; }
 die() {
     printf 'error: %s\n' "$*" >&2
@@ -242,15 +245,6 @@ build_hook() {
 }
 
 # Step 6 -------------------------------------------------------------------------
-
-# Escape a value for the replacement side of sed s|..|..| and for systemd (% starts a specifier).
-unit_escape() {
-    local value=${1//%/%%}
-    value=${value//\\/\\\\}
-    value=${value//&/\\&}
-    value=${value//|/\\|}
-    printf '%s' "$value"
-}
 
 install_service() {
     local unit_dir unit root_escaped

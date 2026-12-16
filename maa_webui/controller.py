@@ -11,9 +11,10 @@ from typing import Any
 from . import render
 from .catalog import CatalogLoader
 from .connection import Adb
+from .installlock import InstallLock
 from .niuza import ActivitySource, Niuza, build_task
 from .resource import ResourceIndex
-from .runner import Runner
+from .runner import Busy, Runner
 from .scheduler import Scheduler
 from .screenshot import Screenshots
 from .settings import Settings
@@ -34,6 +35,8 @@ class Controller:
         self.catalog = CatalogLoader(settings.catalog_dir)
         self.resource = ResourceIndex(settings.resource_dirs)
         self.runner = Runner(self.paths.logs_dir, ring_size=settings.ring_size, stop_timeout=settings.stop_timeout)
+        # Shared with every other instance that uses the same maa-cli, MaaCore and resource (DESIGN 9.1).
+        self.install_lock = InstallLock(settings.resource_dir)
         self.store = Store(self.paths, lambda task_type: self.catalog.get_sync().task_defaults(task_type))
         self.maa = MaaInfo(settings, self.resource)
         # One activity file and cache for the 牛杂 list and the Fight stage suggestions.
@@ -45,7 +48,7 @@ class Controller:
         self.screenshots = Screenshots(self.adb)
         # The clock that decides the game day of a queue run (the tasks' `weekdays`); tests replace it.
         self.clock: Callable[[], datetime] = lambda: datetime.now(UTC)
-        self.scheduler = Scheduler(self.store, self.runner, self.start_queue, self.paths.state_json, interval=settings.scheduler_interval, start_update=self.start_auto_update, plan_queue=self.queue_plan)
+        self.scheduler = Scheduler(self.store, self.runner, self.start_queue, self.paths.state_json, interval=settings.scheduler_interval, start_update=self.start_auto_update, plan_queue=self.queue_plan, updating_elsewhere=self.install_lock.updating_elsewhere)
         self.store.on_config_change.append(self.scheduler.config_changed)
         self.runner.on_finished.append(self._run_finished)
 
@@ -82,9 +85,21 @@ class Controller:
             raise ApiError(503, f"maa-cli not found ({self.settings.maa_bin}); set MAA_WEBUI_MAA_BIN or run scripts/install.sh")
         return str(found)
 
+    def _claim(self, kind: str, label: str, exclusive: bool) -> None:
+        """Reserve the runner together with the installation lock: shared for a run, exclusive for an update. Raises
+        Busy (this instance runs something) or InstallBusy (another instance does) without waiting."""
+        if not self.runner.idle:
+            raise Busy()
+        held = self.install_lock.acquire(exclusive)
+        try:
+            self.runner.reserve(kind, label, lock=held)
+        except BaseException:
+            held.release()
+            raise
+
     async def _start_maa_run(self, kind: str, label: str, config: dict[str, Any], run_doc: dict[str, Any], note: str | None = None, env: dict[str, str] | None = None) -> dict[str, Any]:
         maa = self._maa()
-        self.runner.reserve(kind, label)
+        self._claim(kind, label, exclusive=False)
         # The 合成数量 page readings (DESIGN 7.1): maa-cli's user resource and its profile key, for that run only.
         readings = env is not None and env.get(READINGS_ENV) == "1"
         try:
@@ -177,7 +192,7 @@ class Controller:
     async def start_update(self, target: Any, automatic: bool = False) -> dict[str, Any]:
         """A run of kind `update`: the target's commands in order (DESIGN section 9)."""
         argvs = update_argvs(self._maa(), target)
-        self.runner.reserve("update", "auto" if automatic else str(target))
+        self._claim("update", "auto" if automatic else str(target), exclusive=True)
         if automatic:
             self.runner.log(f"automatic update: {' then '.join(' '.join(['maa', *argv[1:]]) for argv in argvs)}")
         self.paths.maa_config_dir.mkdir(parents=True, exist_ok=True)

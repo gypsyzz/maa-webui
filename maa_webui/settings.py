@@ -104,6 +104,8 @@ class Settings:
     resource_dir: Path = Path("resource")
     activity_url: str = DEFAULT_ACTIVITY_URL
     cc: str = "cc"
+    # Shown in the tab title and the top bar, to tell instances apart (DESIGN 12.1). Empty: not shown.
+    name: str = ""
     catalog_dir: Path = PACKAGE_DIR / "catalog"
     # Tunables that are not part of the environment contract; tests shorten them.
     stop_timeout: float = 20.0
@@ -147,6 +149,7 @@ class Settings:
             resource_dir=Path(resource).expanduser(),
             activity_url=env.get("MAA_WEBUI_ACTIVITY_URL") or DEFAULT_ACTIVITY_URL,
             cc=env.get("CC") or "cc",
+            name=(env.get("MAA_WEBUI_NAME") or "").strip(),
         )
 
     def resolve_maa(self) -> Path | None:

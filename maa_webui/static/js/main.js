@@ -13,6 +13,9 @@ import {NiuzaView} from "./views/niuza.js";
 import {SettingsView} from "./views/settings.js";
 
 const TITLES = {farm: "nav.farm", niuza: "nav.niuza", settings: "nav.settings"};
+// MAA_WEBUI_NAME of this instance (empty when unset), so several tabs of several instances can be told apart.
+const INSTANCE = document.body.dataset.instanceName || "";
+const pageTitle = (view) => [t(TITLES[view]), INSTANCE, "MAA WebUI"].filter(Boolean).join(" · ");
 
 function bootError(error) {
   const message = document.getElementById("boot-message");
@@ -64,10 +67,10 @@ async function boot() {
     if (view !== "settings") mainLog.restoreScroll();
     shot.setActive(view === "farm");
     if (views[view].onShow) views[view].onShow();
-    document.title = `${t(TITLES[view])} · MAA WebUI`;
+    document.title = pageTitle(view);
   });
   router.start(document.body.dataset.initialView);
-  onLangChange(() => (document.title = `${t(TITLES[router.current])} · MAA WebUI`));
+  onLangChange(() => (document.title = pageTitle(router.current)));
 
   logStore.connect();
   // next_timer moves on by itself; the run state itself arrives over the event stream.

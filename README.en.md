@@ -68,7 +68,19 @@ Set `MAA_WEBUI_HOST` to the machine's LAN address (or `0.0.0.0`) and list the `h
 - **Other controllers are not checked.** If another MAA (the GUI, maa-cli, a script) drives the same device at the same time, the two will interfere. When to run is your call, and that includes the timers.
 - **Shop entries spend in-game resources** (event tokens, certificates, tokens, LMD). They ask for confirmation first.
 - A run is a child process of the web service. Restarting the service ends a running task, like closing the GUI.
-- One instance is one device. For a second device, clone again, use another port, and provide your own service unit (the install script's unit name is fixed).
+- One instance is one device. For more devices, add instances from the same checkout (next section).
+
+### More devices: extra instances
+
+```sh
+scripts/add-instance.sh second 3002
+```
+
+This creates `instances/second/` (git-ignored) with its own `local.env` (port 3002, the name `second` shown on the page) and data folder, and installs, enables and starts the user service `maa-webui@second.service`. Every other setting comes from the project's `local.env` (except port, allowed hosts, data folder and name). Then open `http://127.0.0.1:3002/` and set this device under Settings → Connection. Add `--no-service` to skip the service and start it with `scripts/run.sh second`. Running it again is safe: an existing `local.env` is not changed.
+
+To remove one: `systemctl --user disable --now maa-webui@second.service`, then delete `instances/second`.
+
+All instances share one maa-cli, MaaCore and resource, so a lock keeps them apart: while one instance updates, Link Start!, single tasks and mini-games in the others are refused (409) and their timers wait for the update (at most 30 minutes); while any instance runs maa, an update is refused and an automatic update waits. Automatic updates in one instance are enough.
 - Network: apart from maa-cli's own updates, the web service requests exactly one URL, the current-event list in the table above. With automatic updates switched on, maa-cli contacts its update servers (maa-cli, MaaCore and the resource) on that schedule by itself; the option is off by default.
 
 ### Number to craft (合成数量) of missing material synthesis

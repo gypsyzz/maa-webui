@@ -35,6 +35,7 @@ Read by the app; `scripts/run.sh` loads them from `local.env`.
 | `MAA_WEBUI_ADB_BIN` | `adb` | adb used for screenshots and the connection test |
 | `MAA_WEBUI_ALLOWED_HOSTS` | empty | extra `host[:port]` values accepted in the `Host` header, comma-separated |
 | `MAA_WEBUI_RESOURCE_DIR` | maa-cli data dir + `/resource` | installed MAA resource, read-only |
+| `MAA_WEBUI_NAME` | empty | shown in the tab title and the top bar (escaped like every page value), to tell instances apart (12.1); empty: not shown |
 | `MAA_WEBUI_ACTIVITY_URL` | `https://api.maa.plus/MaaAssistantArknights/api/gui/StageActivityV2.json` | current-event list |
 | `CC` | `cc` | C compiler for the 合成数量 hook (7.1); may carry words of its own (`ccache gcc`) |
 
@@ -318,7 +319,20 @@ Response headers on everything: `X-Content-Type-Options: nosniff`, `Referrer-Pol
 - Every line goes to an in-memory ring (5000 lines, monotonically increasing `seq`), to `logs/YYYY-MM-DD.log`, and to stream subscribers. The runner adds its own lines for start, stop and exit code.
 - Stop: SIGTERM to the group; SIGKILL after 20 s. App shutdown stops a running child the same way.
 - `update` runs execute their target's commands through the same runner: `hot-update` is `<maa> hot-update`, `core` is `<maa> update` (MaaCore and the resource), `cli` is `<maa> self update`, `all` is `<maa> self update` then `<maa> update`.
+- With the installation lock (9.1) each command runs under `maa_webui/lockhold.py`, which holds the lock and starts the command; the `$ …` line names the command itself, and the run ends with the command's exit code or signal (127 when the holder cannot start it).
 - A run with several commands starts each one when the previous has ended, also when it failed (a maa-cli built without the self-updater exits with an error there). Each command gets its `$ …` line and its exit line. A stop ends the sequence; a command that cannot be started ends the run with `exit_code` `null`. The run's `exit_code` is that of the last command that ran, so `all` with a failed `self update` and a good `update` reports 0; the failure stays in the log.
+
+### 9.1 Installation lock
+
+All instances (12.1) use the same maa-cli, MaaCore and resource. An update replaces those files, so it must not run while another instance runs maa, and the other way round.
+
+- One file, `.maa-webui.lock` in maa-cli's data folder, the parent of the resource folder (`~/.local/share/maa`, beside `resource/`, `lib/` and `MaaResource/`, none of which it is inside; maa-cli does not clean that folder). When it cannot be opened there (an installation in a folder this user cannot write), `maa-webui-<uid>-<hash of that folder>.lock` in `$XDG_RUNTIME_DIR`, else in the temp folder. All instances of one user compute the same path from the same resource folder.
+- `flock`: every run that is not an update takes it shared, every update (any target, manual or automatic) exclusively, for all of its commands. It is taken with `LOCK_NB` before the runner is reserved, so taking it never waits and never blocks the event loop.
+- The web service keeps its descriptor (close-on-exec) for the whole run and passes it to `lockhold.py`, which holds it and starts the command without it. The lock therefore lasts as long as the command, also when the web service is killed first, and ends with the command. The command and what it starts never inherit it: adb daemonizes its server, which would otherwise keep the installation locked for good.
+- Released when the run ends in any way: normal end, stop, a command that cannot start, a killed command, a start that fails before maa runs.
+- A run asked for while another instance updates: 409, `another maa-webui instance is updating the MAA installation (maa-cli, MaaCore, resource); start again when it has finished` (Link Start!, single task, 牛杂). An update asked for while another instance runs maa: 409, `another maa-webui instance is running maa on the same MAA installation; the update can start when it has ended`. Runs of several instances at the same time are fine.
+- Timers and automatic updates: section 10.
+- Each `maa run` downloads the hot-update files into maa-cli's cache (`~/.cache/maa`, also shared) under a shared lock, so two runs may do it at the same time. Whether that write is atomic is not visible from the maa-cli sources at hand; with the cache's check interval the window is small. Not handled.
 
 ## 10. Scheduler
 
@@ -326,9 +340,11 @@ Response headers on everything: `X-Content-Type-Options: nosniff`, `Referrer-Pol
 - `timers.force` off: idle, start the queue (one line, `timer HH:MM: starting the task queue`); busy, skip with one line. The game is never closed.
 - `timers.force` on (the GUI's 强制定时启动, "stop current task, restart game and start new tasks"), on every timed start, also when nothing is running: stop the current run if there is one (one line) and wait for idle, then start the queue with the game restarted first (section 5), with the line `timer HH:MM: restarting the game, then starting the task queue`. The GUI's 10-second countdown with a cancel button is not reproduced.
 - A running `update` (manual or automatic) is never interrupted, not even with `timers.force`: the timer is deferred, with one log line, and starts the queue (one more line; with `timers.force` the game is restarted first, as above) at the first tick after the update has ended. If the update still runs 30 minutes after the timer fired, the timer is dropped with a log line. If another run has started by the time the update ends, the ordinary busy rule above applies. One deferral at a time; a later timer replaces it. Waiting never blocks the tick.
+- An update in another instance (9.1) is waited for the same way, with `timer HH:MM: another instance is updating the MAA installation; the task queue starts when it ends (waiting at most 30 min)`, then `timer HH:MM: the update has ended; starting the task queue`, or the same drop line after 30 minutes. A timer that starts the queue just as another instance begins an update is deferred too.
 - The plan is decided before anything is stopped. A timer that fires on a game day for which no enabled task is scheduled (section 5: every enabled task has a weekly schedule that leaves the day out) logs one warning, `timer HH:MM: no enabled task is scheduled for <Weekday> (game day <YYYY-MM-DD>); nothing was started`; with no task enabled at all it logs `timer HH:MM: no task is enabled` (error). Either way it does nothing else: it does not stop a run or close the game (`timers.force`), wait for an update or start anything. A deferred timer that comes due on such a day ends the same way.
 - `next_timer` in `/api/state` is the next enabled slot.
 - Automatic updates (`updates.auto`): a run of kind `update`, label `auto`, executing target `all` (section 9) after a first log line saying it is the automatic update. It is due `interval_hours` after the anchor and starts at the first tick where it is due, the runner is idle and no timer is deferred; it never starts while a run is active.
+- While another instance runs maa (or updates), the due automatic update waits: one line, `automatic update: waiting, another maa-webui instance is running maa on the same MAA installation`, and it starts at the first tick after that. It does not move the anchor. With several instances, one with automatic updates is enough: they share the installation.
 - The anchor is set to the current time (to the second) when the option is switched on, and again when an automatic update ends, whatever its result. One that cannot start at all (no maa-cli) counts as ended, with a log line, so it is not retried on every tick. Changing the interval keeps the anchor. Switching off clears it; switching on again sets a new one.
 - The anchor is kept in `state.json` (`update_anchor`, ISO time), so a restart neither starts an update at once nor loses the schedule. A `state.json` without it (older version) while the option is on gets the current time as anchor on load.
 - `next_update` in `/api/state` is the anchor plus the interval, `null` while the option is off. It can lie in the past while the update waits for a run to end.
@@ -352,6 +368,16 @@ Response headers on everything: `X-Content-Type-Options: nosniff`, `Referrer-Pol
 4. Create `local.env` from `local.env.example` when missing.
 5. Build the 合成数量 hook (7.1) with `CC` (environment, else `local.env`) or `cc`. Without a compiler, or when the build fails, it says so and goes on: only that option is refused at run time, and the backend tries the build again then.
 6. Unless `--no-service`: render `systemd/maa-webui.service.template` into the user's systemd directory, reload, enable and start it.
+
+### 12.1 Extra instances
+
+One instance manages one device. More devices: more instances from the same checkout, each with its own port, settings, task list and data, sharing maa-cli, MaaCore and the resource (and the lock of 9.1).
+
+- An extra instance is `instances/<name>/` (git-ignored) with its own `local.env` and, by default, `data/`. Names: letters, digits, `-` and `_`, at most 32, starting with a letter or digit, checked by the scripts in the C locale.
+- `scripts/run.sh NAME` loads the project's `local.env`, drops `MAA_WEBUI_PORT`, `MAA_WEBUI_ALLOWED_HOSTS`, `MAA_WEBUI_DATA` and `MAA_WEBUI_NAME` (from that file or the caller's environment), then loads `instances/NAME/local.env`; `MAA_WEBUI_DATA` defaults to `instances/NAME/data`. It stops with an error, never falling back to the main instance's port or data, for an invalid name, a missing `instances/NAME/local.env` or one without `MAA_WEBUI_PORT`. A maa-cli the install script put in the main data folder (`data/bin/maa`) is used when `MAA_WEBUI_MAA_BIN` is not set. Without NAME: as before. The shared shell code is `scripts/common.sh`.
+- `systemd/maa-webui@.service.template` is the user unit template `maa-webui@.service`, the same settings as `maa-webui.service`, running `scripts/run.sh %i`.
+- `scripts/add-instance.sh NAME PORT [--no-service]`: checks the name and the port (a number from 1 to 65535, not the main instance's (`local.env`, default 3001) nor another instance's, nothing listening on it), creates `instances/NAME/` (700) and its `local.env` (600) with `MAA_WEBUI_PORT` and `MAA_WEBUI_NAME`, renders the unit template, then `systemctl --user daemon-reload`, `enable` and `start maa-webui@NAME.service`. Run again it leaves an existing `local.env` as it is (another PORT for it is an error) and installs and starts the unit again.
+- Removing an instance: `systemctl --user disable --now maa-webui@NAME.service`, then delete `instances/NAME`. There is no script for it.
 
 ## 13. Out of scope
 

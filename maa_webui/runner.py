@@ -18,7 +18,12 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any, TextIO
 
+from .installlock import HeldLock
+from .lockhold import CHILD_PRELOAD
 from .util import ApiError, iso, now_local
+
+# Each command of a run that holds the installation lock runs under this script (DESIGN 9.1).
+LOCK_HOLDER = Path(__file__).resolve().parent / "lockhold.py"
 
 _ANSI_RE = re.compile(r"\x1b\[[0-?]*[ -/]*[@-~]|\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)|\x1b[@-Z\\-_]")
 _CONTROL_RE = re.compile(r"[\x00-\x08\x0b-\x1f\x7f]")
@@ -83,6 +88,7 @@ class Runner:
         self.ended_at: datetime | None = None
         self.exit_code: int | None = None
         self._proc: asyncio.subprocess.Process | None = None
+        self._lock: HeldLock | None = None
         self._stop_requested = False
         self._kill_task: asyncio.Task[None] | None = None
         self._supervisor: asyncio.Task[None] | None = None
@@ -186,10 +192,12 @@ class Runner:
 
     # Child process -----------------------------------------------------------------
 
-    def reserve(self, kind: str, label: str) -> None:
-        """Claim the runner (idle -> starting) before any await, so two requests cannot both start a run."""
+    def reserve(self, kind: str, label: str, lock: HeldLock | None = None) -> None:
+        """Claim the runner (idle -> starting) before any await, so two requests cannot both start a run. `lock`: the
+        installation lock taken for this run; the runner owns it from here and releases it when the run ends."""
         if self.state != "idle":
             raise Busy()
+        self._lock = lock
         self.kind = kind
         self.label = label
         self.started_at = now_local()
@@ -206,6 +214,9 @@ class Runner:
 
     def _finish(self, exit_code: int | None) -> None:
         self._proc = None
+        if self._lock is not None:
+            self._lock.release()
+            self._lock = None
         self.exit_code = exit_code
         self.ended_at = now_local()
         self._set_state("idle")
@@ -236,15 +247,23 @@ class Runner:
 
     async def _spawn(self, argv: list[str], env: dict[str, str] | None, cwd: Path | None) -> asyncio.subprocess.Process | None:
         self.log(f"$ {shlex.join(argv)}")
+        command, pass_fds = argv, ()
+        if self._lock is not None:
+            # The holder keeps the lock while the command lives, even if this process dies first.
+            command, pass_fds = [sys.executable, str(LOCK_HOLDER), str(self._lock.fd), *argv], (self._lock.fd,)
+            if env is not None and "LD_PRELOAD" in env:
+                env = {**env, CHILD_PRELOAD: env["LD_PRELOAD"]}
+                del env["LD_PRELOAD"]
         try:
             proc = await asyncio.create_subprocess_exec(
-                *argv,
+                *command,
                 stdin=asyncio.subprocess.DEVNULL,
                 stdout=asyncio.subprocess.PIPE,
                 stderr=asyncio.subprocess.STDOUT,
                 env=env,
                 cwd=cwd,
                 start_new_session=True,
+                pass_fds=pass_fds,
             )
         except OSError as exc:
             self.log(f"cannot start {argv[0]}: {exc.strerror or exc}", "error")

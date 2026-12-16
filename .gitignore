@@ -1,6 +1,8 @@
 # Runtime state and machine-specific settings
 data/
 local.env
+# Extra instances (scripts/add-instance.sh): their local.env and data
+instances/
 
 # Python
 .venv/

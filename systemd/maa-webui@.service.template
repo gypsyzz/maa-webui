@@ -1,0 +1,19 @@
+# User unit template for extra instances (DESIGN 12.1). scripts/add-instance.sh replaces @ROOT@ with the project
+# directory and installs the result as ~/.config/systemd/user/maa-webui@.service. maa-webui@NAME.service runs
+# scripts/run.sh NAME, which reads instances/NAME/local.env. Same settings as maa-webui.service.
+[Unit]
+Description=maa-webui instance %i (web UI for maa-cli)
+
+[Service]
+Type=simple
+WorkingDirectory=@ROOT@
+ExecStart="@ROOT@/scripts/run.sh" "%i"
+Restart=on-failure
+RestartSec=5
+# The app stops a running maa itself (SIGTERM to its process group, SIGKILL after 20 s):
+# signal only the main process first and give it time before systemd kills the rest.
+KillMode=mixed
+TimeoutStopSec=45
+
+[Install]
+WantedBy=default.target

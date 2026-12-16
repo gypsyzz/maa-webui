@@ -157,6 +157,19 @@ input[type="radio"] {
   white-space: nowrap;
 }
 
+/* MAA_WEBUI_NAME: which instance this page belongs to. */
+.instance-name {
+  max-width: 12em;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  padding: 1px 8px;
+  border: 1px solid var(--border-strong);
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text-2);
+}
+
 .tabs {
   display: flex;
   flex: 1 1 auto;

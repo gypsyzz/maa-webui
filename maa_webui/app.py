@@ -74,7 +74,7 @@ def create_app(settings: Settings | None = None) -> Starlette:
         lang = request.query_params.get("lang")
         if lang not in UI_LANGS:
             lang = controller.store.config["ui"]["lang"]
-        return templates.TemplateResponse(request, "index.html", {"lang": lang, "initial_view": PAGES[request.url.path]}, headers={"Content-Security-Policy": PAGE_CSP})
+        return templates.TemplateResponse(request, "index.html", {"lang": lang, "initial_view": PAGES[request.url.path], "name": settings.name}, headers={"Content-Security-Policy": PAGE_CSP})
 
     # State and log -----------------------------------------------------------
 

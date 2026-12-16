@@ -12,6 +12,7 @@ from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Any
 
+from .installlock import InstallBusy
 from .runner import Busy, Runner
 from .store import Store
 from .util import ApiError, atomic_write_json, iso, now_local, read_json
@@ -50,6 +51,7 @@ class Scheduler:
         start_update: Callable[[], Awaitable[Any]] | None = None,
         defer_limit: float = DEFER_LIMIT,
         plan_queue: Callable[[], Awaitable[QueuePlan]] | None = None,
+        updating_elsewhere: Callable[[], bool] | None = None,
     ) -> None:
         self.store = store
         self.runner = runner
@@ -61,6 +63,9 @@ class Scheduler:
         self.defer_limit = defer_limit
         # What a queue run starting now would run: a timer on a game day with nothing scheduled does nothing at all.
         self.plan_queue = plan_queue
+        # Whether another instance is updating the shared MAA installation (DESIGN 9.1): timers wait for it as for an update here.
+        self.updating_elsewhere = updating_elsewhere or (lambda: False)
+        self._update_waiting = False  # the automatic update waits for other instances' runs (logged once)
         self.fired: list[str] = []
         # Automatic updates are due `interval_hours` after the anchor (set on switch-on and after each automatic update).
         self.update_anchor: datetime | None = None
@@ -171,11 +176,13 @@ class Scheduler:
         if await self._nothing_to_start(hhmm):
             return
         force = self.store.config["timers"]["force"]
+        if self.runner.idle and self.updating_elsewhere():
+            self._defer(hhmm, now + timedelta(seconds=self.defer_limit), elsewhere=True)
+            return
         if not self.runner.idle:
             if self.runner.kind == "update":
                 # Never interrupt an update, not even with timers.force: start the queue once it has ended.
-                self.deferred = (hhmm, now + timedelta(seconds=self.defer_limit))
-                self.runner.log(f"timer {hhmm}: an update is running; the task queue starts when it ends (waiting at most {self.defer_limit / 60:g} min)", "warn")
+                self._defer(hhmm, now + timedelta(seconds=self.defer_limit), elsewhere=False)
                 return
             if not force:
                 self.runner.log(f"timer {hhmm}: skipped, a run is active", "warn")
@@ -185,12 +192,23 @@ class Scheduler:
             await self.runner.wait_idle()
         await self._start_queue(hhmm, force)
 
-    async def _start_queue(self, hhmm: str, force: bool, lead: str = "") -> None:
+    def _defer(self, hhmm: str, deadline: datetime, elsewhere: bool) -> None:
+        """One deferred timer at a time (a later one replaces it); it starts the queue when the update has ended."""
+        self.deferred = (hhmm, deadline)
+        what = "another instance is updating the MAA installation" if elsewhere else "an update is running"
+        self.runner.log(f"timer {hhmm}: {what}; the task queue starts when it ends (waiting at most {self.defer_limit / 60:g} min)", "warn")
+
+    async def _start_queue(self, hhmm: str, force: bool, lead: str = "", deadline: datetime | None = None) -> None:
         """Start the queue for a timer. With `timers.force` the run closes the game and launches it again first, as the GUI's forced start does."""
         action = "restarting the game, then starting the task queue" if force else "starting the task queue"
         self.runner.log(f"timer {hhmm}: {lead}{action}")
         try:
             await self.start_queue("timer", restart_game=force)
+        except InstallBusy as exc:
+            if not exc.updating:
+                raise  # cannot happen for a run: other instances' runs share the lock
+            # Another instance began an update just now: wait for it like for any update.
+            self._defer(hhmm, deadline or self.clock() + timedelta(seconds=self.defer_limit), elsewhere=True)
         except NothingScheduled as exc:
             self.runner.log(f"timer {hhmm}: {exc.message}", "warn")
         except ApiError as exc:
@@ -200,12 +218,12 @@ class Scheduler:
         if self.deferred is None:
             return
         hhmm, deadline = self.deferred
-        if self.runner.idle:
+        if self.runner.idle and not self.updating_elsewhere():
             self.deferred = None
             if await self._nothing_to_start(hhmm):
                 return
-            await self._start_queue(hhmm, self.store.config["timers"]["force"], "the update has ended; ")
-        elif self.runner.kind != "update":
+            await self._start_queue(hhmm, self.store.config["timers"]["force"], "the update has ended; ", deadline)
+        elif not self.runner.idle and self.runner.kind != "update":
             # Another run started before this tick: the timer's ordinary busy rules apply.
             self.deferred = None
             await self._fire(hhmm, now)
@@ -226,8 +244,15 @@ class Scheduler:
         self._auto_running = True
         try:
             await self.start_update()
+            self._update_waiting = False
         except Busy:
             self._auto_running = False  # a run started in between; try again on a later tick
+        except InstallBusy as exc:
+            # Another instance runs maa (or updates): try again on later ticks, with one line for the whole wait.
+            self._auto_running = False
+            if not self._update_waiting:
+                self._update_waiting = True
+                self.runner.log(f"automatic update: waiting, {exc.message.split(';')[0]}", "warn")
         except ApiError as exc:
             # It could not start (no maa-cli): count it as done, so it is not retried on every tick.
             self._auto_running = False

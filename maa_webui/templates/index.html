@@ -5,14 +5,14 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="color-scheme" content="light dark">
 <meta name="referrer" content="no-referrer">
-<title>MAA WebUI</title>
+<title>{% if name %}{{ name }} · {% endif %}MAA WebUI</title>
 <link rel="icon" href="/static/icon.svg" type="image/svg+xml">
 <link rel="stylesheet" href="/static/app.css">
 <script type="module" src="/static/js/main.js"></script>
 </head>
-<body data-lang="{{ lang }}" data-initial-view="{{ initial_view }}">
+<body data-lang="{{ lang }}" data-initial-view="{{ initial_view }}" data-instance-name="{{ name }}">
 <header class="topbar">
-  <div class="brand"><img src="/static/icon.svg" alt="" width="20" height="20"><span>MAA WebUI</span></div>
+  <div class="brand"><img src="/static/icon.svg" alt="" width="20" height="20"><span>MAA WebUI</span>{% if name %}<span class="instance-name" title="{{ name }}">{{ name }}</span>{% endif %}</div>
   <nav class="tabs" id="tabs">
     <a class="tab" href="/" data-view="farm" data-i18n="nav.farm">{{ '一键长草' if lang == 'zh' else 'Farming' }}</a>
     <a class="tab" href="/niuza" data-view="niuza" data-i18n="nav.niuza">{{ '牛杂' if lang == 'zh' else 'Useful Tasks' }}</a>
