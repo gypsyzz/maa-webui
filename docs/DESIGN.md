@@ -266,6 +266,10 @@ Seen on a device with one unit per press (MaaCore v6.23.4, Official client, N = 
 - An ingredient's recipe entered from its 可加工 label shows 已满足 at once when the opened material is already satisfied, and has the return arrow. MaaCore alone would leave it without crafting.
 - 超负荷加工 shows as soon as one unit costs more morale than the operator has left, also after returning from an ingredient's recipe; the operator was changed each time before 加工.
 - Short ingredients in chip recipes carry no label at all. Chips are not supported by MaaCore's plugin (it does not recognise them), with or without N.
+- Batches: 20 units of a 2-morale recipe opened without a shortage took 1 min 48 s (6 + 8 + 6, three operators); 3 units whose top ingredient was at 0 took 1 min 11 s (3 of the ingredient, then 3 units, one operator). Choosing operators is the larger part of what is left.
+- The four readings were right for counts 1 to 12 and 99, also with the morale cost on red.
+- The morale cost of one unit depends on the stationed operator's skills (2, 3 or 4 for the same recipe), so it is read for every batch.
+- 最多 goes to what the stock covers, at most 99, and ignores morale, so it is not used. 最少 and - stop at 1.
 - Not seen: a 去查看 label. Whether the game shows it only when nothing further down can be crafted, or already when the ingredient's own ingredients are short, is not known; the run ends either way.
 
 ## 8. HTTP API
