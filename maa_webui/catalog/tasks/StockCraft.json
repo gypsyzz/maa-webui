@@ -40,8 +40,8 @@
         "en": "Target"
       },
       "help": {
-        "zh": "该组每种材料合成到拥有这么多为止；已达到的跳过。",
-        "en": "Crafts each item of the group until you own this many; skips those that have enough."
+        "zh": "每种材料合成到指定数量；已达到的跳过。",
+        "en": "Crafts each item up to this number; skips those that have enough."
       },
       "tab": "general",
       "default": 10,
@@ -72,8 +72,8 @@
         "en": "Target"
       },
       "help": {
-        "zh": "该组每种材料合成到拥有这么多为止；已达到的跳过。",
-        "en": "Crafts each item of the group until you own this many; skips those that have enough."
+        "zh": "每种材料合成到指定数量；已达到的跳过。",
+        "en": "Crafts each item up to this number; skips those that have enough."
       },
       "tab": "general",
       "default": 10,
@@ -104,8 +104,8 @@
         "en": "Target"
       },
       "help": {
-        "zh": "该组每种材料合成到拥有这么多为止；已达到的跳过。",
-        "en": "Crafts each item of the group until you own this many; skips those that have enough."
+        "zh": "每种材料合成到指定数量；已达到的跳过。",
+        "en": "Crafts each item up to this number; skips those that have enough."
       },
       "tab": "general",
       "default": 10,
@@ -136,8 +136,8 @@
         "en": "Target"
       },
       "help": {
-        "zh": "该组每种材料合成到拥有这么多为止；已达到的跳过。",
-        "en": "Crafts each item of the group until you own this many; skips those that have enough."
+        "zh": "每种材料合成到指定数量；已达到的跳过。",
+        "en": "Crafts each item up to this number; skips those that have enough."
       },
       "tab": "general",
       "default": 10,
@@ -158,11 +158,7 @@
         "en": "Dual chips"
       },
       "tab": "general",
-      "default": false,
-      "help": {
-        "zh": "在制造站用你已有的 2 个芯片组和 1 个芯片助剂做一个双芯片，按先锋到特种的顺序，每类每次最多 10 个。一条产线临时改做双芯片，之后改回原来的产品。不购买任何东西。",
-        "en": "Made in a factory from 2 chip packs and 1 chip catalyst you own, class by class from Vanguard to Specialist, at most 10 per class and run. One production line is switched for a moment and then set back. Nothing is bought."
-      }
+      "default": false
     },
     {
       "key": "dual_chip_target",
@@ -172,8 +168,8 @@
         "en": "Target"
       },
       "help": {
-        "zh": "该组每种材料合成到拥有这么多为止；已达到的跳过。",
-        "en": "Crafts each item of the group until you own this many; skips those that have enough."
+        "zh": "每种材料合成到指定数量；已达到的跳过。",
+        "en": "Crafts each item up to this number; skips those that have enough."
       },
       "tab": "general",
       "default": 4,
