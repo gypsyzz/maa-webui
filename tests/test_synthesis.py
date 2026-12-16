@@ -265,7 +265,9 @@ class TaskFileTest(unittest.TestCase):
         named |= {f"MaaWebuiStockDualchipSeen-{role}" for role in re.findall(r'\{"32[0-9]3", "(\w+)"\}', source)}
         # MaaCore's InfrastBegin chain under the web UI's prefix: the two tasks that end it are overridden.
         overrides = {"MaaWebuiStock@InfrastNotification", "MaaWebuiStock@InfrastEnteredFlag"}
-        self.assertEqual(named | overrides, set(tasks) | {"MaaWebuiStock@InfrastBegin"}, "MaaWebuiStock@InfrastBegin is MaaCore's chain, derived by the prefix")
+        # MaaCore's craft button, waiting longer for the 获得物资 screen.
+        waiting = {"MiniGame@MaterialSynthesis@Start", "MaaWebuiSynthesisObtainWait"}
+        self.assertEqual(named | overrides | waiting, set(tasks) | {"MaaWebuiStock@InfrastBegin"}, "MaaWebuiStock@InfrastBegin is MaaCore's chain, derived by the prefix")
         for name in ("MaaWebuiSynthesisCount", "MaaWebuiSynthesisMoraleCost", "MaaWebuiSynthesisMoneyCost", "MaaWebuiSynthesisMorale"):
             with self.subTest(task=name):
                 task = tasks[name]
@@ -274,10 +276,17 @@ class TaskFileTest(unittest.TestCase):
                 self.assertTrue(0 <= x and 0 <= y and x + w <= 1280 and y + h <= 720)
         self.assertLessEqual(tasks["MaaWebuiSynthesisCount"]["roi"][0] + tasks["MaaWebuiSynthesisCount"]["roi"][2], 1158, "the 需加工 / 已满足 tag stays out")
         self.assertEqual(tasks["MaaWebuiSynthesisLoaded"]["algorithm"], "JustReturn")
-        self.assertFalse(any("@" in name for name in set(tasks) - overrides - {"MaaWebuiStock@InfrastBegin"}), "no template inheritance from an existing task but MaaCore's base view chain")
+        self.assertFalse(any("@" in name for name in set(tasks) - overrides - waiting - {"MaaWebuiStock@InfrastBegin"}), "no template inheritance from an existing task but MaaCore's base view chain")
         for name, task in tasks.items():
             if task.get("algorithm", "MatchTemplate") == "MatchTemplate" and "baseTask" not in task:
                 self.assertIn("template", task, f"{name}: a task with a base task or a prefix does not inherit the implicit template name")
+
+    def test_the_reward_screen_is_waited_for(self) -> None:
+        tasks = json.loads(TASK_FILE.read_text(encoding="utf-8"))
+        obtain, wait = "MiniGame@MaterialSynthesis@Obtain", "MaaWebuiSynthesisObtainWait"
+        self.assertEqual(tasks["MiniGame@MaterialSynthesis@Start"]["next"], [obtain, wait], "the screen first, the wait only when it is not there")
+        self.assertEqual((tasks[wait]["next"], tasks[wait]["exceededNext"]), ([obtain, wait], [obtain]), "a screen that never comes fails, it does not count as crafted")
+        self.assertEqual((tasks[wait]["algorithm"], tasks[wait]["action"]), ("JustReturn", "DoNothing"))
 
 
 class ApiTest(SynthesisFixture, unittest.TestCase):

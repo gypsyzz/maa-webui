@@ -81,6 +81,7 @@
 #define TASK_TO_BASE "MaaWebuiStock@InfrastBegin"
 #define TASK_BASE_VIEW "MaaWebuiStockBaseView"
 #define TASK_BACK "MaaWebuiStockBack"
+#define TASK_REWARD "MaaWebuiStockReward"
 #define TASK_BASE_SWIPE "MaaWebuiStockBaseSwipe"
 #define TASK_PROCESSING_TILE "MaaWebuiStockProcessingTile"
 #define TASK_PROCESS_BUTTON "MaaWebuiStockProcessButton"
@@ -643,7 +644,8 @@ static enum wait_outcome wait_plan(void *self, int number, char *buffer, size_t 
 
 /* The base view, made sure of by looking at its 进驻总览 button. From inside a facility the back arrow goes one level
    up each time (the navigation bar's 基建 there stops at the facility's own view); from anywhere else (the main menu,
-   a dialog) MaaCore's own InfrastBegin chain, which under this prefix ends on the base view without collecting. */
+   a dialog) MaaCore's own InfrastBegin chain, which under this prefix ends on the base view without collecting. A
+   获得物资 screen that came too late for the craft is closed first: nothing else here gets past it. */
 static bool to_base(void *self)
 {
     for (int step = 0; step < 6; ++step) {
@@ -653,7 +655,7 @@ static bool to_base(void *self)
         if (core_task(self, TASK_BASE_VIEW, 1)) {
             return true;
         }
-        if (!core_task(self, TASK_BACK, 0)) {
+        if (!core_task(self, TASK_BACK, 0) && !core_task(self, TASK_REWARD, 0)) {
             core_task(self, TASK_TO_BASE, 10);
         }
     }

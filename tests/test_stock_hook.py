@@ -236,6 +236,15 @@ class StockHookTest(unittest.TestCase):
         self.assertEqual(self.stock_lines(outcome)[-1], "stopped: 0 of 2 items below their target reached it; the workshop's pages were not recognised twice in a row")
         self.assertEqual((outcome.reported, outcome.units), (4, []))
 
+    def test_a_reward_screen_left_open_is_closed(self) -> None:
+        outcome = self.play("queue=c", "late_reward=1", plans={1: plan_text({"T": 0, "A": 1000}, [("T", 2), ("A", 1001)])})
+        self.assertEqual(self.visits(outcome)[:1], ["list"])
+        after = self.visits(outcome)[self.visits(outcome).index("reward") :]
+        self.assertEqual(after[:6], ["reward", "recipe", "facility", "base", "facility", "recipe"], "closed, then out to the base and in again")
+        lines = self.stock_lines(outcome)
+        self.assertTrue(any("T [" in line and "the next item starts from the base" in line for line in lines), lines)
+        self.assertEqual(lines[-1], "done: 1 of 2 items below their target reached it")
+
     def test_stop_at_each_stage(self) -> None:
         stages = [
             "MaaWebuiStockNever:1",

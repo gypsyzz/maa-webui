@@ -40,6 +40,24 @@
     "postDelay": 400,
     "next": []
   },
+  "MiniGame@MaterialSynthesis@Start": {
+    "doc": "MaaCore's task with a longer wait: alone it looks for the 获得物资 screen 4 times, up to about 6 s after the tap, and the game's server may answer later",
+    "template": "ProcessingStart.png",
+    "roi": [934, 549, 346, 171],
+    "action": "ClickSelf",
+    "postDelay": 3500,
+    "next": ["MiniGame@MaterialSynthesis@Obtain", "MaaWebuiSynthesisObtainWait"]
+  },
+  "MaaWebuiSynthesisObtainWait": {
+    "doc": "one more look for the 获得物资 screen, at MaaCore's own pace (about 0.7 s each, 30 s in all); at the end MaaCore's own 4 looks decide, so a screen that never comes still fails",
+    "algorithm": "JustReturn",
+    "action": "DoNothing",
+    "preDelay": 0,
+    "postDelay": 0,
+    "maxTimes": 40,
+    "next": ["MiniGame@MaterialSynthesis@Obtain", "MaaWebuiSynthesisObtainWait"],
+    "exceededNext": ["MiniGame@MaterialSynthesis@Obtain"]
+  },
   "MaaWebuiStockNever": {
     "doc": "库存合成: the Stop test. It can never match (no score reaches the threshold), so only after Stop does MaaCore answer true for it",
     "template": "ProcessingIncrease.png",
@@ -59,6 +77,17 @@
     "roi": [0, 0, 180, 80],
     "action": "ClickSelf",
     "postDelay": 2000
+  },
+  "MaaWebuiStockReward": {
+    "doc": "库存合成: a 获得物资 screen left open, closed as MaaCore's CreditShop-Bought does; it has no back arrow",
+    "template": "ItemObtainedIcon.png",
+    "templThreshold": 0.7,
+    "maskRange": [1, 255],
+    "roi": [544, 0, 210, 201],
+    "action": "ClickRect",
+    "specificRect": [645, 665, 1, 1],
+    "preDelay": 1200,
+    "postDelay": 1500
   },
   "MaaWebuiStockRecipePage": {
     "doc": "库存合成: a recipe page of the workshop, by its + button (the template of MiniGame@MaterialSynthesis@Increase, no text). A task with a base task or a prefix does not inherit the base's implicit template name, so every template here is named",

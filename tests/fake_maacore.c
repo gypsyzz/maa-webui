@@ -36,6 +36,7 @@
  * recipe), opened (the material of a recipe page shown at the start: T, or none), swipes_<M> (the swipes of the list
  * after which M's row is on screen, default 0; -1: never), list_<M> (0: M is not in the list), tile_wrong (that many
  * taps on the workshop's tile open another facility), base_fails (1: InfrastBegin never reaches the base view),
+ * late_reward (N: the Nth craft's 获得物资 screen comes after MaaCore stopped looking and stays open),
  * misread_<M> (M's recipe page is recognised as the next material), stop_at (<task>:<n>: Stop while that task is asked
  * for the n-th time; it answers true like everything after Stop).
  *
@@ -144,8 +145,8 @@ enum { T, A, B, C, A1, A2, X, MATERIALS };
 static const char *const material_names[MATERIALS] = {"T", "A", "B", "C", "A1", "A2", "X"};
 static const char *const material_ids[MATERIALS] = {"90001", "90002", "90003", "90004", "90005", "90006", "90007"};
 
-enum screen { SCREEN_HOME, SCREEN_BASE, SCREEN_FACILITY, SCREEN_OTHER, SCREEN_RECIPE, SCREEN_LIST, SCREEN_MFG_FACILITY, SCREEN_MFG_PAGE, SCREEN_MFG_LIST };
-static const char *const screen_names[] = {"home", "base", "facility", "other", "recipe", "list", "mfg_facility", "mfg_page", "mfg_list"};
+enum screen { SCREEN_HOME, SCREEN_BASE, SCREEN_FACILITY, SCREEN_OTHER, SCREEN_RECIPE, SCREEN_LIST, SCREEN_MFG_FACILITY, SCREEN_MFG_PAGE, SCREEN_MFG_LIST, SCREEN_REWARD };
+static const char *const screen_names[] = {"home", "base", "facility", "other", "recipe", "list", "mfg_facility", "mfg_page", "mfg_list", "reward"};
 /* 双芯片: a factory's line and its products (MaaCore's record_factory_state keys), the chip classes. */
 enum product { PRODUCT_GOLD, PRODUCT_RECORD, PRODUCT_SHARD, PRODUCT_CHIP, PRODUCT_NONE };
 static const char *const product_keys[] = {"PureGold", "BattleRecord", "OriginiumShard", "Chip", "none"};
@@ -191,6 +192,7 @@ static struct {
     int tile_wrong;
     int tile_hidden;           /* looks for the workshop's tile that miss (it is off screen until a swipe) */
     bool base_fails;
+    int late_reward;           /* the craft (counted from 1) whose 获得物资 screen comes after MaaCore gave up on it */
     enum product product;      /* what the factory's line makes */
     enum product popup;        /* the product of the 执行更改? dialog, PRODUCT_NONE when it is closed */
     int popup_role;
@@ -548,7 +550,7 @@ static int navigation_task(const char *name)
     }
     if (strcmp(name, "MaaWebuiStockBack") == 0) {
         static const enum screen up[] = {SCREEN_HOME, SCREEN_HOME, SCREEN_BASE, SCREEN_BASE, SCREEN_FACILITY, SCREEN_RECIPE, SCREEN_BASE, SCREEN_MFG_FACILITY, SCREEN_MFG_PAGE};
-        if (page.screen == SCREEN_HOME) {
+        if (page.screen == SCREEN_HOME || page.screen == SCREEN_REWARD) {
             return false;
         }
         page.popup = PRODUCT_NONE;
@@ -556,9 +558,16 @@ static int navigation_task(const char *name)
         return true;
     }
     if (strcmp(name, "MaaWebuiStock@InfrastBegin") == 0) {
-        if (!page.base_fails) {
+        if (!page.base_fails && page.screen != SCREEN_REWARD) {
             visit(SCREEN_BASE);
         }
+        return true;
+    }
+    if (strcmp(name, "MaaWebuiStockReward") == 0) {
+        if (page.screen != SCREEN_REWARD) {
+            return false;
+        }
+        visit(SCREEN_RECIPE);
         return true;
     }
     if (strcmp(name, "MaaWebuiStockBaseSwipe") == 0) {
@@ -725,7 +734,12 @@ static bool page_task(const char *name)
         return low_mood();
     }
     if (is(name, "Start")) {
-        return craft();
+        bool crafted = craft();
+        if (crafted && page.late_reward > 0 && --page.late_reward == 0) {
+            visit(SCREEN_REWARD);
+            return false;
+        }
+        return crafted;
     }
     if (is(name, "HasParent")) {
         if (page.depth == 0 || !page.arrow) {
@@ -1111,6 +1125,8 @@ static void configure(int argc, char **argv)
             page.tile_wrong = number;
         } else if (strcmp(key, "base_fails") == 0) {
             page.base_fails = number != 0;
+        } else if (strcmp(key, "late_reward") == 0) {
+            page.late_reward = number;
         } else if (strcmp(key, "product") == 0) {
             known = false;
             for (int product = 0; product <= PRODUCT_NONE; ++product) {
