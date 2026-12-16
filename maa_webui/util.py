@@ -208,5 +208,8 @@ async def run_command(argv: list[str], timeout: float, env: dict[str, str] | Non
     except asyncio.CancelledError:
         with contextlib.suppress(ProcessLookupError, PermissionError):
             os.killpg(proc.pid, signal.SIGKILL)
+        # Reap it, so no process is left behind (a container wait given up by a stop ends this way).
+        with contextlib.suppress(BaseException):
+            await asyncio.wait_for(proc.wait(), 2)
         raise
     return CommandResult(proc.returncode, stdout, stderr)

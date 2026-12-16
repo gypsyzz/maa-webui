@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import os
+import re
 import shutil
 import sys
 from collections.abc import Mapping
@@ -15,6 +16,8 @@ REPO_DIR = PACKAGE_DIR.parent
 DEFAULT_HOST = "127.0.0.1"
 DEFAULT_PORT = 3001
 DEFAULT_ACTIVITY_URL = "https://api.maa.plus/MaaAssistantArknights/api/gui/StageActivityV2.json"
+# Docker's own pattern for container names (a container ID matches it too).
+CONTAINER_NAME_RE = re.compile(r"^[a-zA-Z0-9][a-zA-Z0-9_.-]+$")
 
 
 def maa_cli_data_dir(env: Mapping[str, str]) -> Path:
@@ -106,6 +109,9 @@ class Settings:
     cc: str = "cc"
     # Shown in the tab title and the top bar, to tell instances apart (DESIGN 12.1). Empty: not shown.
     name: str = ""
+    # The device's Docker container (DESIGN 9.2), from the environment only; empty: no container handling.
+    container: str = ""
+    docker_bin: str = "docker"
     catalog_dir: Path = PACKAGE_DIR / "catalog"
     # Tunables that are not part of the environment contract; tests shorten them.
     stop_timeout: float = 20.0
@@ -139,6 +145,9 @@ class Settings:
             raise SystemExit(f"MAA_WEBUI_PORT is not a number: {port_text!r}") from None
         allowed = tuple(item.strip().lower() for item in (env.get("MAA_WEBUI_ALLOWED_HOSTS") or "").split(",") if item.strip())
         resource = env.get("MAA_WEBUI_RESOURCE_DIR") or str(maa_cli_data_dir(env) / "resource")
+        container = (env.get("MAA_WEBUI_CONTAINER") or "").strip()
+        if container and not CONTAINER_NAME_RE.match(container):
+            raise SystemExit("MAA_WEBUI_CONTAINER is not a valid Docker container name (letters, digits, _ . -, starting with a letter or digit)")
         return cls(
             host=env.get("MAA_WEBUI_HOST") or DEFAULT_HOST,
             port=port,
@@ -150,6 +159,8 @@ class Settings:
             activity_url=env.get("MAA_WEBUI_ACTIVITY_URL") or DEFAULT_ACTIVITY_URL,
             cc=env.get("CC") or "cc",
             name=(env.get("MAA_WEBUI_NAME") or "").strip(),
+            container=container,
+            docker_bin=env.get("MAA_WEBUI_DOCKER_BIN") or "docker",
         )
 
     def resolve_maa(self) -> Path | None:

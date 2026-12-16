@@ -11,7 +11,7 @@ valid_instance_name() {
 
 # Settings that belong to one instance only: never taken from the project's local.env (or the caller's environment)
 # for an extra instance.
-INSTANCE_ONLY_VARS=(MAA_WEBUI_PORT MAA_WEBUI_ALLOWED_HOSTS MAA_WEBUI_DATA MAA_WEBUI_NAME)
+INSTANCE_ONLY_VARS=(MAA_WEBUI_PORT MAA_WEBUI_ALLOWED_HOSTS MAA_WEBUI_DATA MAA_WEBUI_NAME MAA_WEBUI_CONTAINER)
 
 # load_settings ROOT [NAME]: export the project's local.env; with NAME, then instances/NAME/local.env, without the
 # instance-only values of the first, and with instances/NAME/data as the default data folder. Prints the reason and

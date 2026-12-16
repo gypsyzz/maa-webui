@@ -61,3 +61,6 @@ UPDATE_TARGETS: dict[str, tuple[tuple[str, ...], ...]] = {
     "all": (("self", "update"), ("update",)),
 }
 UPDATE_INTERVAL_HOURS = (1, 168)
+CONTAINER_STOP_DELAY_MINUTES = (1, 120)
+# Runs that use the device: the container is started before them and stopped after them (DESIGN 9.2).
+DEVICE_RUN_KINDS: tuple[str, ...] = ("queue", "task", "niuza")

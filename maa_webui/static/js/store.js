@@ -335,6 +335,8 @@ class RunStore extends Emitter {
     if (doc.boot) this.boot = doc.boot;
     this.nextTimer = doc.next_timer || null;
     this.nextUpdate = doc.next_update || null;
+    // Whether this instance has a device container (MAA_WEBUI_CONTAINER in local.env; the API never names it).
+    this.container = doc.container && doc.container.configured ? doc.container : null;
     if (!this.streamConnected) this.setRun(doc.run);
     this.emit("state", doc);
   }

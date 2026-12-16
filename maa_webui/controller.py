@@ -11,6 +11,8 @@ from typing import Any
 from . import render
 from .catalog import CatalogLoader
 from .connection import Adb
+from .constants import DEVICE_RUN_KINDS
+from .container import Cancelled, Container, ContainerError, adb_for
 from .installlock import InstallLock
 from .niuza import ActivitySource, Niuza, build_task
 from .resource import ResourceIndex
@@ -22,7 +24,7 @@ from .stages import StageSource
 from .store import Store
 from .synthesis import READINGS_ENV, SynthesisHook, synthesis_count, task_file
 from .updates import MaaInfo, update_argvs
-from .util import ApiError, ValidationError
+from .util import ApiError, ValidationError, iso
 from .weekdays import NO_TASK_ENABLED, NothingScheduled, QueuePlan, plan_queue, task_label
 
 log = logging.getLogger("maa_webui.controller")
@@ -46,28 +48,42 @@ class Controller:
         self.stages = StageSource(self.catalog, self.activity, self.resource, self.maa, lambda: self.store.config["client_type"])
         self.adb = Adb(settings)
         self.screenshots = Screenshots(self.adb)
+        # The device's Docker container (DESIGN 9.2); not configured without MAA_WEBUI_CONTAINER.
+        self.container = Container(settings)
+        self._prepare_task: asyncio.Task[None] | None = None
         # The clock that decides the game day of a queue run (the tasks' `weekdays`); tests replace it.
         self.clock: Callable[[], datetime] = lambda: datetime.now(UTC)
-        self.scheduler = Scheduler(self.store, self.runner, self.start_queue, self.paths.state_json, interval=settings.scheduler_interval, start_update=self.start_auto_update, plan_queue=self.queue_plan, updating_elsewhere=self.install_lock.updating_elsewhere)
+        self.scheduler = Scheduler(
+            self.store,
+            self.runner,
+            self.start_queue,
+            self.paths.state_json,
+            interval=settings.scheduler_interval,
+            start_update=self.start_auto_update,
+            plan_queue=self.queue_plan,
+            updating_elsewhere=self.install_lock.updating_elsewhere,
+            stop_container=self._stop_container if self.container.configured else None,
+        )
         self.store.on_config_change.append(self.scheduler.config_changed)
         self.runner.on_finished.append(self._run_finished)
 
     async def startup(self) -> None:
-        warnings = await asyncio.to_thread(self._load)
+        warnings, notes = await asyncio.to_thread(self._load)
         for warning in warnings:
             self.runner.log(warning, "warn")
+        for note in notes:
+            self.runner.log(note)
         problems = (await self.catalog.get()).problems
         if problems:
             self.runner.log(f"catalog: {len(problems)} problem(s); see /api/catalog", "warn")
         if self.settings.start_scheduler:
             self.scheduler.start()
 
-    def _load(self) -> list[str]:
+    def _load(self) -> tuple[list[str], list[str]]:
         for directory in (self.paths.data, self.paths.maa_config_dir, self.paths.maa_state_dir, self.paths.cache_dir, self.paths.logs_dir):
             directory.mkdir(parents=True, exist_ok=True)
         warnings = self.store.load()
-        self.scheduler.load_state()
-        return warnings
+        return warnings, self.scheduler.load_state()
 
     async def shutdown(self) -> None:
         await self.scheduler.stop()
@@ -76,6 +92,8 @@ class Controller:
     def _run_finished(self, kind: str | None, exit_code: int | None) -> None:
         if kind == "update":
             self.maa.invalidate()
+        if self.container.configured and kind in DEVICE_RUN_KINDS and self.store.config["container"]["stop"]:
+            self.scheduler.plan_container_stop()
 
     # Runs --------------------------------------------------------------------
 
@@ -112,8 +130,39 @@ class Controller:
             self.runner.log(note)
         names = ", ".join(task_label(task) for task in run_doc["tasks"])
         self.runner.log(f"run ({kind}): {names}")
-        await self.runner.launch(render.run_argv(maa), env=env or self.settings.child_env(), cwd=self.paths.data)
+        argv, env = render.run_argv(maa), env or self.settings.child_env()
+        if self.container.configured:
+            self.scheduler.cancel_container_stop()
+            if self.store.config["container"]["start"]:
+                # Started and waited for in the background: the request (or the timer's tick) returns at once, the run
+                # shows as starting, and a stop or a forced timer cancels the wait.
+                self._prepare_task = asyncio.create_task(self._prepare_and_launch(config, argv, env))
+                return self.runner.run_obj()
+        await self.runner.launch(argv, env=env, cwd=self.paths.data)
         return self.runner.run_obj()
+
+    async def _prepare_and_launch(self, config: dict[str, Any], argv: list[str], env: dict[str, str]) -> None:
+        """Start the device's container and wait for Android (DESIGN 9.2), then maa. The installation lock is already
+        held, so another instance's update has been refused or deferred before the container was touched."""
+        address = config["connection"]["address"].strip()
+        try:
+            await self.container.prepare(adb_for(config, self.settings.adb_bin), address, self.runner.log, cancel=self.runner.stop_event)
+        except Cancelled:
+            self.runner.release("run stopped while waiting for the device's container; maa was not started", "warn")
+            return
+        except ContainerError as exc:
+            self.runner.release(f"container: {exc}; maa was not started")
+            return
+        except Exception as exc:
+            log.exception("container start failed")
+            self.runner.release(f"container: unexpected error: {exc}; maa was not started")
+            return
+        await self.runner.launch(argv, env=env, cwd=self.paths.data)
+
+    async def _stop_container(self) -> bool:
+        """The scheduler's planned stop: not while a run that uses the device is active (it may have started meanwhile)."""
+        config = self.store.config
+        return await self.container.stop(adb_for(config, self.settings.adb_bin), config["connection"]["address"].strip(), wanted=lambda: self.runner.idle or self.runner.kind not in DEVICE_RUN_KINDS)
 
     async def _weekly_types(self) -> frozenset[str]:
         """Task types with a weekly schedule. Without a catalog no task is skipped."""
@@ -206,7 +255,24 @@ class Controller:
     # State -------------------------------------------------------------------
 
     def state(self) -> dict[str, Any]:
-        return {"boot": self.runner.boot, "run": self.runner.run_obj(), "next_timer": self.scheduler.next_timer(), "next_update": self.scheduler.next_update()}
+        # Whether a container is configured, never its name (it comes from local.env only).
+        container = {"configured": self.container.configured, "stop_at": iso(self.scheduler.container_stop_at) if self.container.configured else None}
+        return {"boot": self.runner.boot, "run": self.runner.run_obj(), "next_timer": self.scheduler.next_timer(), "next_update": self.scheduler.next_update(), "container": container}
+
+    async def test_connection(self) -> dict[str, Any]:
+        result = await self.adb.test(self.store.config)
+        if not result["ok"] and (note := await self.container.not_running_note()):
+            result["steps"].append({"name": "container", "ok": False, "detail": note})
+        return result
+
+    async def screenshot(self) -> bytes:
+        try:
+            return await self.screenshots.capture(self.store.config)
+        except ApiError as exc:
+            note = await self.container.not_running_note() if exc.status == 503 else None
+            if note:
+                raise ApiError(503, note) from exc
+            raise
 
     async def catalog_api(self) -> dict[str, Any]:
         catalog = await self.catalog.get()

@@ -164,10 +164,10 @@ def create_app(settings: Settings | None = None) -> Starlette:
     # Device ------------------------------------------------------------------
 
     async def api_connection_test(request: Request) -> Response:
-        return JSONResponse(await controller.adb.test(controller.store.config))
+        return JSONResponse(await controller.test_connection())
 
     async def api_screenshot(request: Request) -> Response:
-        png = await controller.screenshots.capture(controller.store.config)
+        png = await controller.screenshot()
         return Response(png, media_type="image/png", headers={"Cache-Control": "no-store"})
 
     async def api_versions(request: Request) -> Response:

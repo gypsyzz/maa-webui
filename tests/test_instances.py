@@ -75,7 +75,7 @@ class InstanceScriptsTest(TempDirMixin, unittest.TestCase):
         return path
 
     def main_env(self) -> None:
-        self.write("local.env", "MAA_WEBUI_HOST=0.0.0.0\nMAA_WEBUI_PORT=3001\nMAA_WEBUI_ALLOWED_HOSTS=maa.example:3001\nMAA_WEBUI_DATA=/srv/main-data\nMAA_WEBUI_NAME=main\nMAA_WEBUI_MAA_BIN=/opt/maa/maa\n")
+        self.write("local.env", "MAA_WEBUI_HOST=0.0.0.0\nMAA_WEBUI_PORT=3001\nMAA_WEBUI_ALLOWED_HOSTS=maa.example:3001\nMAA_WEBUI_DATA=/srv/main-data\nMAA_WEBUI_NAME=main\nMAA_WEBUI_MAA_BIN=/opt/maa/maa\nMAA_WEBUI_CONTAINER=main-device\n")
 
     def systemctl_calls(self) -> list[str]:
         return self.systemctl_log.read_text().splitlines() if self.systemctl_log.exists() else []
@@ -85,7 +85,7 @@ class InstanceScriptsTest(TempDirMixin, unittest.TestCase):
     def test_main_instance_as_before(self) -> None:
         self.main_env()
         env = self.run_env()
-        self.assertEqual(env, {"MAA_WEBUI_HOST": "0.0.0.0", "MAA_WEBUI_PORT": "3001", "MAA_WEBUI_ALLOWED_HOSTS": "maa.example:3001", "MAA_WEBUI_DATA": "/srv/main-data", "MAA_WEBUI_NAME": "main", "MAA_WEBUI_MAA_BIN": "/opt/maa/maa"})
+        self.assertEqual(env, {"MAA_WEBUI_HOST": "0.0.0.0", "MAA_WEBUI_PORT": "3001", "MAA_WEBUI_ALLOWED_HOSTS": "maa.example:3001", "MAA_WEBUI_DATA": "/srv/main-data", "MAA_WEBUI_NAME": "main", "MAA_WEBUI_MAA_BIN": "/opt/maa/maa", "MAA_WEBUI_CONTAINER": "main-device"})
         self.assertEqual(self.run_env(""), env)  # an empty name is the main instance too
         os.remove(self.root / "local.env")
         self.assertEqual(self.run_env(), {})
@@ -93,11 +93,11 @@ class InstanceScriptsTest(TempDirMixin, unittest.TestCase):
     def test_instance_takes_nothing_instance_only_from_the_main_file(self) -> None:
         self.main_env()
         self.write("instances/second/local.env", "MAA_WEBUI_PORT=3002\n")
-        env = self.run_env("second", MAA_WEBUI_ALLOWED_HOSTS="from.caller:1")
+        env = self.run_env("second", MAA_WEBUI_ALLOWED_HOSTS="from.caller:1", MAA_WEBUI_CONTAINER="from-caller")
         self.assertEqual(env, {"MAA_WEBUI_HOST": "0.0.0.0", "MAA_WEBUI_PORT": "3002", "MAA_WEBUI_DATA": f"{self.root}/instances/second/data", "MAA_WEBUI_MAA_BIN": "/opt/maa/maa"})
-        self.write("instances/second/local.env", "MAA_WEBUI_PORT=3002\nMAA_WEBUI_ALLOWED_HOSTS=maa.example:3002\nMAA_WEBUI_DATA=/srv/second\nMAA_WEBUI_NAME=second\nMAA_WEBUI_HOST=127.0.0.1\n")
+        self.write("instances/second/local.env", "MAA_WEBUI_PORT=3002\nMAA_WEBUI_ALLOWED_HOSTS=maa.example:3002\nMAA_WEBUI_DATA=/srv/second\nMAA_WEBUI_NAME=second\nMAA_WEBUI_HOST=127.0.0.1\nMAA_WEBUI_CONTAINER=second-device\n")
         env = self.run_env("second")
-        self.assertEqual((env["MAA_WEBUI_ALLOWED_HOSTS"], env["MAA_WEBUI_DATA"], env["MAA_WEBUI_NAME"], env["MAA_WEBUI_HOST"]), ("maa.example:3002", "/srv/second", "second", "127.0.0.1"))
+        self.assertEqual((env["MAA_WEBUI_ALLOWED_HOSTS"], env["MAA_WEBUI_DATA"], env["MAA_WEBUI_NAME"], env["MAA_WEBUI_HOST"], env["MAA_WEBUI_CONTAINER"]), ("maa.example:3002", "/srv/second", "second", "127.0.0.1", "second-device"))
 
     def test_bundled_maa_serves_the_instances(self) -> None:
         self.write_exe(self.root / "data" / "bin" / "maa", "#!/bin/sh\nexit 0\n")
@@ -179,6 +179,26 @@ class InstanceScriptsTest(TempDirMixin, unittest.TestCase):
                 self.assertIn(message, result.stderr)
         self.assertFalse((self.root / "instances" / "third").exists())
         self.assertEqual(self.systemctl_calls(), [])
+
+    def test_container_option(self) -> None:
+        port = str(free_port())
+        result = self.script("add-instance.sh", "second", port, "--container", "second-device", "--no-service")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(self.run_env("second")["MAA_WEBUI_CONTAINER"], "second-device")
+        result = self.script("add-instance.sh", "third", str(free_port()), "--no-service")
+        self.assertIn("#MAA_WEBUI_CONTAINER=\n", (self.root / "instances" / "third" / "local.env").read_text())
+        self.assertNotIn("MAA_WEBUI_CONTAINER", self.run_env("third"))
+        for bad in ("x", "-x", "a b", "a;b", "$(id)"):
+            with self.subTest(bad=bad):
+                result = self.script("add-instance.sh", "fourth", str(free_port()), "--container", bad, "--no-service")
+                self.assertEqual(result.returncode, 1)
+                self.assertIn("invalid container name", result.stderr)
+        self.assertFalse((self.root / "instances" / "fourth").exists())
+        before = (self.root / "instances" / "second" / "local.env").read_text()
+        result = self.script("add-instance.sh", "second", port, "--container", "other-device", "--no-service")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("--container is not applied to an existing instance", result.stdout)
+        self.assertEqual((self.root / "instances" / "second" / "local.env").read_text(), before)
 
     def test_no_service(self) -> None:
         result = self.script("add-instance.sh", "second", str(free_port()), "--no-service")

@@ -90,6 +90,8 @@ class Runner:
         self._proc: asyncio.subprocess.Process | None = None
         self._lock: HeldLock | None = None
         self._stop_requested = False
+        # Set by stop(): what a run waits for before maa starts (the device's container, DESIGN 9.2) gives up on it.
+        self.stop_event = asyncio.Event()
         self._kill_task: asyncio.Task[None] | None = None
         self._supervisor: asyncio.Task[None] | None = None
         self._idle = asyncio.Event()
@@ -204,6 +206,7 @@ class Runner:
         self.ended_at = None
         self.exit_code = None
         self._stop_requested = False
+        self.stop_event.clear()
         self._idle.clear()
         self._set_state("starting")
 
@@ -364,6 +367,7 @@ class Runner:
         if self.state in ("idle", "stopping"):
             return self.run_obj()
         self._stop_requested = True
+        self.stop_event.set()
         if self._proc is None:
             # Still preparing files; launch() sees the flag and gives up.
             self._set_state("stopping")

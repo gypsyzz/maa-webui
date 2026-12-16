@@ -1,4 +1,4 @@
-// 设置: 连接设置, 游戏设置, 定时执行, 性能设置, 软件更新, 界面设置. Every control saves its config path at once
+// 设置: 连接设置, 容器 (only with MAA_WEBUI_CONTAINER), 游戏设置, 定时执行, 性能设置, 软件更新, 界面设置. Every control saves its config path at once
 // (debounced, see store.js); server validation errors show next to the control that owns the path.
 
 import {errorText, get, post} from "../api.js";
@@ -14,7 +14,7 @@ const PRESETS = ["ADB", "PlayCover", "MuMuPro", "Waydroid"];
 const TOUCH_MODES = ["ADB", "MiniTouch", "MaaTouch", "MacPlayTools", "MaaFwAdb"];
 const CLIENT_TYPES = ["Official", "Bilibili", "txwy", "YoStarEN", "YoStarJP", "YoStarKR"];
 const UPDATE_TARGETS = ["hot-update", "core", "cli"];
-const SECTIONS = ["connection", "game", "schedule", "performance", "update", "ui"];
+const SECTIONS = ["connection", "container", "game", "schedule", "performance", "update", "ui"];
 
 export class SettingsView {
   constructor(logStore) {
@@ -31,7 +31,7 @@ export class SettingsView {
 
     config.on("reload", () => this.render());
     config.on("saved", (sent) => {
-      if (sent.timers || sent.updates) runState.refresh().catch(() => {});
+      if (sent.timers || sent.updates || sent.container) runState.refresh().catch(() => {});
       this.clearErrors();
     });
     config.on("failed", (error) => this.showError(error));
@@ -47,6 +47,9 @@ export class SettingsView {
     runState.on("state", () => {
       this.renderNextTimer();
       this.renderNextUpdate();
+      this.renderContainerStop();
+      // The container section exists only when the server has one configured.
+      if (Boolean(runState.container) !== Boolean(this.content.querySelector("#settings-container"))) this.render();
     });
     onLangChange(() => this.render());
     this.render();
@@ -132,13 +135,13 @@ export class SettingsView {
     const scroll = this.content.scrollTop;
     clear(this.nav);
     const navList = h("ul");
-    for (const key of SECTIONS) {
+    for (const key of SECTIONS.filter((section) => section !== "container" || runState.container)) {
       navList.append(h("li", {}, h("a", {href: `#settings-${key}`, class: "nav-link", i18n: `settings.section.${key}`, on: {click: (event) => this.jumpTo(event, key)}})));
     }
     this.nav.append(navList);
     clear(this.content);
     if (!config.doc || !config.doc.connection) return;
-    this.content.append(this.connectionSection(), this.gameSection(), this.scheduleSection(), this.performanceSection(), this.updateSection(), this.uiSection());
+    this.content.append(this.connectionSection(), runState.container ? this.containerSection() : "", this.gameSection(), this.scheduleSection(), this.performanceSection(), this.updateSection(), this.uiSection());
     this.content.scrollTop = scroll;
   }
 
@@ -313,6 +316,40 @@ export class SettingsView {
       this.nextUpdateLine,
       this.updateLogBox,
     );
+  }
+
+  // The device's Docker container: started before a run, stopped some minutes after (DESIGN 9.2). Which container
+  // is set in local.env only; this page never sees its name.
+  containerSection() {
+    this.containerStopLine = h("p", {class: "next-timer"});
+    this.renderContainerStop();
+    return this.section(
+      "container",
+      h("p", {class: "help", i18n: "settings.container.help"}),
+      this.check("container.start", "settings.container.start", "settings.container.start_help"),
+      this.check("container.stop", "settings.container.stop", "settings.container.stop_help"),
+      this.row("container.stop_delay_minutes", "settings.container.delay", this.minutesInput()),
+      this.containerStopLine,
+    );
+  }
+
+  // Whole minutes from 1 to 120; other input is marked and not saved.
+  minutesInput() {
+    const input = h("input", {type: "number", class: "input input-number", id: nextId("set"), min: "1", max: "120", step: "1", value: String(this.value("container.stop_delay_minutes") ?? 6), inputMode: "numeric"});
+    input.addEventListener("input", () => {
+      const minutes = Number(input.value);
+      const ok = /^\s*\d+\s*$/.test(input.value) && minutes >= 1 && minutes <= 120;
+      input.setAttribute("aria-invalid", String(!ok));
+      if (ok) this.set("container.stop_delay_minutes", minutes);
+    });
+    return input;
+  }
+
+  renderContainerStop() {
+    if (!this.containerStopLine) return;
+    const when = runState.container && runState.container.stop_at;
+    this.containerStopLine.hidden = !when;
+    if (when) bindText(this.containerStopLine, "settings.container.stop_at", {time: formatTime(when)});
   }
 
   // Whole hours from 1 to 168; other input is marked and not saved.

@@ -17,11 +17,13 @@ die() {
 
 usage() {
     cat <<EOF
-Usage: scripts/add-instance.sh NAME PORT [--no-service]
+Usage: scripts/add-instance.sh NAME PORT [--container CONTAINER] [--no-service]
 
 Adds an extra maa-webui instance for another device: instances/NAME/local.env with MAA_WEBUI_PORT=PORT and
 MAA_WEBUI_NAME=NAME, its data in instances/NAME/data, and the user unit maa-webui@NAME.service (enabled and started
 unless --no-service). Every other setting comes from the project's local.env; set the device in the instance's page.
+--container: the device's Docker container (MAA_WEBUI_CONTAINER), which the instance can start before a run and stop
+after it (switched on under Settings → Container).
 NAME: letters, digits, - and _ (at most 32, starting with a letter or digit). PORT: a free port, not used by the main
 instance or another one.
 EOF
@@ -77,10 +79,16 @@ install_unit() {
 }
 
 main() {
-    local service=1 args=()
+    local service=1 args=() container=""
     while [[ $# -gt 0 ]]; do
         case "$1" in
             --no-service) service=0 ;;
+            --container)
+                [[ $# -ge 2 ]] || die "--container needs a container name"
+                container=$2
+                shift
+                ;;
+            --container=*) container=${1#--container=} ;;
             -h | --help)
                 usage
                 return 0
@@ -102,6 +110,9 @@ main() {
     valid_instance_name "$NAME" || die "invalid instance name '$NAME': use letters, digits, - and _ (at most 32, starting with a letter or digit)"
     [[ "$PORT" =~ ^[0-9]{1,5}$ ]] && ((10#$PORT >= 1 && 10#$PORT <= 65535)) || die "PORT must be a number from 1 to 65535, not '$PORT'"
     PORT=$((10#$PORT))
+    if [[ -n "$container" ]] && ! LC_ALL=C bash -c '[[ "$1" =~ ^[a-zA-Z0-9][a-zA-Z0-9_.-]+$ ]]' _ "$container"; then
+        die "invalid container name '$container': letters, digits, _ . -, starting with a letter or digit"
+    fi
 
     local dir="$ROOT/instances/$NAME" file main_port other existing
     file="$dir/local.env"
@@ -120,18 +131,23 @@ main() {
         existing=$(port_in "$file")
         [[ "$existing" == "$PORT" ]] || die "instance '$NAME' already exists with port ${existing:-(none)}; edit $file to change it"
         say "instances/$NAME/local.env exists; leaving it as it is"
+        [[ -z "$container" ]] || say "--container is not applied to an existing instance; set MAA_WEBUI_CONTAINER in $file"
     else
         port_free "$PORT" || die "port $PORT is in use by another program"
+        local container_line="#MAA_WEBUI_CONTAINER="
+        [[ -z "$container" ]] || container_line="MAA_WEBUI_CONTAINER=$container"
         mkdir -p "$dir"
         chmod 700 "$dir"
         (
             umask 077
             cat >"$file.tmp" <<EOF
 # maa-webui instance $NAME (scripts/add-instance.sh). scripts/run.sh $NAME loads the project's local.env first and
-# then this file. The port, allowed hosts, data folder and name are never taken from the project's file: set them
-# here. Everything else (maa-cli, adb, resource) is shared unless set here.
+# then this file. The port, allowed hosts, data folder, name and container are never taken from the project's file:
+# set them here. Everything else (maa-cli, adb, resource) is shared unless set here.
 MAA_WEBUI_PORT=$PORT
 MAA_WEBUI_NAME=$NAME
+# The device's Docker container, started before a run and stopped after it when switched on in the page.
+$container_line
 #MAA_WEBUI_ALLOWED_HOSTS=
 # Default: instances/$NAME/data
 #MAA_WEBUI_DATA=

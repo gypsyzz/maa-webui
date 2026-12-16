@@ -53,6 +53,9 @@ scripts/install.sh
 | `MAA_WEBUI_ADB_BIN` | `adb` | 截图和连接测试使用的 adb |
 | `MAA_WEBUI_RESOURCE_DIR` | maa-cli 数据目录下的 `resource` | 已安装的 MAA 资源（只读） |
 | `MAA_WEBUI_ACTIVITY_URL` | MAA 接口的 `StageActivityV2.json` | 当期活动列表 |
+| `MAA_WEBUI_NAME` | 空 | 显示在标签页标题和顶栏的实例名称 |
+| `MAA_WEBUI_CONTAINER` | 空 | 设备所在的 Docker 容器（见下文「设备在 Docker 容器里」） |
+| `MAA_WEBUI_DOCKER_BIN` | `docker` | 启动和停止该容器用的 docker |
 | `CC` | `cc` | 编译「合成数量」程序库用的 C 编译器 |
 
 连接地址、触控模式、客户端类型、定时器等在网页的「设置」里修改，保存在 `data/config.json`。
@@ -81,6 +84,15 @@ scripts/add-instance.sh second 3002
 删除：`systemctl --user disable --now maa-webui@second.service`，再删掉 `instances/second`。
 
 所有实例共用同一套 maa-cli、MaaCore 和资源，因此有一把锁：某个实例在更新时，其他实例的「Link Start!」、单项运行和牛杂会被拒绝（409），定时启动会等更新结束（最多 30 分钟）；有实例在运行 maa 时，更新会被拒绝，自动更新会等到之后。开一个实例的自动更新就够了。
+
+### 设备在 Docker 容器里
+
+如果设备是一个 Docker 容器（例如 Redroid），可以像 Windows 版 MAA 启动和关闭模拟器那样处理它：在 `local.env`（额外实例则是 `instances/<名称>/local.env`，或 `add-instance.sh` 的 `--container 容器名`）里写上 `MAA_WEBUI_CONTAINER=容器名`，重启服务后「设置」里会多出「容器」一栏：
+
+- **运行前启动容器**：一键长草、单项运行和牛杂开始前，容器没有运行就 `docker start`，等 Android 启动完成（最多 3 分钟）再启动 maa。等待期间可以停止。
+- **运行结束后停止容器**：运行结束后等待设定的分钟数（默认 6），期间没有新的运行就 `adb disconnect` 并 `docker stop`；定时任务即将开始时保持运行。
+
+容器名只能在 `local.env` 里设置，页面和 API 都看不到它。更新不会启动或停止容器。
 - 联网：除了 maa-cli 自己的更新，网页服务只会请求一个地址，即上表中的当期活动列表。开启自动更新后，maa-cli 会按设定的间隔自行连接它的更新服务器（maa-cli、MaaCore 和资源）；该选项默认关闭。
 
 ### 缺口材料合成的「合成数量」

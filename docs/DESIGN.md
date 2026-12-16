@@ -36,6 +36,8 @@ Read by the app; `scripts/run.sh` loads them from `local.env`.
 | `MAA_WEBUI_ALLOWED_HOSTS` | empty | extra `host[:port]` values accepted in the `Host` header, comma-separated |
 | `MAA_WEBUI_RESOURCE_DIR` | maa-cli data dir + `/resource` | installed MAA resource, read-only |
 | `MAA_WEBUI_NAME` | empty | shown in the tab title and the top bar (escaped like every page value), to tell instances apart (12.1); empty: not shown |
+| `MAA_WEBUI_CONTAINER` | empty | the device's Docker container (9.2), a name matching Docker's `[a-zA-Z0-9][a-zA-Z0-9_.-]+` (the service refuses to start otherwise); empty: no container handling. Never sent to the page |
+| `MAA_WEBUI_DOCKER_BIN` | `docker` | docker command for 9.2 |
 | `MAA_WEBUI_ACTIVITY_URL` | `https://api.maa.plus/MaaAssistantArknights/api/gui/StageActivityV2.json` | current-event list |
 | `CC` | `cc` | C compiler for the 合成数量 hook (7.1); may carry words of its own (`ccache gcc`) |
 
@@ -54,6 +56,7 @@ Read by the app; `scripts/run.sh` loads them from `local.env`.
   "timers": {"force": false, "items": [{"enabled": false, "time": "07:00"}]},
   "niuza": {"selected": "SS@Store@Begin", "startup_first": false, "options": {}},
   "updates": {"auto": false, "interval_hours": 4},
+  "container": {"start": false, "stop": false, "stop_delay_minutes": 6},
   "ui": {"lang": "zh", "hide_closed_stages": true}
 }
 ```
@@ -66,6 +69,7 @@ Read by the app; `scripts/run.sh` loads them from `local.env`.
 - `timers.items`: always exactly 8 entries; `time` is `HH:MM`, host local time.
 - `niuza.options`: last-used options per entry, keyed by entry `value`.
 - `updates.auto`: automatic updates (section 10), off by default. `updates.interval_hours`: whole hours from 1 to 168, default 4.
+- `container`: the device's container (9.2), only in effect with `MAA_WEBUI_CONTAINER`. `start` and `stop` off by default; `stop_delay_minutes`: whole minutes from 1 to 120, default 6. The container name is not part of the config and cannot be set through the API.
 - `ui.hide_closed_stages`: the GUI's 下拉框中隐藏当日不开放关卡, shown under the Fight stage field (6.4). A UI setting, never a task param.
 - A stored config that lacks a key of this version gets the default (and is written back).
 - Validation is strict: unknown top-level keys are rejected, wrong types are rejected with the field path in the error.
@@ -280,7 +284,7 @@ JSON in, JSON out. Errors: `{"error": "message", "field": "optional.path"}` with
 
 | Method and path | Body | Result |
 |---|---|---|
-| `GET /api/state` | | `{"run": {"state": "idle|starting|running|stopping", "kind": "queue|task|niuza|update|null", "label": "", "started_at": iso, "ended_at": iso, "exit_code": int}, "next_timer": iso or null, "next_update": iso or null}`; `next_update` is `null` while automatic updates are off |
+| `GET /api/state` | | `{"run": {"state": "idle|starting|running|stopping", "kind": "queue|task|niuza|update|null", "label": "", "started_at": iso, "ended_at": iso, "exit_code": int}, "next_timer": iso or null, "next_update": iso or null, "container": {"configured": bool, "stop_at": iso or null}}`; `next_update` is `null` while automatic updates are off; `container` says whether `MAA_WEBUI_CONTAINER` is set (never its name) and when a stop is planned (9.2) |
 | `GET /api/log?after=<seq>` | | `{"boot": "", "lines": [{"seq": 1, "ts": iso, "level": "info|warn|error|debug", "text": ""}], "last_seq": 1}` |
 | `GET /api/log/stream` | | server-sent events: first `hello` (`{"boot": "", "last_seq": 0}`), then `line` (one log line object, `id` = `seq`) and `state` (the `run` object) |
 | `GET /api/catalog` | | `{"tasks": {"<Type>": schema}, "order": [...], "minigames": {...}, "i18n": {"zh": {...}, "en": {...}}, "cli_types": ["StartUp", …]}` |
@@ -294,8 +298,8 @@ JSON in, JSON out. Errors: `{"error": "message", "field": "optional.path"}` with
 | `POST /api/niuza/refresh` | | same as `GET /api/niuza`, after fetching |
 | `GET /api/config` | | `{"config": {...}, "rev": "hash"}` |
 | `PUT /api/config` | `{"config": {...partial sections...}, "rev": "hash"}` | new `{"config", "rev"}`; 409 when stale |
-| `POST /api/connection/test` | | `{"ok": bool, "steps": [{"name": "", "ok": bool, "detail": ""}]}` |
-| `GET /api/screenshot.png` | | PNG, or 503 with an error body |
+| `POST /api/connection/test` | | `{"ok": bool, "steps": [{"name": "", "ok": bool, "detail": ""}]}`; when it fails and the configured container is not running, a last step `container` says so |
+| `GET /api/screenshot.png` | | PNG, or 503 with an error body (saying the container is not running, when that is the cause) |
 | `GET /api/versions` | | `{"webui": "", "maa_cli": "", "maa_core": "", "resource": {"last_updated": "", "activity": ""}}` |
 | `POST /api/update` | `{"target": "hot-update|core|cli|all"}` | starts a run of kind `update` (label: the target); 409 when a run is active. `all` is what the automatic update runs |
 
@@ -334,6 +338,23 @@ All instances (12.1) use the same maa-cli, MaaCore and resource. An update repla
 - Timers and automatic updates: section 10.
 - Each `maa run` downloads the hot-update files into maa-cli's cache (`~/.cache/maa`, also shared) under a shared lock, so two runs may do it at the same time. Whether that write is atomic is not visible from the maa-cli sources at hand; with the cache's check interval the window is small. Not handled.
 
+### 9.2 Device container
+
+On Windows, MAA starts the emulator before a run and closes it some minutes after. With `MAA_WEBUI_CONTAINER` (the device runs in a Docker container, as with Redroid), an instance does the same with that container.
+
+- The name comes from the environment only (`local.env` of the main instance or of an extra one; never taken from the project's file for an extra one, 12.1), checked against Docker's pattern at startup. `docker` (`MAA_WEBUI_DOCKER_BIN`) and adb are run with argument lists, never a shell. The page and the API never see the name: `/api/state` says only whether one is configured, and docker's messages in the log have the name replaced by `(container)`.
+- Runs that use the device: queue, single task and 牛杂, by button or timer. Updates never touch the container.
+- **Order with the installation lock (9.1):** the lock is taken first, when the run is asked for, so an update in another instance gives its 409 (or the timer's deferral) before the container is started. The container is then started while the shared lock is held: an update in another instance waits until this run has ended, wait included.
+- **Start** (`container.start`): the request returns at once with the run in `starting`; in the background, `docker inspect` tells whether it runs. Running and booted (`adb connect` for a network address, then `sys.boot_completed` = 1): maa starts at once (`container: running and booted`). Otherwise `docker start` if it is not running, then `adb connect` and `getprop sys.boot_completed` every 2 s, at most 180 s, then 10 s more when it was started here. adb is the connection's `adb_path` (what maa-cli uses), else `MAA_WEBUI_ADB_BIN`; the address is the connection's. Log lines: `container: not running; starting it`, `container: waiting for Android to boot (at most 180 s)`, `container: booted; waiting another 10 s`, `container: ready`.
+- During the wait the run is active (`starting`). 停止 and a forced timer cancel it at once, also during a docker or adb command (it is killed): `run stopped while waiting for the device's container; maa was not started`. Docker missing, an unknown container, a failing `docker start` or the boot timeout end the run with `exit_code` `null` and one line, `container: <reason>; maa was not started`; maa is not started.
+- **Stop** (`container.stop`): when a run that uses the device has ended, whatever its result (also stopped by hand, also when its container start failed), a stop is planned `stop_delay_minutes` later: `container: stopping it at HH:MM (N min after this run) unless a run starts before`. A run that uses the device cancels it (`container: planned stop cancelled, a run has started`) and plans its own when it ends, so the delay starts again.
+- When it is due and no run is active (an update or a timer waiting for one holds it off until later): if an enabled timer is due within 10 minutes, the stop moves to 10 minutes after that timer (`container: stop postponed to HH:MM, the timer at HH:MM is due; its run plans its own stop`); otherwise `adb disconnect <address>` (an adb server keeps retrying a device that is gone) and `docker stop`, then `container: stopped (adb disconnect, docker stop)`, `container: stop failed: <reason>` or, when a run has started meanwhile, `container: stop skipped, a run has started`. With `container.stop` switched off in the meantime: `container: stop skipped, stopping after a run has been switched off`.
+- The planned time is kept in `state.json` (`container_stop_at`). A restart keeps it; one that came due while the service was down is moved to one delay after the start, with a line, so the container is not stopped at once.
+- Start and stop never overlap: one lock in the instance. A run that begins while `docker stop` runs waits for it (`container: waiting for the container stop in progress`) and then starts the container.
+- The container is never stopped for any other reason: not at service shutdown, not after an update. A stop under way at shutdown is waited for (at most 30 s).
+- When the screenshot or the connection test fails and the container is not running, their error says so instead of adb's message.
+- Several instances with different containers are independent. Two instances with the same container would start and stop it for each other: give each instance its own.
+
 ## 10. Scheduler
 
 - Wakes every 20 s, and at once when a run ends. A timer fires when it is enabled, the local `HH:MM` matches, and that date+time slot has not fired yet (kept in `state.json`).
@@ -355,7 +376,7 @@ All instances (12.1) use the same maa-cli, MaaCore and resource. An update repla
 - One log panel and one event stream are shared by the 一键长草 and 牛杂 views.
 - 一键长草: three columns. Left: task checklist (checkbox, name, select to edit, drag to reorder), 全选 / 清空 / 反选, add / rename / duplicate / delete, 任务完成后, and the Link Start! / 停止 button. Middle: settings of the selected task with 常规设置 / 高级设置 tabs, plus 周计划 for task types with `weekly_schedule` (the two tabs fill the row otherwise; selecting a task without it while 周计划 is shown switches to 常规设置). 周计划 has seven checkboxes, Monday first, all ticked for a task that has no schedule, the GUI's hint that the days follow game time (04:00 day change), and a note when no day is ticked; changes save like every other queue edit. When Link Start! finds nothing scheduled today, the page says so in its own language, naming the day. Right: log, and a collapsible screenshot panel. Columns stack on narrow screens.
 - 牛杂: entry list by category on the left, tip + options + start button in the middle, log on the right. Entries that spend currency ask for confirmation; for 缺口材料合成 with a 合成数量 above 0 the confirmation also names that number (7.1).
-- 设置: sections 连接设置, 游戏设置, 定时执行, 性能设置, 软件更新, 界面设置.
+- 设置: sections 连接设置, 容器 (only when `/api/state` says a container is configured: 运行前启动容器, 运行结束后停止容器, the delay in minutes, the planned stop, and a help line saying the container is set in `local.env`), 游戏设置, 定时执行, 性能设置, 软件更新, 界面设置.
 - The form renderer is generic over the field format of 6.1. It edits only the keys named by fields and never drops unknown keys.
 - No external assets, no build step. Light and dark through `prefers-color-scheme`.
 
@@ -374,9 +395,9 @@ All instances (12.1) use the same maa-cli, MaaCore and resource. An update repla
 One instance manages one device. More devices: more instances from the same checkout, each with its own port, settings, task list and data, sharing maa-cli, MaaCore and the resource (and the lock of 9.1).
 
 - An extra instance is `instances/<name>/` (git-ignored) with its own `local.env` and, by default, `data/`. Names: letters, digits, `-` and `_`, at most 32, starting with a letter or digit, checked by the scripts in the C locale.
-- `scripts/run.sh NAME` loads the project's `local.env`, drops `MAA_WEBUI_PORT`, `MAA_WEBUI_ALLOWED_HOSTS`, `MAA_WEBUI_DATA` and `MAA_WEBUI_NAME` (from that file or the caller's environment), then loads `instances/NAME/local.env`; `MAA_WEBUI_DATA` defaults to `instances/NAME/data`. It stops with an error, never falling back to the main instance's port or data, for an invalid name, a missing `instances/NAME/local.env` or one without `MAA_WEBUI_PORT`. A maa-cli the install script put in the main data folder (`data/bin/maa`) is used when `MAA_WEBUI_MAA_BIN` is not set. Without NAME: as before. The shared shell code is `scripts/common.sh`.
+- `scripts/run.sh NAME` loads the project's `local.env`, drops `MAA_WEBUI_PORT`, `MAA_WEBUI_ALLOWED_HOSTS`, `MAA_WEBUI_DATA`, `MAA_WEBUI_NAME` and `MAA_WEBUI_CONTAINER` (from that file or the caller's environment), then loads `instances/NAME/local.env`; `MAA_WEBUI_DATA` defaults to `instances/NAME/data`. It stops with an error, never falling back to the main instance's port or data, for an invalid name, a missing `instances/NAME/local.env` or one without `MAA_WEBUI_PORT`. A maa-cli the install script put in the main data folder (`data/bin/maa`) is used when `MAA_WEBUI_MAA_BIN` is not set. Without NAME: as before. The shared shell code is `scripts/common.sh`.
 - `systemd/maa-webui@.service.template` is the user unit template `maa-webui@.service`, the same settings as `maa-webui.service`, running `scripts/run.sh %i`.
-- `scripts/add-instance.sh NAME PORT [--no-service]`: checks the name and the port (a number from 1 to 65535, not the main instance's (`local.env`, default 3001) nor another instance's, nothing listening on it), creates `instances/NAME/` (700) and its `local.env` (600) with `MAA_WEBUI_PORT` and `MAA_WEBUI_NAME`, renders the unit template, then `systemctl --user daemon-reload`, `enable` and `start maa-webui@NAME.service`. Run again it leaves an existing `local.env` as it is (another PORT for it is an error) and installs and starts the unit again.
+- `scripts/add-instance.sh NAME PORT [--container CONTAINER] [--no-service]`: checks the name and the port (a number from 1 to 65535, not the main instance's (`local.env`, default 3001) nor another instance's, nothing listening on it), creates `instances/NAME/` (700) and its `local.env` (600) with `MAA_WEBUI_PORT`, `MAA_WEBUI_NAME` and, with `--container`, `MAA_WEBUI_CONTAINER` (checked against Docker's pattern), renders the unit template, then `systemctl --user daemon-reload`, `enable` and `start maa-webui@NAME.service`. Run again it leaves an existing `local.env` as it is (another PORT for it is an error) and installs and starts the unit again.
 - Removing an instance: `systemctl --user disable --now maa-webui@NAME.service`, then delete `instances/NAME`. There is no script for it.
 
 ## 13. Out of scope

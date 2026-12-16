@@ -53,6 +53,9 @@ Machine-specific settings go into `local.env` (not committed). Restart the servi
 | `MAA_WEBUI_ADB_BIN` | `adb` | adb used for screenshots and the connection test |
 | `MAA_WEBUI_RESOURCE_DIR` | `resource` in maa-cli's data directory | installed MAA resource, read-only |
 | `MAA_WEBUI_ACTIVITY_URL` | `StageActivityV2.json` on the MAA API | current-event list |
+| `MAA_WEBUI_NAME` | empty | instance name shown in the tab title and the top bar |
+| `MAA_WEBUI_CONTAINER` | empty | the device's Docker container (see "Device in a Docker container" below) |
+| `MAA_WEBUI_DOCKER_BIN` | `docker` | docker used to start and stop it |
 | `CC` | `cc` | C compiler for the number-to-craft library |
 
 Device address, touch mode, client type, timers and the rest are edited on the Settings view and stored in `data/config.json`.
@@ -81,6 +84,15 @@ This creates `instances/second/` (git-ignored) with its own `local.env` (port 30
 To remove one: `systemctl --user disable --now maa-webui@second.service`, then delete `instances/second`.
 
 All instances share one maa-cli, MaaCore and resource, so a lock keeps them apart: while one instance updates, Link Start!, single tasks and mini-games in the others are refused (409) and their timers wait for the update (at most 30 minutes); while any instance runs maa, an update is refused and an automatic update waits. Automatic updates in one instance are enough.
+
+### Device in a Docker container
+
+If the device is a Docker container (Redroid, for example), an instance can treat it as MAA on Windows treats the emulator: put `MAA_WEBUI_CONTAINER=<container>` in `local.env` (for an extra instance in `instances/<name>/local.env`, or pass `--container <container>` to `add-instance.sh`) and restart the service. Settings then has a Container section:
+
+- **Start the container before a run**: before Link Start!, a single task or a mini-game, `docker start` it if it is not running and wait until Android has booted (at most 3 minutes) before maa starts. The wait can be stopped.
+- **Stop the container after a run**: when the run has ended, wait the set minutes (6 by default); if no run has started by then, `adb disconnect` and `docker stop`. It stays on when a timer is due soon.
+
+The container name is set in `local.env` only; neither the page nor the API shows it. Updates never start or stop the container.
 - Network: apart from maa-cli's own updates, the web service requests exactly one URL, the current-event list in the table above. With automatic updates switched on, maa-cli contacts its update servers (maa-cli, MaaCore and the resource) on that schedule by itself; the option is off by default.
 
 ### Number to craft (合成数量) of missing material synthesis
