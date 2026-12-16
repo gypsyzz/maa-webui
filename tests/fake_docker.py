@@ -3,7 +3,7 @@
 State in the JSON file FAKE_DOCKER_STATE: {"running": bool, "boot_at": epoch seconds when Android has booted}. The
 fake adb reads the same file (FAKE_DOCKER_STATE set): no device while stopped, sys.boot_completed=1 from boot_at.
 FAKE_DOCKER_NAME: the only container that exists. FAKE_DOCKER_BOOT: seconds from start to booted (default 0, -1:
-never). FAKE_DOCKER_STOP_SLEEP: seconds `stop` takes. FAKE_DOCKER_LOG: each call is appended there as a JSON line.
+never). FAKE_DOCKER_STOP_SLEEP: seconds `stop` takes (Android is already down meanwhile). FAKE_DOCKER_LOG: each call is appended there as a JSON line.
 """
 
 from __future__ import annotations
@@ -50,6 +50,9 @@ def main() -> int:
         print(name)
         return 0
     if args[0] == "stop":
+        # Android shuts down first (no boot_completed), the container is gone at the end.
+        if state["running"]:
+            save(path, {"running": True, "boot_at": None})
         time.sleep(float(os.environ.get("FAKE_DOCKER_STOP_SLEEP", "0")))
         save(path, {"running": False, "boot_at": None})
         print(name)

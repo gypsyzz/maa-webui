@@ -99,7 +99,8 @@ class StartTest(ContainerTestBase):
         run = await self.run_task(controller)
         self.assertEqual(run["state"], "starting")  # the request returned while the container started
         self.assertEqual(controller.runner.exit_code, 0)
-        self.assertEqual(self.docker_calls(), ["inspect", "start"])
+        calls = self.docker_calls()
+        self.assertEqual((calls[:2], calls.count("start"), set(calls[2:])), (["inspect", "start"], 1, {"inspect"} if calls[2:] else set()))  # then a check per poll
         self.assertIn(["connect", ADDRESS], self.calls(self.adb_log))
         self.assertIn(["-s", ADDRESS, "shell", "getprop", "sys.boot_completed"], self.calls(self.adb_log))
         texts = self.texts(controller)

@@ -93,6 +93,16 @@ If the device is a Docker container (Redroid, for example), an instance can trea
 - **Stop the container after a run**: when the run has ended, wait the set minutes (6 by default); if no run has started by then, `adb disconnect` and `docker stop`. It stays on when a timer is due soon.
 
 The container name is set in `local.env` only; neither the page nor the API shows it. Updates never start or stop the container.
+
+### Opening the device in scrcpy
+
+```sh
+scripts/scrcpy.sh            # main instance
+scripts/scrcpy.sh second     # extra instance second
+scripts/scrcpy.sh second --install-launcher   # add a launcher to the applications menu
+```
+
+It reads the address and adb from the instance's settings, starts the container if it is off and waits until Android has booted (whatever the page's container options say), then opens `scrcpy` with the instance name as window title. It needs `scrcpy` and a desktop session. Arguments after `--` go to scrcpy unchanged. It never stops the container, and an open window does not hold off a stop the page has planned, as on Windows.
 - Network: apart from maa-cli's own updates, the web service requests exactly one URL, the current-event list in the table above. With automatic updates switched on, maa-cli contacts its update servers (maa-cli, MaaCore and the resource) on that schedule by itself; the option is off by default.
 
 ### Number to craft (合成数量) of missing material synthesis

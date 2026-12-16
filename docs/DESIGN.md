@@ -400,6 +400,19 @@ One instance manages one device. More devices: more instances from the same chec
 - `scripts/add-instance.sh NAME PORT [--container CONTAINER] [--no-service]`: checks the name and the port (a number from 1 to 65535, not the main instance's (`local.env`, default 3001) nor another instance's, nothing listening on it), creates `instances/NAME/` (700) and its `local.env` (600) with `MAA_WEBUI_PORT`, `MAA_WEBUI_NAME` and, with `--container`, `MAA_WEBUI_CONTAINER` (checked against Docker's pattern), renders the unit template, then `systemctl --user daemon-reload`, `enable` and `start maa-webui@NAME.service`. Run again it leaves an existing `local.env` as it is (another PORT for it is an error) and installs and starts the unit again.
 - Removing an instance: `systemctl --user disable --now maa-webui@NAME.service`, then delete `instances/NAME`. There is no script for it.
 
+### 12.2 Opening the device in scrcpy
+
+`scripts/scrcpy.sh [NAME] [--detach] [-- SCRCPY_ARGS...]`, the Linux counterpart of a Windows launcher that starts the emulator and opens scrcpy.
+
+- No NAME: the main instance; NAME: an extra one, with the same name check, settings loading and errors as `run.sh` (`load_settings` in `scripts/common.sh`).
+- It needs `scrcpy` on `PATH` and a display (`DISPLAY` or `WAYLAND_DISPLAY`), checked first. Then `python -m maa_webui.container` reads the instance's `config.json` directly (address and `adb_path`; the web service need not run, nothing is written) and, with `MAA_WEBUI_CONTAINER`, runs the same `Container.prepare` as a run (9.2), whatever `container.start` says: opening the window is an explicit request. Without it, only `adb connect`. Progress lines go to the terminal. While Android boots it checks that the container still runs and starts it again if not, so a `docker stop` of the web service that was under way does not leave it off.
+- Then `scrcpy -s <address> --no-mouse-hover --no-audio --video-bit-rate=2M --max-fps=10 --window-title=<title> [SCRCPY_ARGS...]`, with `ADB` set to the same adb. Title: `MAA_WEBUI_NAME`, else the address.
+- It never plans or cancels a container stop, and an open window does not hold off one the web service has planned, as on Windows.
+- `--detach`: scrcpy runs in its own session (`setsid`) and the script returns after 2 s, when scrcpy is still running, so a terminal window opened by a launcher can close. If scrcpy ended at once with an error, its last lines are shown.
+- Errors (scrcpy missing, no display, unknown instance, container not found, docker missing, boot timeout, scrcpy ending at once) give one `error: ...` line and exit code 1; with `--detach` and a terminal on stdin the script then waits for Enter.
+- `--install-launcher` writes `maa-webui-scrcpy[-NAME].desktop` to `${XDG_DATA_HOME:-~/.local/share}/applications`: `Terminal=true`, `Exec` running the script with `--detach`, the path quoted and escaped as the Desktop Entry specification asks.
+- `MAA_WEBUI_BOOT_TIMEOUT` and `MAA_WEBUI_BOOT_SETTLE` (seconds) replace the 180 and 10 of 9.2 for this entry point only; they exist for the tests.
+
 ## 13. Out of scope
 
 GUI-side logic on top of MaaCore (stage fallback by open day, infrast plan rotation by time, account switching), the 自动战斗 page, result viewers for depot / operator recognition, remote control, external notifications, 像素画, login, and any coordination with other programs driving the same device.

@@ -93,6 +93,16 @@ scripts/add-instance.sh second 3002
 - **运行结束后停止容器**：运行结束后等待设定的分钟数（默认 6），期间没有新的运行就 `adb disconnect` 并 `docker stop`；定时任务即将开始时保持运行。
 
 容器名只能在 `local.env` 里设置，页面和 API 都看不到它。更新不会启动或停止容器。
+
+### 用 scrcpy 打开设备
+
+```sh
+scripts/scrcpy.sh            # 主实例
+scripts/scrcpy.sh second     # 额外实例 second
+scripts/scrcpy.sh second --install-launcher   # 在应用菜单里加一个启动器
+```
+
+它从该实例的设置读取地址和 adb，容器没有运行就先启动并等待 Android 启动完成（不管页面上的容器选项），然后用 `scrcpy` 打开窗口，窗口标题为实例名称。需要 `scrcpy` 和图形桌面。`--` 之后的参数原样传给 scrcpy。它不会停止容器；窗口开着时，页面计划的停止照样执行，和 Windows 上一样。
 - 联网：除了 maa-cli 自己的更新，网页服务只会请求一个地址，即上表中的当期活动列表。开启自动更新后，maa-cli 会按设定的间隔自行连接它的更新服务器（maa-cli、MaaCore 和资源）；该选项默认关闭。
 
 ### 缺口材料合成的「合成数量」
