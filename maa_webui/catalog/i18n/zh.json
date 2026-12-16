@@ -143,7 +143,7 @@
   "settings.performance.gpu": "使用 GPU 加速推理",
   "settings.performance.gpu_help": "使用 GPU 推理能够以极低的 GPU 占用显著降低 CPU 的负担。不勾选时使用 CPU 进行 OCR。在下次启动 MaaCore 时生效。",
   "settings.performance.gpu_index": "GPU 编号",
-  "settings.schedule.force_help": "到点时若有任务正在运行，先停止它再开始（更新不会被打断）",
+  "settings.schedule.force_help": "停止当前任务，重启游戏并开始新任务：每次定时启动都先关闭游戏再启动，没有任务在运行时也是如此（更新不会被打断）。不勾选时，到点若有任务正在运行则跳过这次定时，也不会关闭游戏",
   "settings.schedule.next": "下次定时启动：{time}",
   "settings.schedule.next_none": "未启用定时",
   "settings.update.auto": "自动更新",

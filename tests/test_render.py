@@ -61,6 +61,23 @@ class RunFileTest(unittest.TestCase):
         run = render.render_queue(config, tasks)
         self.assertEqual([task["type"] for task in run["tasks"]], ["StartUp", "Fight", "CloseDown"])
 
+    def test_restart_game_closes_first_and_launches_unless_the_first_task_does(self) -> None:
+        # A timed start with timers.force (DESIGN section 10): CloseDown in front, then StartUp unless the first task launches the game.
+        close, launch = {"type": "CloseDown", "params": {}}, {"type": "StartUp", "params": {"start_game_enabled": True}}
+        config = default_config()
+        run = render.render_queue(config, self.tasks, restart_game=True)
+        self.assertEqual(run["tasks"], [close, launch, {"type": "Fight", "name": "Daily", "params": {"stage": "1-7"}}])
+        for params in ({"start_game_enabled": False}, {}, {"account_name": "x"}):
+            with self.subTest(params=params):
+                tasks = [dict(self.tasks[0], params=params), *self.tasks[1:]]
+                run = render.render_queue(config, tasks, restart_game=True)
+                self.assertEqual(run["tasks"][:3], [close, launch, {"type": "StartUp", "params": params}])
+        no_startup = [dict(self.tasks[0], enabled=False), *self.tasks[1:]]
+        self.assertEqual([task["type"] for task in render.render_queue(config, no_startup, restart_game=True)["tasks"]], ["CloseDown", "StartUp", "Fight"])
+        exit_game = merge_config(config, {"post_action": "exit_game"})
+        self.assertEqual([task["type"] for task in render.render_queue(exit_game, self.tasks, restart_game=True)["tasks"]], ["CloseDown", "StartUp", "Fight", "CloseDown"])
+        self.assertEqual([task["type"] for task in render.render_queue(exit_game, self.tasks)["tasks"]], ["StartUp", "Fight", "CloseDown"])
+
     def test_single_task_with_and_without_startup(self) -> None:
         config = merge_config(default_config(), {"post_action": "exit_game"})
         run = render.render_single(config, self.tasks[2], False)

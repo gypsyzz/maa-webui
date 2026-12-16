@@ -22,7 +22,7 @@ from .store import Store
 from .synthesis import READINGS_ENV, SynthesisHook, synthesis_count, task_file
 from .updates import MaaInfo, update_argvs
 from .util import ApiError, ValidationError
-from .weekdays import NothingScheduled, QueuePlan, plan_queue, task_label
+from .weekdays import NO_TASK_ENABLED, NothingScheduled, QueuePlan, plan_queue, task_label
 
 log = logging.getLogger("maa_webui.controller")
 
@@ -112,15 +112,16 @@ class Controller:
         """Which enabled tasks a queue run starting now would run (game day of the client type, DESIGN section 5)."""
         return plan_queue(self.store.tasks, self.store.config["client_type"], self.clock(), await self._weekly_types())
 
-    async def start_queue(self, trigger: str = "api") -> dict[str, Any]:
+    async def start_queue(self, trigger: str = "api", restart_game: bool = False) -> dict[str, Any]:
+        """A queue run. `restart_game`: the scheduler's forced start (`timers.force`), which closes and relaunches the game first."""
         config = self.store.config
         # The game day is taken once, here: a run that goes on past 04:00 keeps the tasks it started with.
         plan = plan_queue(self.store.tasks, config["client_type"], self.clock(), await self._weekly_types())
         if not plan.run and not plan.skipped:
-            raise ApiError(400, "no task is enabled")
+            raise ApiError(400, NO_TASK_ENABLED)
         if not plan.run:
             raise NothingScheduled(plan)
-        run_doc = render.render_queue(config, plan.run, (await self.catalog.get()).fields_by_type())
+        run_doc = render.render_queue(config, plan.run, (await self.catalog.get()).fields_by_type(), restart_game=restart_game)
         label = ", ".join(task_label(task) for task in plan.run)
         return await self._start_maa_run("queue", label, config, run_doc, plan.skipped_line())
 

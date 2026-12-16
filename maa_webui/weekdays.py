@@ -12,6 +12,7 @@ from .constants import WEEKDAYS
 from .stages import game_day
 from .util import ApiError
 
+NO_TASK_ENABLED = "no task is enabled"
 WEEKDAY_NAMES: tuple[str, ...] = ("Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday")
 
 

@@ -15,7 +15,7 @@ from typing import Any
 from .runner import Busy, Runner
 from .store import Store
 from .util import ApiError, atomic_write_json, iso, now_local, read_json
-from .weekdays import NothingScheduled, QueuePlan
+from .weekdays import NO_TASK_ENABLED, NothingScheduled, QueuePlan
 
 log = logging.getLogger("maa_webui.scheduler")
 
@@ -43,7 +43,7 @@ class Scheduler:
         self,
         store: Store,
         runner: Runner,
-        start_queue: Callable[[str], Awaitable[Any]],
+        start_queue: Callable[..., Awaitable[Any]],
         state_path: Path,
         interval: float = 20.0,
         clock: Callable[[], datetime] = now_local,
@@ -156,16 +156,19 @@ class Scheduler:
         await self._fire(hhmm, now)
         return True
 
-    async def _nothing_today(self, hhmm: str) -> bool:
-        """Enabled tasks exist but none is scheduled for this game day: one warning, and the timer neither stops, defers nor starts a run."""
+    async def _nothing_to_start(self, hhmm: str) -> bool:
+        """No task is enabled, or none is scheduled for this game day: one line, and the timer neither stops, defers, closes the game nor starts a run."""
         plan = await self.plan_queue() if self.plan_queue else None
-        if plan is None or not plan.nothing_today:
+        if plan is None or plan.run:
             return False
-        self.runner.log(f"timer {hhmm}: {plan.nothing_today_text()}", "warn")
+        if plan.nothing_today:
+            self.runner.log(f"timer {hhmm}: {plan.nothing_today_text()}", "warn")
+        else:
+            self.runner.log(f"timer {hhmm}: {NO_TASK_ENABLED}", "error")
         return True
 
     async def _fire(self, hhmm: str, now: datetime) -> None:
-        if await self._nothing_today(hhmm):
+        if await self._nothing_to_start(hhmm):
             return
         force = self.store.config["timers"]["force"]
         if not self.runner.idle:
@@ -180,12 +183,14 @@ class Scheduler:
             self.runner.log(f"timer {hhmm}: stopping the current run to start the task queue", "warn")
             await self.runner.stop()
             await self.runner.wait_idle()
-        self.runner.log(f"timer {hhmm}: starting the task queue")
-        await self._start_queue(hhmm)
+        await self._start_queue(hhmm, force)
 
-    async def _start_queue(self, hhmm: str) -> None:
+    async def _start_queue(self, hhmm: str, force: bool, lead: str = "") -> None:
+        """Start the queue for a timer. With `timers.force` the run closes the game and launches it again first, as the GUI's forced start does."""
+        action = "restarting the game, then starting the task queue" if force else "starting the task queue"
+        self.runner.log(f"timer {hhmm}: {lead}{action}")
         try:
-            await self.start_queue("timer")
+            await self.start_queue("timer", restart_game=force)
         except NothingScheduled as exc:
             self.runner.log(f"timer {hhmm}: {exc.message}", "warn")
         except ApiError as exc:
@@ -197,10 +202,9 @@ class Scheduler:
         hhmm, deadline = self.deferred
         if self.runner.idle:
             self.deferred = None
-            if await self._nothing_today(hhmm):
+            if await self._nothing_to_start(hhmm):
                 return
-            self.runner.log(f"timer {hhmm}: the update has ended; starting the task queue")
-            await self._start_queue(hhmm)
+            await self._start_queue(hhmm, self.store.config["timers"]["force"], "the update has ended; ")
         elif self.runner.kind != "update":
             # Another run started before this tick: the timer's ordinary busy rules apply.
             self.deferred = None

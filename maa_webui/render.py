@@ -90,11 +90,23 @@ def startup_entry() -> dict[str, Any]:
     return {"type": "StartUp", "params": {"start_game_enabled": True}}
 
 
-def render_queue(config: dict[str, Any], tasks: list[dict[str, Any]], fields: FieldMap | None = None) -> dict[str, Any]:
-    """tasks/run.json for a queue run: the enabled ones of `tasks` (the caller passes those scheduled for the game day) in order, plus CloseDown for `post_action: exit_game`. `weekdays` is never sent."""
-    entries = [task_entry(task, fields) for task in tasks if task.get("enabled")]
+def starts_game(task: dict[str, Any] | None) -> bool:
+    """A stored StartUp task that launches the game client."""
+    return task is not None and task["type"] == "StartUp" and (task.get("params") or {}).get("start_game_enabled") is True
+
+
+def render_queue(config: dict[str, Any], tasks: list[dict[str, Any]], fields: FieldMap | None = None, restart_game: bool = False) -> dict[str, Any]:
+    """tasks/run.json for a queue run: the enabled ones of `tasks` (the caller passes those scheduled for the game day) in order, plus CloseDown for `post_action: exit_game`. `weekdays` is never sent.
+    `restart_game` (a timed start with `timers.force`): CloseDown first, then StartUp with the client launched unless the first task already is one."""
+    enabled = [task for task in tasks if task.get("enabled")]
+    entries = [task_entry(task, fields) for task in enabled]
     if config["post_action"] == "exit_game" and not (entries and entries[-1]["type"] == "CloseDown"):
         entries.append({"type": "CloseDown", "params": {}})
+    if restart_game:
+        lead = [{"type": "CloseDown", "params": {}}]
+        if not starts_game(enabled[0] if enabled else None):
+            lead.append(startup_entry())
+        entries = lead + entries
     return {"client_type": config["client_type"], "tasks": entries}
 
 
