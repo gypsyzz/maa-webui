@@ -16,8 +16,33 @@ REPO_DIR = PACKAGE_DIR.parent
 DEFAULT_HOST = "127.0.0.1"
 DEFAULT_PORT = 3001
 DEFAULT_ACTIVITY_URL = "https://api.maa.plus/MaaAssistantArknights/api/gui/StageActivityV2.json"
+# The game's stage table (the Chinese server's), tried in this order for the drops MAA's data does not name (DESIGN 6.4).
+DEFAULT_STAGE_TABLE_URLS = (
+    "https://raw.githubusercontent.com/yuanyan3060/ArknightsGameResource/main/gamedata/excel/stage_table.json",
+    "https://raw.githubusercontent.com/Kengxxiao/ArknightsGameData/master/zh_CN/gamedata/excel/stage_table.json",
+)
 # Docker's own pattern for container names (a container ID matches it too).
 CONTAINER_NAME_RE = re.compile(r"^[a-zA-Z0-9][a-zA-Z0-9_.-]+$")
+
+
+def shared_cache_from(env: Mapping[str, str]) -> Path:
+    """The folder that every instance of this user shares (`$XDG_CACHE_HOME/maa-webui`, else `~/.cache/maa-webui`)."""
+    if env.get("MAA_WEBUI_SHARED_CACHE"):
+        return Path(env["MAA_WEBUI_SHARED_CACHE"]).expanduser().absolute()
+    xdg = env.get("XDG_CACHE_HOME") or ""
+    base = Path(xdg) if Path(xdg).is_absolute() else Path(env.get("HOME") or Path.home()) / ".cache"
+    return base / "maa-webui"
+
+
+def stage_table_urls_from(text: str | None) -> tuple[str, ...]:
+    """MAA_WEBUI_STAGE_TABLE_URLS: comma-separated http(s) URLs; unset: the defaults; empty: none (the feature is off)."""
+    if text is None:
+        return DEFAULT_STAGE_TABLE_URLS
+    urls = tuple(item.strip() for item in text.split(",") if item.strip())
+    for url in urls:
+        if not url.startswith(("https://", "http://")):
+            raise SystemExit(f"MAA_WEBUI_STAGE_TABLE_URLS: not an http(s) URL: {url!r}")
+    return urls
 
 
 def maa_cli_data_dir(env: Mapping[str, str]) -> Path:
@@ -115,6 +140,10 @@ class Settings:
     allowed_hosts: tuple[str, ...] = ()
     resource_dir: Path = Path("resource")
     activity_url: str = DEFAULT_ACTIVITY_URL
+    # The stage table's sources and the folder shared by the instances, for stage drops (DESIGN 6.4). from_env gives the
+    # defaults; built in code (the tests) there are none, so nothing is fetched and nothing outside the data folder is used.
+    stage_table_urls: tuple[str, ...] = ()
+    shared_cache: Path | None = None
     cc: str = "cc"
     # Shown in the tab title and the top bar, to tell instances apart (DESIGN 12.1). Empty: not shown.
     name: str = ""
@@ -168,6 +197,8 @@ class Settings:
             allowed_hosts=allowed,
             resource_dir=Path(resource).expanduser(),
             activity_url=env.get("MAA_WEBUI_ACTIVITY_URL") or DEFAULT_ACTIVITY_URL,
+            stage_table_urls=stage_table_urls_from(env.get("MAA_WEBUI_STAGE_TABLE_URLS")),
+            shared_cache=shared_cache_from(env),
             cc=env.get("CC") or "cc",
             name=(env.get("MAA_WEBUI_NAME") or "").strip(),
             container=container,

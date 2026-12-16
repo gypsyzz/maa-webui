@@ -214,7 +214,7 @@ class CommandResult:
         return (self.stderr or b"").decode("utf-8", "replace").strip()
 
 
-async def run_command(argv: list[str], timeout: float, env: dict[str, str] | None = None) -> CommandResult:
+async def run_command(argv: list[str], timeout: float, env: dict[str, str] | None = None, cwd: Path | None = None) -> CommandResult:
     """Run a short command without blocking the event loop; kill its process group on timeout."""
     try:
         proc = await asyncio.create_subprocess_exec(
@@ -223,6 +223,7 @@ async def run_command(argv: list[str], timeout: float, env: dict[str, str] | Non
             stdout=asyncio.subprocess.PIPE,
             stderr=asyncio.subprocess.PIPE,
             env=env,
+            cwd=cwd,
             start_new_session=True,
         )
     except OSError as exc:

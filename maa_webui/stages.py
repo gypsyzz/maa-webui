@@ -1,6 +1,7 @@
 """Fight stage suggestions (`options_from: stages`, DESIGN 6.4): the open event's stages from the activity file plus the
 catalog's permanent stages, each marked open or not on the current game day, as the GUI's StageManager does, with what
-they drop and how many of it are in the depot (9.4)."""
+they drop and how many of it are in the depot (9.4). Where MAA's data names no item, the game's stage table fills in
+(stagedrops.py)."""
 
 from __future__ import annotations
 
@@ -15,6 +16,7 @@ from typing import Any
 from .catalog import CatalogLoader
 from .niuza import MIN_TIME, ActivitySource, activity_block, activity_times, utc_iso
 from .resource import ResourceIndex
+from .stagedrops import CLIENT_TYPES, StageDrops
 from .updates import MaaInfo
 
 log = logging.getLogger("maa_webui.stages")
@@ -94,11 +96,13 @@ def resource_collection_open(block: dict[str, Any] | None, now: datetime) -> boo
 @dataclass(frozen=True)
 class DropData:
     """What the drops of the stage suggestions are made of: item names in both page languages (id -> {"zh", "en"}), the
-    resource's main drops (stage code -> item id) and the depot stock (id -> count; empty when nothing was scanned)."""
+    resource's main drops (stage code -> item id), the depot stock (id -> count; empty when nothing was scanned) and the
+    stage table's normal drops (stage code -> item ids; empty for client types other than Official and Bilibili)."""
 
     names: dict[str, dict[str, str]] = field(default_factory=dict)
     main: dict[str, str] = field(default_factory=dict)
     stock: dict[str, int] = field(default_factory=dict)
+    table: dict[str, list[str]] = field(default_factory=dict)
 
 
 def stage_code(value: str) -> str:
@@ -109,13 +113,25 @@ def _add_drops(result: dict[str, Any], events: dict[str, str], permanent: dict[s
     """Each entry's `drops`, groups of item ids as the GUI shows them: an event stage its activity's `Drop`, a permanent
     stage the catalog's `drops` (CA-5, chip stages), else the resource's one main drop. An event stage whose `Drop` is a
     text (代理1~9关, 每理智0.7玉) gets that as `drop_text`. Then `main_drops` for codes typed by hand and `items`, the
-    names and counts of every id."""
+    names and counts of every id.
+
+    The stage table only fills gaps: an event stage without drop groups (not `SSReopen-XX`) gets `table_drops`, its
+    normal drops, each an item of its own; `table_drops` at the top does the same for the codes typed by hand that MAA
+    has no main drop for. Ids without a name are left out, and so is an empty list."""
     used: set[str] = set()
+
+    def named(code: str) -> list[str]:
+        return [item for item in drops.table.get(code, []) if item in drops.names]
+
     for entry in result["options"]:
         if entry["kind"] == "event":
             drop = events.get(entry["value"], "")
             groups = [[drop]] if drop in drops.names else []
             entry["drop_text"] = "" if groups or _ITEM_ID_RE.fullmatch(drop) else drop
+            table = [] if groups or entry["value"].startswith("SSReopen-") else named(entry["value"])
+            if table:
+                entry["table_drops"] = table
+                used.update(table)
         else:
             groups = [list(group) for group in permanent.get(entry["value"], {}).get("drops", [])]
             main = drops.main.get(stage_code(entry["value"]))
@@ -125,7 +141,16 @@ def _add_drops(result: dict[str, Any], events: dict[str, str], permanent: dict[s
         used.update(item for group in groups for item in group)
     result["main_drops"] = {code: item for code, item in drops.main.items() if item in drops.names}
     used.update(result["main_drops"].values())
+    listed = {entry["value"] for entry in result["options"]}
+    result["table_drops"] = {code: items for code in sorted(drops.table) if code not in result["main_drops"] and code not in listed and (items := named(code))}
+    used.update(item for items in result["table_drops"].values() for item in items)
     result["items"] = {item: {"name": drops.names.get(item, {}), "count": drops.stock.get(item)} for item in sorted(used)}
+
+
+def table_gaps(result: dict[str, Any], table: dict[str, list[str]]) -> list[str]:
+    """Usable event stages (not `SSReopen-XX`) that MAA's data names no item for and the stage table does not list: the
+    reason to fetch the table again."""
+    return [entry["value"] for entry in result["options"] if entry["kind"] == "event" and entry["usable"] and not entry["drops"] and not entry["value"].startswith("SSReopen-") and entry["value"] not in table]
 
 
 def stage_options(permanent: list[dict[str, Any]], data: Any, client_type: str, now: datetime, task_names: frozenset[str], core_version: str, drops: DropData | None = None) -> dict[str, Any]:
@@ -188,9 +213,9 @@ def stage_options(permanent: list[dict[str, Any]], data: Any, client_type: str, 
 
 class StageSource:
     """Gathers the inputs of `stage_options`: catalog, the activity file (the same cache as 牛杂), resource task names,
-    the MaaCore version, item names, main drops and the depot stock."""
+    the MaaCore version, item names, main drops, the depot stock and the stage table's drops (Official and Bilibili)."""
 
-    def __init__(self, catalog: CatalogLoader, activity: ActivitySource, resource: ResourceIndex, maa: MaaInfo, client_type: Callable[[], str], clock: Callable[[], datetime] | None = None, stock: Callable[[], dict[str, int]] | None = None) -> None:
+    def __init__(self, catalog: CatalogLoader, activity: ActivitySource, resource: ResourceIndex, maa: MaaInfo, client_type: Callable[[], str], clock: Callable[[], datetime] | None = None, stock: Callable[[], dict[str, int]] | None = None, stage_drops: StageDrops | None = None) -> None:
         self.catalog = catalog
         self.activity = activity
         self.resource = resource
@@ -198,13 +223,15 @@ class StageSource:
         self.client_type = client_type
         self.clock = clock or (lambda: datetime.now(UTC))
         self.stock = stock or dict
+        self.stage_drops = stage_drops
 
-    def _drop_data(self, stock: dict[str, int]) -> DropData:
+    def _drop_data(self, stock: dict[str, int], client: str) -> DropData:
         """Item names of the page's two languages: Chinese from the base resource, English from the YoStarEN one."""
         zh, _ = self.resource.item_index_sync("Official")
         en, _ = self.resource.item_index_sync("YoStarEN")
         names = {item: {lang: name for lang, name in (("zh", zh.get(item)), ("en", en.get(item))) if name} for item in zh.keys() | en.keys()}
-        return DropData(names, self.resource.main_drops_sync(), stock)
+        table = self.stage_drops.table() if self.stage_drops is not None and client in CLIENT_TYPES else {}
+        return DropData(names, self.resource.main_drops_sync(), stock, table)
 
     async def options(self) -> dict[str, Any]:
         catalog = await self.catalog.get()
@@ -215,12 +242,16 @@ class StageSource:
             log.exception("cannot scan the resource tasks")
             names = frozenset()
         core = (await self.maa.versions()).get("maa_core", "")
+        client = self.client_type()
         try:
-            drops = await asyncio.to_thread(self._drop_data, dict(self.stock()))
+            drops = await asyncio.to_thread(self._drop_data, dict(self.stock()), client)
         except Exception:
             log.exception("cannot read the item index or the stage drops")
             drops = DropData(stock=dict(self.stock()))
-        result = stage_options(catalog.stages, data, self.client_type(), self.clock(), names, core, drops)
+        result = stage_options(catalog.stages, data, client, self.clock(), names, core, drops)
+        if self.stage_drops is not None and client in CLIENT_TYPES:
+            # In the background, never holding up this answer; open pages hear of a new extract on the event stream.
+            self.stage_drops.want(table_gaps(result, drops.table))
         result.update({"fetched_at": utc_iso(fetched_at), "source": source})
         if error:
             result["error"] = error

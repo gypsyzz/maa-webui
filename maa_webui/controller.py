@@ -23,6 +23,7 @@ from .runner import Busy, Runner
 from .scheduler import Scheduler
 from .screenshot import Screenshots
 from .settings import Settings
+from .stagedrops import StageDrops
 from .stages import StageSource
 from .store import Store
 from .synthesis import READINGS_ENV, HookUnavailable, SynthesisHook, synthesis_count, task_file
@@ -60,7 +61,10 @@ class Controller:
         # The depot stock (DESIGN 9.4), from maa's output; a change is announced on the event stream for the open pages.
         self.depot = Depot(self.paths.depot_json, self.resource, lambda: self.store.config["client_type"], lambda: self.runner.notify("depot", {}), lambda text: self.runner.log(text, "warn"))
         self.runner.on_child_line.append(self.depot.line)
-        self.stages = StageSource(self.catalog, self.activity, self.resource, self.maa, lambda: self.store.config["client_type"], stock=lambda: self.depot.items)
+        # The stage table's drops (DESIGN 6.4), in a folder shared with every other instance of this user; a new extract
+        # fetched here is announced on the event stream, like a changed stock.
+        self.stage_drops = StageDrops(settings.stage_table_urls, settings.shared_cache, on_new=lambda: self.runner.notify("stages", {}))
+        self.stages = StageSource(self.catalog, self.activity, self.resource, self.maa, lambda: self.store.config["client_type"], stock=lambda: self.depot.items, stage_drops=self.stage_drops)
         self.adb = Adb(settings)
         self.screenshots = Screenshots(self.adb)
         # The device's Docker container (DESIGN 9.2); not configured without MAA_WEBUI_CONTAINER.
@@ -104,6 +108,7 @@ class Controller:
         return warnings + ([depot] if depot else []), self.scheduler.load_state()
 
     async def shutdown(self) -> None:
+        await self.stage_drops.close()
         await self.scheduler.stop()
         await self.runner.shutdown()
         await self.depot.flush()

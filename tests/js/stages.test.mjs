@@ -6,7 +6,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 
 import {initI18n} from "../../maa_webui/static/js/i18n.js";
-import {EVENT_CODE_RE, dropLine, stageDrops, stageNote, stockText, visibleStages} from "../../maa_webui/static/js/stages.js";
+import {EVENT_CODE_RE, dropLine, dropParts, dropStock, stageDrops, stageNote, stockText, tableDrops, visibleStages} from "../../maa_webui/static/js/stages.js";
 import {matchRows} from "../../maa_webui/static/js/suggest.js";
 
 const label = (text) => ({zh: text, en: text});
@@ -188,4 +188,107 @@ test("dropdown filter: value and description, never the stock number", () => {
   assert.deepEqual(matchRows(rows, "芯片").map((row) => row.value), ["PR-A-1"]);
   assert.deepEqual(matchRows(rows, "12").map((row) => row.value), []);
   assert.deepEqual(matchRows(rows, " 1-7 ").map((row) => row.value), ["1-7"]);
+});
+
+// The game's stage table (DESIGN 6.4) where MAA's data names no item: separate items, each with its own count.
+const withTable = {
+  ...withDrops,
+  options: [
+    ...withDrops.options.filter((entry) => entry.value !== "UR-3"), // UR-3 is typed by hand here
+    event("UR-5", {drops: [], drop_text: "每理智0.7玉", table_drops: ["30012", "30022"]}),
+    event("UR-6", {drops: [], drop_text: "", table_drops: ["30022", "30052"]}),
+    event("UR-2", {drops: [], drop_text: "", table_drops: ["31013", "99999"]}),
+    event("UR-9", {drops: [["30073"]], drop_text: "", table_drops: ["30012"]}), // never sent so; MAA's item still wins
+    // 玉 is made from 固源岩 (30012) and 装置 (30062): a text about 玉 goes into the first one's bracket.
+    event("JD-1", {drops: [], drop_text: "每理智0.7玉", table_drops: ["30022", "30012"]}),
+    event("JD-2", {drops: [], drop_text: "搓玉效率0.69", table_drops: ["30022", "30062", "30052", "30012"]}),
+    event("JD-3", {drops: [], drop_text: "每理智0.7玉", table_drops: ["30052", "30062"]}),
+    event("JD-4", {drops: [], drop_text: "每理智0.7玉", table_drops: ["30022", "30052"]}),
+    event("JD-5", {drops: [], drop_text: "代理1~9关", table_drops: ["30022", "30012"]}),
+  ],
+  table_drops: {"UR-3": ["30022", "30052"], "UR-1": ["30052"], "4-10": ["30012"], "XX-2": ["99999"]},
+  items: {
+    ...withDrops.items,
+    30012: {name: name("固源岩", "Orirock Cube"), count: 540},
+    30022: {name: name("糖", "Sugar"), count: 2885},
+    30052: {name: {zh: "酮凝集"}, count: null},
+    30062: {name: name("装置", "Device"), count: null},
+    99999: {name: {}, count: 3},
+  },
+};
+
+test("drop line from the stage table: each item with its count, the event's text", () => {
+  initI18n(strings, "zh");
+  assert.equal(dropLine(withTable, "UR-5"), "UR-5: 固源岩 (库存 540，每理智0.7玉) / 糖 (库存 2885)");
+  assert.equal(dropLine(withTable, "UR-6"), "UR-6: 糖 (库存 2885) / 酮凝集 (库存 --)");
+  assert.equal(dropLine(withTable, "UR-2"), "UR-2: 凝胶"); // no count known: no brackets; an id without a name is left out
+  // Typed by hand: the top-level map, as for main_drops; nothing but table items and no text: no " · ".
+  assert.equal(dropLine(withTable, "UR-3"), "UR-3: 糖 (库存 2885) / 酮凝集 (库存 --)");
+  assert.equal(dropLine(withTable, "UR-1"), "UR-1: 酮凝集");
+  assert.equal(dropLine(withTable, "UR-1-HARD"), "UR-1-HARD: 酮凝集");
+  initI18n(strings, "en");
+  assert.equal(dropLine(withTable, "UR-5"), "UR-5: Orirock Cube (Inv: 540, 每理智0.7玉) / Sugar (Inv: 2885)");
+  assert.equal(dropLine(withTable, "UR-3"), "UR-3: Sugar (Inv: 2885) / 酮凝集 (Inv: --)");
+  initI18n(strings, "zh");
+});
+
+test("a text about 玉 goes with what 玉 is made from: those items first, the text in the first one's bracket", () => {
+  initI18n(strings, "zh");
+  assert.equal(dropLine(withTable, "JD-1"), "JD-1: 固源岩 (库存 540，每理智0.7玉) / 糖 (库存 2885)");
+  // 装置 and 固源岩 first, in the table's order; the text with the first, also when its count is not known.
+  assert.equal(dropLine(withTable, "JD-2"), "JD-2: 装置 (库存 --，搓玉效率0.69) / 固源岩 (库存 540) / 糖 (库存 2885) / 酮凝集 (库存 --)");
+  assert.equal(dropLine(withTable, "JD-3"), "JD-3: 装置 (每理智0.7玉) / 酮凝集"); // no count known at all
+  // A text about 玉 without either item, and any other text: at the end, as before.
+  assert.equal(dropLine(withTable, "JD-4"), "JD-4: 糖 (库存 2885) / 酮凝集 (库存 --) · 每理智0.7玉");
+  assert.equal(dropLine(withTable, "JD-5"), "JD-5: 糖 (库存 2885) / 固源岩 (库存 540) · 代理1~9关");
+  initI18n(strings, "en");
+  assert.equal(dropLine(withTable, "JD-2"), "JD-2: Device (Inv: --, 搓玉效率0.69) / Orirock Cube (Inv: 540) / Sugar (Inv: 2885) / 酮凝集 (Inv: --)");
+  assert.equal(dropLine(withTable, "JD-3"), "JD-3: Device (每理智0.7玉) / 酮凝集");
+  initI18n(strings, "zh");
+  // The row's numbers in the line's order.
+  assert.equal(dropStock(withTable, "JD-1"), "540 / 2885");
+  assert.equal(dropStock(withTable, "JD-2"), "-- / 540 / 2885 / --");
+  assert.equal(dropStock(withTable, "JD-3"), "");
+  assert.equal(dropStock(withTable, "JD-5"), "2885 / 540");
+  // tableDrops keeps the table's order; a text about 玉 without table items stays as it was.
+  assert.deepEqual(tableDrops(withTable, "JD-1").map((item) => item.id), ["30022", "30012"]);
+  assert.equal(dropLine(withTable, "UR-4"), "UR-4: 搓玉效率0.69");
+});
+
+test("MAA's data wins over the stage table; the chip groups stay as they are", () => {
+  initI18n(strings, "zh");
+  assert.equal(dropLine(withTable, "UR-9"), "UR-9: 扭转醇 (库存 12)");
+  assert.equal(dropLine(withTable, "4-10"), "4-10: 全新装置 (库存 1234)"); // a main drop of MAA's resource
+  assert.equal(dropLine(withTable, "PR-A-1"), "PR-A-1/2: 奶&盾芯片 (库存 5&-- / 2&7 / --&1)");
+  assert.equal(dropLine(withTable, "CE-6"), "CE-6: 龙门币");
+  assert.equal(dropLine(withTable, "UR-4"), "UR-4: 搓玉效率0.69");
+  for (const value of ["", "XX-2", "ZZ-9", "__proto__", "constructor", "toString"]) assert.equal(dropLine(withTable, value), null, value);
+  assert.deepEqual(tableDrops(withTable, "UR-3"), [
+    {id: "30022", name: {zh: "糖", en: "Sugar"}, count: 2885},
+    {id: "30052", name: {zh: "酮凝集"}, count: null},
+  ]);
+  assert.deepEqual(tableDrops({...withTable, table_drops: undefined}, "UR-3"), []);
+  assert.deepEqual(tableDrops(null, "UR-3"), []);
+});
+
+test("row numbers: the line's bracket, or the stage table's counts joined like groups", () => {
+  assert.equal(dropStock(withTable, "UR-5"), "540 / 2885");
+  assert.equal(dropStock(withTable, "UR-6"), "2885 / --");
+  assert.equal(dropStock(withTable, "UR-2"), "");
+  assert.equal(dropStock(withTable, "UR-9"), "12");
+  assert.equal(dropStock(withTable, "PR-A-1"), "5&-- / 2&7 / --&1");
+  assert.equal(dropStock(withTable, "CE-6"), "");
+  assert.equal(dropStock(withDrops, "UR-8"), "12");
+});
+
+test("line parts: kept whole where a narrow screen wraps the line, joined they are the line", () => {
+  initI18n(strings, "en");
+  assert.deepEqual(dropParts(withTable, "UR-5"), ["UR-5: Orirock Cube (Inv: 540, 每理智0.7玉) /", "Sugar (Inv: 2885)"]);
+  assert.deepEqual(dropParts(withTable, "JD-4"), ["JD-4: Sugar (Inv: 2885) /", "酮凝集 (Inv: --) ·", "每理智0.7玉"]);
+  assert.deepEqual(dropParts(withTable, "UR-3"), ["UR-3: Sugar (Inv: 2885) /", "酮凝集 (Inv: --)"]);
+  assert.deepEqual(dropParts(withTable, "PR-A-1"), ["PR-A-1/2: Med&Def Chip (Inv: 5&-- / 2&7 / --&1)"]);
+  assert.deepEqual(dropParts(withTable, "UR-4"), ["UR-4: 搓玉效率0.69"]);
+  assert.equal(dropParts(withTable, ""), null);
+  for (const value of ["UR-5", "UR-6", "UR-3", "UR-9", "JD-2", "JD-4", "PR-A-1", "CE-6", "4-10", "ZZ-9"]) assert.equal(dropLine(withTable, value), dropParts(withTable, value)?.join(" ") ?? null, value);
+  initI18n(strings, "zh");
 });

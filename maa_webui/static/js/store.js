@@ -142,8 +142,9 @@ export function optionsFrom(source) {
   return optionsDoc(source).then((doc) => (Array.isArray(doc.options) ? doc.options : []));
 }
 
-// Drop a cached source, so that the forms showing it fetch it again: `stages` after the client type was saved and when
-// the depot stock has changed (an event on the log stream, DESIGN 9.4), `operators` after an update run (main.js).
+// Drop a cached source, so that the forms showing it fetch it again: `stages` after the client type was saved, when the
+// depot stock has changed (an event on the log stream, DESIGN 9.4) and when the stage table's drops have arrived (6.4),
+// `operators` after an update run (main.js).
 export function refreshOptions(source) {
   optionCache.delete(source);
   optionEvents.emit("stale", source);

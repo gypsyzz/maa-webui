@@ -1037,6 +1037,11 @@ details.help[open] .help-preview {
   overflow-wrap: anywhere;
 }
 
+/* A part of that line (one item of the stage table, the event's text): it wraps inside only when it is wider than the field. */
+.field-drops .drop-part {
+  display: inline-block;
+}
+
 .field-extra {
   justify-self: start;
 }

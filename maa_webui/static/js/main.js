@@ -45,8 +45,9 @@ async function boot() {
 
   const logStore = new LogStore((run) => runState.setRun(run));
   logStore.onEnabled = () => runState.refresh().catch(() => {});
-  // New stock numbers for the stage field after a depot scan or a battle.
+  // New stock numbers for the stage field after a depot scan or a battle, and new drops from the stage table.
   logStore.onDepot = () => refreshOptions("stages");
+  logStore.onStages = () => refreshOptions("stages");
   let streamLost = false;
   logStore.statusListeners.add((connected) => {
     runState.streamConnected = connected;

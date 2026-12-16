@@ -14,7 +14,7 @@ One instance manages one device.
 
 - **Farming (一键长草):** the task list (enable, drag to reorder, add, rename, duplicate, delete, import a maa-cli task file), a settings form for every task type that mirrors the GUI (General / Advanced), a weekly schedule on Combat, Base, Depot and Operator tasks (Link Start! and timers run them only on the ticked days, in game time with the day changing at 4:00), a live log and a device screenshot.
 - **Stock crafting (库存合成):** a task of the farming list that scans the depot, then crafts in the workshop every item of the ticked groups (all gold, all purple, 技巧概要·卷3, 卷2) up to the group's target, skipping items at or above it and crafting short ingredients on the way, and makes dual chips in a factory when that box is ticked (see below).
-- **Stage drops and stock:** like the GUI, the Combat stage field shows what a stage drops and how many are in the depot, from this instance's last Depot scan plus the drops of every battle since.
+- **Stage drops and stock:** like the GUI, the Combat stage field shows what a stage drops and how many are in the depot, from this instance's last Depot scan plus the drops of every battle since. For stages whose drop MAA's data does not name as an item (an event stage with only `每理智0.7玉`), the Official and Bilibili clients also look at the game's stage table and show its normal drops: `UR-5: Orirock Cube (Inv: 540, 每理智0.7玉) / Sugar (Inv: 2885)` (a note about 玉 goes with 固源岩 or 装置, which 玉 is made from).
 - **Mini-games (牛杂):** event shop, green and yellow certificate shops, Reclamation Algorithm shop, auto raise potential, missing material synthesis, Phantom crown reroll, Hidden Front, Reclamation Algorithm, Stronghold Protocol, plus the current event's mini-games fetched from the MAA API.
 - **Settings:** connection, game (client type), timers (8 slots), performance, updates (maa-cli, MaaCore, resources; optionally automatic at a set interval, off by default), UI language (中文 / English).
 
@@ -55,6 +55,8 @@ Machine-specific settings go into `local.env` (not committed). Restart the servi
 | `MAA_WEBUI_ADB_BIN` | `adb` | adb used for screenshots and the connection test |
 | `MAA_WEBUI_RESOURCE_DIR` | `resource` in maa-cli's data directory | installed MAA resource, read-only |
 | `MAA_WEBUI_ACTIVITY_URL` | `StageActivityV2.json` on the MAA API | current-event list |
+| `MAA_WEBUI_STAGE_TABLE_URLS` | `stage_table.json` of two game data repositories on GitHub | the game's stage table (for stage drops), comma-separated, tried in order; empty: not used |
+| `MAA_WEBUI_SHARED_CACHE` | `~/.cache/maa-webui` (or `$XDG_CACHE_HOME/maa-webui`) | cache folder shared by all instances of the user |
 | `MAA_WEBUI_NAME` | empty | instance name shown in the tab title and the top bar |
 | `MAA_WEBUI_SLUG` | `main` | the main instance's path behind the gateway, `/main/` (see below) |
 | `MAA_WEBUI_CONTAINER` | empty | the device's Docker container (see "Device in a Docker container" below) |
@@ -129,7 +131,7 @@ scripts/scrcpy.sh second --install-launcher   # add a launcher to the applicatio
 ```
 
 It reads the address and adb from the instance's settings, starts the container if it is off and waits until Android has booted (whatever the page's container options say), then opens `scrcpy` with the instance name as window title. It needs `scrcpy` and a desktop session. Arguments after `--` go to scrcpy unchanged. It never stops the container, and an open window does not hold off a stop the page has planned, as on Windows.
-- Network: apart from maa-cli's own updates, the web service requests exactly one URL, the current-event list in the table above. With automatic updates switched on, maa-cli contacts its update servers (maa-cli, MaaCore and the resource) on that schedule by itself; the option is off by default.
+- Network: apart from maa-cli's own updates, the web service requests only the URLs in the table above: the current-event list and, for the Official and Bilibili clients when the open event has stages whose drop MAA's data does not name, the game's stage table. That file (about 20 MB, 0.8 MB compressed) is downloaded by a short-lived child process that keeps only a summary of the drops, shared by all instances; after a download that failed or did not find the stages, the next attempt waits 6 hours. With automatic updates switched on, maa-cli contacts its update servers (maa-cli, MaaCore and the resource) on that schedule by itself; the option is off by default.
 
 ### Number to craft (合成数量) of missing material synthesis
 
@@ -163,6 +165,8 @@ data/
   bin/maa              maa-cli, only when the install script downloaded it
   lib/                 the library of the number to craft and stock crafting (built)
 ```
+
+All instances of the user also share `~/.cache/maa-webui/` (`MAA_WEBUI_SHARED_CACHE`): `stage_drops.json`, the stage drops taken from the game's stage table, `stage_drops_attempt.json`, when it was last fetched and how that went, and `stage_drops.lock`, so that one instance downloads at a time.
 
 MaaCore and the resources live in maa-cli's default data directory and are shared with anything else on the machine that uses maa-cli.
 

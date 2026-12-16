@@ -44,6 +44,8 @@ export class LogStore {
     source.addEventListener("enabled", () => this.onEnabled && this.onEnabled());
     // The depot stock changed (DESIGN 9.4): a scan has completed or a battle has dropped something.
     source.addEventListener("depot", () => this.onDepot && this.onDepot());
+    // The stage table's drops have arrived (DESIGN 6.4).
+    source.addEventListener("stages", () => this.onStages && this.onStages());
     source.addEventListener("open", () => this.setConnected(true));
     source.addEventListener("error", () => {
       // Reconnect ourselves (with backoff and `after`) instead of relying on the browser's fixed retry.

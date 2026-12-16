@@ -215,6 +215,9 @@ class TempDirMixin:
             "resource_dir": make_resource(tmp / "resource"),
             "catalog_dir": make_catalog(tmp / "catalog"),
             "activity_url": "http://127.0.0.1:9/StageActivityV2.json",
+            # No stage table sources (DESIGN 6.4) unless a test names its own, and never the user's cache folder.
+            "stage_table_urls": (),
+            "shared_cache": tmp / "shared",
             "stop_timeout": 2.0,
             "scheduler_interval": 3600.0,
             "start_scheduler": False,

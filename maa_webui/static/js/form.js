@@ -8,7 +8,7 @@ import {L, formatTime, lang, t, weekdayName} from "./i18n.js";
 import {operPlansControl} from "./operfield.js";
 import {jsonEqual} from "./paths.js";
 import {enumIndex, fieldMap, fieldValue, fieldVisible, formatFieldText, orderedRows, orderedValue, parseFieldText, toggleMulti, writeField} from "./schema.js";
-import {dropLine, stageDrops, stageNote, stockText, visibleStages} from "./stages.js";
+import {dropParts, dropStock, stageNote, visibleStages} from "./stages.js";
 import {config, optionEvents, optionsDoc, optionsFrom} from "./store.js";
 import {suggestList} from "./suggest.js";
 
@@ -80,8 +80,8 @@ function noteText(value, note) {
 // what it drops at the end of its row, the checkbox that switches it (a UI setting in config.json, never a task
 // param), the line with what the value drops and how many are in stock, and a note when the value will not work today.
 // The note is a warning only. The source is fetched again (when stale, see store.js) whenever the input gets focus, at
-// once when the client type changes, since the form stays open while another view is shown, and when the stock has
-// changed. Returns the list and its arrow for the input's container plus the rows that go under it.
+// once when the client type changes, since the form stays open while another view is shown, and when the stock or the
+// stage table's drops have changed. Returns the list and its arrow for the input's container plus the rows that go under it.
 function stageControls(field, input) {
   const drops = h("p", {class: "field-drops", hidden: true});
   const note = h("p", {class: "field-note", hidden: true, attrs: {"aria-live": "polite"}});
@@ -97,15 +97,16 @@ function stageControls(field, input) {
       seen.add(value);
       result.push({value, text: text !== value ? text : "", end: stock, endTitle: stock ? `${t("stages.inventory")} ${stock}` : ""});
     };
-    for (const entry of visibleStages(doc, box.checked)) add(entry.value, stageText(entry), stockText(stageDrops(doc, entry.value)));
+    for (const entry of visibleStages(doc, box.checked)) add(entry.value, stageText(entry), dropStock(doc, entry.value));
     for (const option of field.options || []) add(rawText(option.value), optionLabel(option), "");
     return result;
   };
   const suggest = suggestList(input, rows);
   const renderNote = () => {
-    const line = dropLine(doc, input.value);
-    drops.hidden = !line;
-    drops.textContent = line || "";
+    // Each part of the line is kept whole where it wraps, so a narrow screen breaks it between items.
+    const parts = dropParts(doc, input.value) || [];
+    drops.hidden = !parts.length;
+    drops.replaceChildren(...parts.flatMap((part, index) => [...(index ? [" "] : []), h("span", {class: "drop-part", text: part})]));
     const found = stageNote(doc, input.value);
     note.hidden = !found;
     note.textContent = found ? noteText(input.value, found) : "";
