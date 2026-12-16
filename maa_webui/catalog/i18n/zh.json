@@ -197,7 +197,7 @@
   "shot.back_title": "向设备发送返回键",
   "shot.hint_running": "任务运行中，点击截图不会发送到设备。",
   "shot.hint_stale": "截图已过期，已重新截图；请在新截图上再点一次。",
-  "shot.container_off": "设备的容器未运行",
+  "shot.container_off": "设备未运行",
   "shot.empty": "点击刷新获取截图",
   "shot.title": "截图",
   "update.help": "更新通过 maa-cli 执行，输出显示在下方；有任务运行时不可用。",

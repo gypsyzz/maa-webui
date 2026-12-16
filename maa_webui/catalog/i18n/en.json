@@ -197,7 +197,7 @@
   "shot.back_title": "Send the back key to the device",
   "shot.hint_running": "A task is running; clicks on the picture are not sent to the device.",
   "shot.hint_stale": "The picture was old and has been refreshed; tap again on the new one.",
-  "shot.container_off": "The device's container is not running",
+  "shot.container_off": "Device not running",
   "shot.empty": "Press refresh to take a screenshot",
   "shot.title": "Screenshot",
   "update.help": "Updates run through maa-cli and their output appears below. Not available while a run is active.",
