@@ -1,6 +1,6 @@
 {
   "MaaWebuiSynthesisLoaded": {
-    "doc": "maa-webui 合成数量: tells the preloaded hook that this file is loaded (an unknown task would crash read_number)",
+    "doc": "maa-webui 合成数量 and 库存合成: tells the preloaded hook that this file is loaded (an unknown task would crash read_number)",
     "algorithm": "JustReturn",
     "action": "DoNothing",
     "preDelay": 0,
@@ -39,5 +39,263 @@
     "preDelay": 0,
     "postDelay": 400,
     "next": []
+  },
+  "MaaWebuiStockNever": {
+    "doc": "库存合成: the Stop test. It can never match (no score reaches the threshold), so only after Stop does MaaCore answer true for it",
+    "template": "ProcessingIncrease.png",
+    "roi": [1008, 224, 133, 127],
+    "templThreshold": 2.0
+  },
+  "MaaWebuiStockBaseView": {
+    "doc": "库存合成: the base view, by its 进驻总览 button (as MaaCore's InfrastEnteredFlag); the only proof that the base view is reached",
+    "template": "InfrastOverview.png",
+    "templThreshold": 0.95,
+    "roi": [0, 100, 300, 150]
+  },
+  "MaaWebuiStockBack": {
+    "doc": "库存合成: the back arrow at the top left: one level up (a recipe page, a facility, a wrong facility); the navigation bar's 基建 would stop at the facility's own view",
+    "template": ["Return.png", "Return-White.png"],
+    "templThreshold": [0.8, 0.8],
+    "roi": [0, 0, 180, 80],
+    "action": "ClickSelf",
+    "postDelay": 2000
+  },
+  "MaaWebuiStockRecipePage": {
+    "doc": "库存合成: a recipe page of the workshop, by its + button (the template of MiniGame@MaterialSynthesis@Increase, no text). A task with a base task or a prefix does not inherit the base's implicit template name, so every template here is named",
+    "template": "ProcessingIncrease.png",
+    "roi": [1008, 224, 133, 127]
+  },
+  "MaaWebuiStockWorkshopFlag": {
+    "doc": "库存合成: the workshop's title flag (ProcessingFlag.png as MiniGame@MaterialSynthesis@Workshop): about 0.95 on its recipe pages, 0.79 on its facility view, 0.62 on a factory's",
+    "template": "ProcessingFlag.png",
+    "roi": [329, 0, 225, 113],
+    "templThreshold": 0.72
+  },
+  "MaaWebuiStock@InfrastNotification": {
+    "doc": "库存合成: MaaCore's InfrastBegin chain under this prefix ends on the base view, without opening the notifications",
+    "template": "InfrastNotification.png",
+    "roi": [1100, 0, 180, 300],
+    "action": "DoNothing",
+    "postDelay": 3000,
+    "next": []
+  },
+  "MaaWebuiStock@InfrastEnteredFlag": {
+    "doc": "库存合成: as above; the wait lets the base view settle before its tiles are tapped",
+    "template": "InfrastOverview.png",
+    "templThreshold": 0.95,
+    "roi": [0, 100, 300, 150],
+    "action": "DoNothing",
+    "postDelay": 3000,
+    "next": []
+  },
+  "MaaWebuiStockBaseSwipe": {
+    "doc": "库存合成: MaaCore's swipe to the right of the base view (InfrastSwipeToRightOfMainUi), where the workshop is",
+    "algorithm": "JustReturn",
+    "action": "Swipe",
+    "specificRect": [1080, 4, 1, 1],
+    "rectMove": [650, 4, 1, 1],
+    "specialParams": [200, 1, 37, 1],
+    "postDelay": 500,
+    "next": []
+  },
+  "MaaWebuiStockProcessingTile": {
+    "doc": "库存合成: the workshop's tile, found by MaaCore's own templates after the swipe to the right (never a fixed position: the base view keeps the scroll it had when a facility was left)",
+    "template": ["InfrastProcessing.png", "InfrastProcessingMini.png"],
+    "templThreshold": [0.95, 0.95],
+    "maskRange": [1, 255],
+    "roi": [0, 94, 1280, 586],
+    "action": "ClickSelf",
+    "postDelay": 3500,
+    "next": []
+  },
+  "MaaWebuiStockProcessButton": {
+    "doc": "库存合成: the bottom left button of the workshop's facility view, which opens a recipe page",
+    "algorithm": "JustReturn",
+    "action": "ClickRect",
+    "specificRect": [245, 615, 30, 30],
+    "postDelay": 2500,
+    "next": []
+  },
+  "MaaWebuiStockOpenList": {
+    "doc": "库存合成: the centre hexagon of a recipe page opens the list of recipes, always on 基建材料",
+    "algorithm": "JustReturn",
+    "action": "ClickRect",
+    "specificRect": [596, 465, 30, 30],
+    "postDelay": 2000,
+    "next": []
+  },
+  "MaaWebuiStockCategoryBase": {
+    "doc": "库存合成: the list's first category tab, to start a category again from the top",
+    "algorithm": "JustReturn",
+    "action": "ClickRect",
+    "specificRect": [105, 113, 30, 30],
+    "postDelay": 1200,
+    "next": []
+  },
+  "MaaWebuiStockCategoryElite": {
+    "doc": "库存合成: the 精英材料 tab (gold and purple)",
+    "algorithm": "JustReturn",
+    "action": "ClickRect",
+    "specificRect": [105, 209, 30, 30],
+    "postDelay": 1200,
+    "next": []
+  },
+  "MaaWebuiStockCategorySkill": {
+    "doc": "库存合成: the 技巧概要 tab",
+    "algorithm": "JustReturn",
+    "action": "ClickRect",
+    "specificRect": [105, 302, 30, 30],
+    "postDelay": 1200,
+    "next": []
+  },
+  "MaaWebuiStockListSwipe": {
+    "doc": "库存合成: the list up, 350 px in 200 ms, then MaaCore's extra swipe to the left (direction 3), which stops the fling: 290 to 330 px a swipe on the device, less than the names' region (about 480 px)",
+    "algorithm": "JustReturn",
+    "action": "Swipe",
+    "specificRect": [660, 550, 1, 1],
+    "rectMove": [660, 200, 1, 1],
+    "specialParams": [200, 3, 37, 1],
+    "postDelay": 1200,
+    "next": []
+  },
+  "MaaWebuiStockBaseSwipeLeft": {
+    "doc": "库存合成 双芯片: the base view to its left side, where the factories are (MaaCore's swipe at the top edge, the other way)",
+    "algorithm": "JustReturn",
+    "action": "Swipe",
+    "specificRect": [200, 4, 1, 1],
+    "rectMove": [630, 4, 1, 1],
+    "specialParams": [200, 1, 37, 1],
+    "postDelay": 500,
+    "next": []
+  },
+  "MaaWebuiStockMfgTile": {
+    "doc": "库存合成 双芯片: a factory's tile by its colour stripe (MaaCore's InfrastMfg); the tap goes right of the stripe, onto the tile",
+    "template": "PureColorMfg.png",
+    "method": "RGBCount",
+    "pureColor": true,
+    "colorScales": [
+      [[225, 174, 0], [255, 234, 30]],
+      [[225, 174, 40], [255, 234, 100]]
+    ],
+    "templThreshold": 0.95,
+    "roi": [0, 200, 820, 520],
+    "action": "ClickSelf",
+    "rectMove": [40, 20, 60, 30],
+    "postDelay": 3500,
+    "next": []
+  },
+  "MaaWebuiStockMfgTileMini": {
+    "doc": "库存合成 双芯片: the same with MaaCore's smaller stripe (InfrastMfgMini), when the first does not match",
+    "template": "PureColorMfgMini.png",
+    "method": "RGBCount",
+    "pureColor": true,
+    "colorScales": [
+      [[225, 174, 0], [255, 234, 30]],
+      [[225, 174, 40], [255, 234, 100]]
+    ],
+    "templThreshold": 0.95,
+    "roi": [0, 240, 640, 400],
+    "action": "ClickSelf",
+    "rectMove": [40, 10, 60, 30],
+    "postDelay": 3500,
+    "next": []
+  },
+  "MaaWebuiStockMfgPage": {
+    "doc": "库存合成 双芯片: a factory's production page, by its facility list tab (as MaaCore's OperProgress@MfgPage)",
+    "template": "FacilityListTabMfg.png",
+    "maskRange": [1, 255],
+    "roi": [0, 0, 250, 720],
+    "postDelay": 300
+  },
+  "MaaWebuiStockMfgProductPureGold": {
+    "doc": "库存合成 双芯片: the line makes 赤金 (the flag MaaCore's record_factory_state looks for)",
+    "template": "InfrastMfgPureGoldFlag.png",
+    "templThreshold": 0.8,
+    "roi": [1030, 220, 190, 65]
+  },
+  "MaaWebuiStockMfgProductBattleRecord": {
+    "doc": "库存合成 双芯片: the line makes 作战记录",
+    "template": "InfrastMfgDogFoodFlag.png",
+    "templThreshold": 0.8,
+    "roi": [1030, 220, 190, 65]
+  },
+  "MaaWebuiStockMfgProductOriginiumShard": {
+    "doc": "库存合成 双芯片: the line makes 源石碎片",
+    "template": "InfrastMfgOriginStoneFlag.png",
+    "templThreshold": 0.8,
+    "roi": [1030, 220, 190, 65]
+  },
+  "MaaWebuiStockMfgProductChip": {
+    "doc": "库存合成 双芯片: the line makes chips (also after the change to a dual chip)",
+    "template": "InfrastMfgChipFlag.png",
+    "templThreshold": 0.8,
+    "roi": [1030, 220, 190, 65]
+  },
+  "MaaWebuiStockChangePopup": {
+    "doc": "库存合成 双芯片: the 执行更改? dialog after a product was chosen, by its check (MaaCore's ConfirmProductChange template), without a tap",
+    "template": "ReplenishToMaxConfirm.png",
+    "roi": [890, 540, 120, 120]
+  },
+  "MaaWebuiStockChipCount": {
+    "doc": "库存合成 双芯片: the number chosen in the dialog, two white digits in the circle",
+    "baseTask": "NumberOcrReplace",
+    "roi": [860, 305, 80, 50],
+    "binThreshold": [140, 255]
+  },
+  "MaaWebuiStockChipCancel": {
+    "doc": "库存合成 双芯片: the cross of the 执行更改? dialog: the line keeps what it made",
+    "algorithm": "JustReturn",
+    "action": "ClickRect",
+    "specificRect": [837, 580, 30, 30],
+    "postDelay": 1500,
+    "next": []
+  },
+  "MaaWebuiStockMfgCollect": {
+    "doc": "库存合成 双芯片: 收取 at the lower right of the production page",
+    "algorithm": "JustReturn",
+    "action": "ClickRect",
+    "specificRect": [1095, 620, 60, 40],
+    "postDelay": 2000,
+    "next": []
+  },
+  "MaaWebuiStockDualchipSeen-Pioneer": {
+    "doc": "库存合成 双芯片, dry mode: MaaCore's ChooseDualchip-Pioneer without its tap",
+    "template": "ChooseDualchip-Pioneer.png",
+    "roi": [210, 43, 239, 174]
+  },
+  "MaaWebuiStockDualchipSeen-Warrior": {
+    "doc": "库存合成 双芯片, dry mode: MaaCore's ChooseDualchip-Warrior without its tap",
+    "template": "ChooseDualchip-Warrior.png",
+    "roi": [705, 45, 239, 174]
+  },
+  "MaaWebuiStockDualchipSeen-Tank": {
+    "doc": "库存合成 双芯片, dry mode: MaaCore's ChooseDualchip-Tank without its tap",
+    "template": "ChooseDualchip-Tank.png",
+    "roi": [211, 224, 239, 174]
+  },
+  "MaaWebuiStockDualchipSeen-Sniper": {
+    "doc": "库存合成 双芯片, dry mode: MaaCore's ChooseDualchip-Sniper without its tap",
+    "template": "ChooseDualchip-Sniper.png",
+    "roi": [705, 222, 239, 174]
+  },
+  "MaaWebuiStockDualchipSeen-Caster": {
+    "doc": "库存合成 双芯片, dry mode: MaaCore's ChooseDualchip-Caster without its tap",
+    "template": "ChooseDualchip-Caster.png",
+    "roi": [210, 404, 239, 174]
+  },
+  "MaaWebuiStockDualchipSeen-Medic": {
+    "doc": "库存合成 双芯片, dry mode: MaaCore's ChooseDualchip-Medic without its tap",
+    "template": "ChooseDualchip-Medic.png",
+    "roi": [705, 405, 239, 174]
+  },
+  "MaaWebuiStockDualchipSeen-Support": {
+    "doc": "库存合成 双芯片, dry mode: MaaCore's ChooseDualchip-Support without its tap",
+    "template": "ChooseDualchip-Support.png",
+    "roi": [211, 588, 239, 132]
+  },
+  "MaaWebuiStockDualchipSeen-Special": {
+    "doc": "库存合成 双芯片, dry mode: MaaCore's ChooseDualchip-Special without its tap",
+    "template": "ChooseDualchip-Special.png",
+    "roi": [704, 586, 239, 134]
   }
 }

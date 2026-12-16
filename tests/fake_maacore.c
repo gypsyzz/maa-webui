@@ -1,7 +1,8 @@
 /*
- * A stand-in for libMaaCore.so, for tests/test_synthesis_hook.py: it exports the four member functions that
- * native/synthesis_count.c replaces, under their mangled names, and calls them through its PLT, as the real library
- * does. Behind them are a model of the workshop page and of the material synthesis plugin's loop (MaaCore v6.23.4,
+ * A stand-in for libMaaCore.so, for tests/test_synthesis_hook.py and tests/test_stock_hook.py: it exports the six
+ * member functions that native/synthesis_count.c replaces, under their mangled names, and calls them through its PLT
+ * (verify through a table of function pointers, as the real library calls it through the plugin's vtable), as the
+ * real library does. Behind them are a model of the workshop page and of the material synthesis plugin's loop (MaaCore v6.23.4,
  * DESIGN 7.1). tests/fake_maacore_driver.c loads it the way maa-cli loads MaaCore and calls fake_run().
  *
  * The page, as the game shows it:
@@ -23,6 +24,20 @@
  *   ocr_count, ocr_cost, ocr_money, ocr_morale make readings fail: <scope>_<kind>, scope all (every reading),
  *   raised (while the number is above 1; any reading for ocr_morale) or once (the first such reading), kind none
  *   (nothing read), wrong (the last digit changed) or drop (the last digit missing).
+ *
+ * 库存合成 (DESIGN 7.2): the materials have item ids (T 90001, A 90002, B 90003, C 90004, A1 90005, A2 90006,
+ * X 90007), which recognize_material reads off the recipe page shown. Screens: home, base, workshop facility, another
+ * facility, recipe page, list; the web UI's navigation tasks (MaaWebuiStock*) move between them as on the device
+ * (InfrastBegin to the base view, the back arrow one level up, the workshop's tile, the bottom left button, the centre
+ * hexagon, the category tabs, a swipe of the list, MaaWebuiStockFind<id> on a row). MaaWebuiStockNever never matches.
+ * queue (c: a Custom run of the plugin's entry task: verify is asked for three messages and answers true for one, then
+ * the plugin runs; o: OperProgress, the plugin run without verify) runs the plugin several times in one process; without
+ * it, one plugin run as OperProgress makes it. More keys: screen (home, base, facility, other, recipe, list; default
+ * recipe), opened (the material of a recipe page shown at the start: T, or none), swipes_<M> (the swipes of the list
+ * after which M's row is on screen, default 0; -1: never), list_<M> (0: M is not in the list), tile_wrong (that many
+ * taps on the workshop's tile open another facility), base_fails (1: InfrastBegin never reaches the base view),
+ * misread_<M> (M's recipe page is recognised as the next material), stop_at (<task>:<n>: Stop while that task is asked
+ * for the n-th time; it answers true like everything after Stop).
  *
  * Arguments, `key=value`: required (default 3, -1 for none shown); sub (shortage or badge); arrow (0: no return
  * arrow on entered recipes); T, A, B, C, A1, A2, X (stock: default 0 for T, 1000 for the rest); need_<M> (units of
@@ -52,6 +67,8 @@
 #define NAME_READ_NUMBER "_ZN4asst27MaterialSynthesisTaskPlugin11read_numberERKNSt3__112basic_stringIcNS1_11char_traitsIcEENS1_9allocatorIcEEEE"
 #define NAME_RUN_TASK "_ZN4asst27MaterialSynthesisTaskPlugin8run_taskERKNSt3__112basic_stringIcNS1_11char_traitsIcEENS1_9allocatorIcEEEEi"
 #define NAME_REPORT_RESULT "_ZN4asst27MaterialSynthesisTaskPlugin13report_resultENS0_6ResultE"
+#define NAME_VERIFY "_ZNK4asst27MaterialSynthesisTaskPlugin6verifyENS_7AsstMsgERKN4json5valueE"
+#define NAME_RECOGNIZE "_ZN4asst27MaterialSynthesisTaskPlugin18recognize_materialEv"
 
 enum result { COMPLETED, INSUFFICIENT_RESOURCES, OPERATOR_UNAVAILABLE, UNSUPPORTED, NAVIGATION_FAILED, CANCELLED };
 
@@ -61,10 +78,17 @@ struct optional_int {
     uint8_t padding[3];
 };
 
+/* std::optional<std::string> (libc++): the string's 24 bytes, then the engaged flag. */
+struct optional_string {
+    unsigned char bytes[32];
+};
+
 EXPORT int synthesize_material(void *self, int depth, void *material_stack, int *operation_budget, void *processing_task, bool *operator_selection_initialized) __asm__(NAME_SYNTHESIZE);
 EXPORT struct optional_int read_number(void *self, const void *task_name) __asm__(NAME_READ_NUMBER);
 EXPORT bool run_task(void *self, const void *task_name, int retry_times) __asm__(NAME_RUN_TASK);
 EXPORT void report_result(void *self, int result) __asm__(NAME_REPORT_RESULT);
+EXPORT bool verify(const void *self, int message, const void *details) __asm__(NAME_VERIFY);
+EXPORT struct optional_string recognize_material(void *self) __asm__(NAME_RECOGNIZE);
 EXPORT int fake_run(int argc, char **argv);
 
 /* std::string in libc++'s layout ------------------------------------------------------------------------------ */
@@ -118,6 +142,16 @@ static void read_string(const void *string, char *out, size_t out_size)
 
 enum { T, A, B, C, A1, A2, X, MATERIALS };
 static const char *const material_names[MATERIALS] = {"T", "A", "B", "C", "A1", "A2", "X"};
+static const char *const material_ids[MATERIALS] = {"90001", "90002", "90003", "90004", "90005", "90006", "90007"};
+
+enum screen { SCREEN_HOME, SCREEN_BASE, SCREEN_FACILITY, SCREEN_OTHER, SCREEN_RECIPE, SCREEN_LIST, SCREEN_MFG_FACILITY, SCREEN_MFG_PAGE, SCREEN_MFG_LIST };
+static const char *const screen_names[] = {"home", "base", "facility", "other", "recipe", "list", "mfg_facility", "mfg_page", "mfg_list"};
+/* 双芯片: a factory's line and its products (MaaCore's record_factory_state keys), the chip classes. */
+enum product { PRODUCT_GOLD, PRODUCT_RECORD, PRODUCT_SHARD, PRODUCT_CHIP, PRODUCT_NONE };
+static const char *const product_keys[] = {"PureGold", "BattleRecord", "OriginiumShard", "Chip", "none"};
+static const char *const product_restore[] = {"ChoosePureGoldTab", "ChooseBattleRecord", "ChooseOriginiumShardTab"};
+#define ROLES 8
+static const char *const role_names[ROLES] = {"Pioneer", "Warrior", "Tank", "Sniper", "Caster", "Medic", "Support", "Special"};
 static const int children[MATERIALS][3] = {{A, B, C}, {A1, A2, -1}, {-1, -1, -1}, {-1, -1, -1}, {X, -1, -1}, {-1, -1, -1}, {-1, -1, -1}};
 
 static struct {
@@ -148,6 +182,35 @@ static struct {
     int cancel_after;
     int missed_slot_looks;
     bool exiting;
+    enum screen screen;
+    bool category_elite;
+    int scroll;
+    int swipes[MATERIALS];
+    bool listed[MATERIALS];
+    bool misread[MATERIALS];
+    int tile_wrong;
+    int tile_hidden;           /* looks for the workshop's tile that miss (it is off screen until a swipe) */
+    bool base_fails;
+    enum product product;      /* what the factory's line makes */
+    enum product popup;        /* the product of the 执行更改? dialog, PRODUCT_NONE when it is closed */
+    int popup_role;
+    int chosen;                /* the dialog's number */
+    bool chip_tab;             /* the product list shows the chip tab (else 作战记录) */
+    int goods;                 /* factory tile taps that only collect finished goods */
+    int mfg_wrong;             /* factory tile taps that open another facility */
+    bool no_chip_tab;
+    bool short_role[ROLES];
+    bool missing_role[ROLES];
+    int plus_lost;             /* presses of + the game does not take */
+    bool unreadable;
+    int restore_fails;         /* MaaCore's restore chains that do nothing */
+    int made[ROLES];
+    int collected;
+    int changes;
+    char stop_name[64];
+    int stop_count;
+    char visits[8192];
+    char queue[64];
     char unit_log[8192];
     char numbers[8192];
     char unknown[1024];
@@ -299,7 +362,7 @@ static struct {
     int calls;
     int looks;
     int hits;
-} calls[48];
+} calls[128];
 
 static void account(const char *name, bool hit, int looks)
 {
@@ -318,7 +381,260 @@ static void account(const char *name, bool hit, int looks)
 
 static bool just_return(const char *name)
 {
-    return is(name, "OpenOperatorList") || strcmp(name, "MaaWebuiSynthesisLoaded") == 0 || strcmp(name, "MaaWebuiSynthesisFewest") == 0;
+    static const char *const names[] = {"MaaWebuiSynthesisLoaded", "MaaWebuiSynthesisFewest", "MaaWebuiStock@InfrastBegin", "MaaWebuiStockBaseSwipe", "MaaWebuiStockProcessButton", "MaaWebuiStockOpenList", "MaaWebuiStockCategoryBase", "MaaWebuiStockCategoryElite", "MaaWebuiStockCategorySkill", "MaaWebuiStockListSwipe", "MaaWebuiStockBaseSwipeLeft", "MaaWebuiStockChipCancel", "MaaWebuiStockMfgCollect"};
+    for (size_t index = 0; index < sizeof names / sizeof names[0]; ++index) {
+        if (strcmp(name, names[index]) == 0) {
+            return true;
+        }
+    }
+    return is(name, "OpenOperatorList");
+}
+
+static void visit(enum screen screen)
+{
+    page.screen = screen;
+    append(page.visits, sizeof page.visits, screen_names[screen]);
+    append(page.visits, sizeof page.visits, ",");
+}
+
+static int role_of(const char *name)
+{
+    for (int role = 0; role < ROLES; ++role) {
+        if (strcmp(name, role_names[role]) == 0) {
+            return role;
+        }
+    }
+    return -1;
+}
+
+/* The product the page shows: the dialog's while it is open. */
+static enum product shown_product(void)
+{
+    return page.popup != PRODUCT_NONE ? page.popup : page.product;
+}
+
+/* 双芯片: the web UI's factory tasks and MaaCore's own that the hook uses; -1 when the name is none of them. */
+static int factory_task(const char *name)
+{
+    bool in_page = page.screen == SCREEN_MFG_PAGE;
+    bool in_list = page.screen == SCREEN_MFG_LIST;
+    if (strcmp(name, "MaaWebuiStockBaseSwipeLeft") == 0) {
+        return true;
+    }
+    if (strcmp(name, "MaaWebuiStockMfgTile") == 0) {
+        if (page.screen != SCREEN_BASE) {
+            return false;
+        }
+        if (page.goods > 0) {
+            --page.goods; /* finished goods collected; the base view stays */
+        } else if (page.mfg_wrong > 0) {
+            --page.mfg_wrong;
+            visit(SCREEN_OTHER);
+        } else {
+            visit(SCREEN_MFG_FACILITY);
+        }
+        return true;
+    }
+    if (strcmp(name, "MaaWebuiStockMfgTileMini") == 0) {
+        return false;
+    }
+    if (strcmp(name, "MaaWebuiStockMfgPage") == 0) {
+        return in_page;
+    }
+    if (strncmp(name, "MaaWebuiStockMfgProduct", 23) == 0) {
+        return in_page && strcmp(name + 23, product_keys[shown_product()]) == 0;
+    }
+    if (strcmp(name, "MaaWebuiStockChangePopup") == 0) {
+        return in_page && page.popup != PRODUCT_NONE;
+    }
+    if (strcmp(name, "MaaWebuiStockChipCancel") == 0) {
+        if (in_page) {
+            page.popup = PRODUCT_NONE;
+        }
+        return true;
+    }
+    if (strcmp(name, "MaaWebuiStockMfgCollect") == 0) {
+        page.collected += in_page;
+        return true;
+    }
+    if (strncmp(name, "MaaWebuiStockDualchipSeen-", 26) == 0) {
+        int role = role_of(name + 26);
+        return role >= 0 && in_list && page.chip_tab && !page.missing_role[role];
+    }
+    if (strcmp(name, "ChooseProductList") == 0) {
+        if (!in_page || page.popup != PRODUCT_NONE) {
+            return false;
+        }
+        visit(SCREEN_MFG_LIST);
+        page.chip_tab = false;
+        return true;
+    }
+    if (strcmp(name, "ChooseChipTab") == 0) {
+        if (!in_list || page.no_chip_tab) {
+            return false;
+        }
+        page.chip_tab = true;
+        return true;
+    }
+    if (strcmp(name, "ChooseChipTabSelected") == 0) {
+        return in_list && page.chip_tab;
+    }
+    if (strncmp(name, "ChooseDualchip-", 15) == 0) {
+        int role = role_of(name + 15);
+        if (role < 0 || !in_list || !page.chip_tab || page.missing_role[role]) {
+            return false;
+        }
+        if (!page.short_role[role]) { /* else the list stays: an ingredient is short */
+            visit(SCREEN_MFG_PAGE);
+            page.popup = PRODUCT_CHIP;
+            page.popup_role = role;
+            page.chosen = 1;
+        }
+        return true;
+    }
+    if (strcmp(name, "ClickProductIncrease") == 0) {
+        if (!in_page || page.popup == PRODUCT_NONE) {
+            return false;
+        }
+        if (page.plus_lost > 0) {
+            --page.plus_lost;
+        } else {
+            ++page.chosen;
+        }
+        return true;
+    }
+    if (strcmp(name, "ConfirmProductChange") == 0) {
+        if (!in_page || page.popup == PRODUCT_NONE) {
+            return false;
+        }
+        page.product = page.popup;
+        page.made[page.popup_role] += page.chosen;
+        ++page.changes;
+        page.popup = PRODUCT_NONE;
+        return true;
+    }
+    for (int product = 0; product < 3; ++product) {
+        if (strcmp(name, product_restore[product]) == 0) {
+            /* MaaCore's chain: the tab or the card, the product, 最多, the check, the final confirmation */
+            if (!in_list) {
+                return false;
+            }
+            if (page.restore_fails > 0) {
+                --page.restore_fails;
+                return false;
+            }
+            page.product = (enum product)product;
+            visit(SCREEN_MFG_PAGE);
+            return true;
+        }
+    }
+    if (strncmp(name, "VerifyProductChangedTo", 22) == 0) {
+        return in_page && page.popup == PRODUCT_NONE && strcmp(name + 22, product_keys[page.product]) == 0;
+    }
+    return -1;
+}
+
+/* The web UI's navigation tasks (库存合成); -1 when the name is none of them. */
+static int navigation_task(const char *name)
+{
+    if (strncmp(name, "MaaWebuiStock", 13) != 0) {
+        return -1;
+    }
+    if (strcmp(name, "MaaWebuiStockNever") == 0) {
+        return false;
+    }
+    if (strcmp(name, "MaaWebuiStockBaseView") == 0) {
+        return page.screen == SCREEN_BASE;
+    }
+    if (strcmp(name, "MaaWebuiStockBack") == 0) {
+        static const enum screen up[] = {SCREEN_HOME, SCREEN_HOME, SCREEN_BASE, SCREEN_BASE, SCREEN_FACILITY, SCREEN_RECIPE, SCREEN_BASE, SCREEN_MFG_FACILITY, SCREEN_MFG_PAGE};
+        if (page.screen == SCREEN_HOME) {
+            return false;
+        }
+        page.popup = PRODUCT_NONE;
+        visit(up[page.screen]);
+        return true;
+    }
+    if (strcmp(name, "MaaWebuiStock@InfrastBegin") == 0) {
+        if (!page.base_fails) {
+            visit(SCREEN_BASE);
+        }
+        return true;
+    }
+    if (strcmp(name, "MaaWebuiStockBaseSwipe") == 0) {
+        return true;
+    }
+    if (strcmp(name, "MaaWebuiStockProcessingTile") == 0) {
+        if (page.screen != SCREEN_BASE) {
+            return false;
+        }
+        if (page.tile_hidden > 0) {
+            --page.tile_hidden;
+            return false;
+        }
+        if (page.tile_wrong > 0) {
+            --page.tile_wrong;
+            visit(SCREEN_OTHER);
+        } else {
+            visit(SCREEN_FACILITY);
+        }
+        return true;
+    }
+    if (strcmp(name, "MaaWebuiStockWorkshopFlag") == 0) {
+        return page.screen == SCREEN_FACILITY || page.screen == SCREEN_RECIPE;
+    }
+    if (strcmp(name, "MaaWebuiStockRecipePage") == 0) {
+        return page.screen == SCREEN_RECIPE;
+    }
+    if (strcmp(name, "MaaWebuiStockProcessButton") == 0) {
+        if (page.screen == SCREEN_MFG_FACILITY) {
+            visit(SCREEN_MFG_PAGE);
+            page.popup = PRODUCT_NONE;
+        }
+        if (page.screen == SCREEN_FACILITY) {
+            visit(SCREEN_RECIPE);
+            page.depth = 0;
+            page.pages[0] = -1;
+        }
+        return true;
+    }
+    if (strcmp(name, "MaaWebuiStockOpenList") == 0) {
+        if (page.screen == SCREEN_RECIPE) {
+            visit(SCREEN_LIST); /* on the category and at the position it was left */
+        }
+        return true;
+    }
+    if (strncmp(name, "MaaWebuiStockCategory", 21) == 0) {
+        bool elite = strcmp(name, "MaaWebuiStockCategoryElite") == 0;
+        if (page.screen == SCREEN_LIST && elite != page.category_elite) {
+            page.category_elite = elite; /* another category starts at its top */
+            page.scroll = 0;
+        }
+        return true;
+    }
+    if (strcmp(name, "MaaWebuiStockListSwipe") == 0) {
+        if (page.screen == SCREEN_LIST) {
+            ++page.scroll;
+        }
+        return true;
+    }
+    if (strncmp(name, "MaaWebuiStockFind", 17) == 0) {
+        for (int material = 0; material < MATERIALS; ++material) {
+            if (strcmp(name + 17, material_ids[material]) == 0) {
+                if (page.screen != SCREEN_LIST || !page.category_elite || !page.listed[material] || page.swipes[material] < 0 || page.scroll < page.swipes[material]) {
+                    return false;
+                }
+                visit(SCREEN_RECIPE);
+                page.depth = 0;
+                page.pages[0] = material;
+                reset_count();
+                return true;
+            }
+        }
+    }
+    append(page.unknown, sizeof page.unknown, name);
+    append(page.unknown, sizeof page.unknown, "|");
+    return false;
 }
 
 static bool page_task(const char *name);
@@ -328,7 +644,10 @@ bool run_task(void *self, const void *task_name, int retry_times)
     (void)self;
     char name[128];
     read_string(task_name, name, sizeof name);
-    bool web_task = strncmp(name, "MaaWebuiSynthesis", 17) == 0;
+    if (page.stop_name[0] != '\0' && strcmp(name, page.stop_name) == 0 && --page.stop_count == 0) {
+        page.exiting = true; /* Stop pressed while this task is asked for */
+    }
+    bool web_task = strncmp(name, "MaaWebuiSynthesis", 17) == 0 || strncmp(name, "MaaWebuiStock", 13) == 0;
     if (web_task && !page.user_resource) {
         account(name, false, 0); /* ProcessTask: an unknown task answers false before anything else */
         return false;
@@ -337,7 +656,11 @@ bool run_task(void *self, const void *task_name, int retry_times)
         account(name, true, 0);
         return true; /* ProcessTask: need_exit() is NodeStatus::Interrupted, which run() returns as true */
     }
-    bool hit = page_task(name);
+    int navigation = factory_task(name);
+    if (navigation < 0) {
+        navigation = navigation_task(name);
+    }
+    bool hit = navigation >= 0 ? navigation != 0 : page_task(name);
     account(name, hit, just_return(name) ? 0 : hit ? 1 : retry_times + 1);
     return hit;
 }
@@ -351,7 +674,10 @@ static bool page_task(const char *name)
         reset_count();
         return true;
     }
-    if (is(name, "Workshop") || is(name, "OpenOperatorList") || is(name, "ReturnFromOperatorList")) {
+    if (is(name, "Workshop")) {
+        return page.screen == SCREEN_RECIPE;
+    }
+    if (is(name, "OpenOperatorList") || is(name, "ReturnFromOperatorList")) {
         return true;
     }
     if (is(name, "Satisfied")) {
@@ -472,6 +798,17 @@ struct optional_int read_number(void *self, const void *task_name)
             return page_reading(which);
         }
     }
+    if (strcmp(name, "MaaWebuiStockChipCount") == 0) {
+        if (!page.user_resource) {
+            fprintf(stderr, "fake: read_number(%s) with the task unknown: MaaCore would crash here\n", name);
+            abort();
+        }
+        if (page.screen == SCREEN_MFG_PAGE && page.popup != PRODUCT_NONE && !page.unreadable) {
+            number.value = page.chosen;
+            number.engaged = 1;
+        }
+        return number;
+    }
     int missing = missing_number();
     if (is(name, "RequiredCount") && missing >= 0) {
         number.value = missing;
@@ -485,6 +822,49 @@ void report_result(void *self, int result)
     (void)self;
     printf("report_result=%d\n", result);
 }
+
+/* The material of the recipe page shown, as MaaCore's template match finds it; none on any other screen, on an empty
+   recipe page, or after Stop (MaaCore's screenshot is then the last one, which these tests do not model). */
+struct optional_string recognize_material(void *self)
+{
+    (void)self;
+    struct optional_string value;
+    memset(&value, 0, sizeof value);
+    if (page.exiting || page.screen != SCREEN_RECIPE || page.pages[page.depth] < 0) {
+        return value;
+    }
+    int material = page.pages[page.depth];
+    if (page.misread[material]) {
+        material = (material + 1) % MATERIALS;
+    }
+    struct libcxx_string id = make_string(material_ids[material]);
+    memcpy(value.bytes, id.bytes, sizeof id.bytes);
+    value.bytes[24] = 1;
+    return value;
+}
+
+static bool recognized(void *self, char *id)
+{
+    struct optional_string value = recognize_material(self);
+    if (value.bytes[24] != 1) {
+        return false;
+    }
+    read_string(value.bytes, id, 16);
+    return true;
+}
+
+/* MaterialSynthesisTaskPlugin::verify: the entry task's SubTaskStart only. */
+#define MESSAGE_SUBTASK_START 10001
+#define DETAILS_BEGIN ((const void *)"MiniGame@MaterialSynthesis@Begin")
+bool verify(const void *self, int message, const void *details)
+{
+    (void)self;
+    return message == MESSAGE_SUBTASK_START && details == DETAILS_BEGIN;
+}
+
+/* The plugin's vtable entry: a data relocation against the exported name, which the dynamic linker binds to the
+   preloaded definition, as for the real plugin's vtable. */
+static bool (*const plugin_vtable[])(const void *, int, const void *) = {verify};
 
 /* The plugin's own nested call, kept out of synthesize_material: a compiler binds a function's call to itself
    directly, while the real library's goes through the PLT like every other call to these members. */
@@ -518,7 +898,10 @@ int synthesize_material(void *self, int depth, void *material_stack, int *operat
     if (!run_task(self, &workshop, 5)) {
         return NAVIGATION_FAILED;
     }
-    int material = current();
+    char material[16];
+    if (!recognized(self, material)) {
+        return UNSUPPORTED;
+    }
     int result = COMPLETED;
     while (!page.exiting) {
         if (run_task(self, &satisfied, 5)) {
@@ -533,8 +916,10 @@ int synthesize_material(void *self, int depth, void *material_stack, int *operat
             result = NAVIGATION_FAILED;
             break;
         }
+        char now[16];
+        bool same = recognized(self, now) && strcmp(now, material) == 0;
         struct optional_int count = read_number(self, &required);
-        if (current() != material || !count.engaged || count.value <= 0) {
+        if (!same || !count.engaged || count.value <= 0) {
             result = UNSUPPORTED;
             break;
         }
@@ -549,7 +934,8 @@ int synthesize_material(void *self, int depth, void *material_stack, int *operat
                 if (result != COMPLETED) {
                     break;
                 }
-                if (current() != material) {
+                char parent[16];
+                if (!recognized(self, parent) || strcmp(parent, material) != 0) {
                     result = NAVIGATION_FAILED;
                     break;
                 }
@@ -657,7 +1043,11 @@ static void configure(int argc, char **argv)
         page.need[material] = 1;
         page.craftable[material] = material == A;
         page.cost[material] = 1;
+        page.listed[material] = true;
     }
+    page.screen = SCREEN_RECIPE;
+    page.popup = PRODUCT_NONE;
+    int opened = T;
     page.user_resource = true;
     for (int which = 0; which < 4; ++which) {
         snprintf(page.ocr[which], sizeof page.ocr[which], "ok_");
@@ -705,6 +1095,56 @@ static void configure(int argc, char **argv)
             page.missed_slot_looks = number;
         } else if (strcmp(key, "strings") == 0) {
             spare_strings = strcmp(value, "spare") == 0;
+        } else if (strcmp(key, "queue") == 0) {
+            snprintf(page.queue, sizeof page.queue, "%s", value);
+        } else if (strcmp(key, "screen") == 0) {
+            known = false;
+            for (size_t screen = 0; screen < sizeof screen_names / sizeof screen_names[0]; ++screen) {
+                if (strcmp(value, screen_names[screen]) == 0) {
+                    page.screen = (enum screen)screen;
+                    known = true;
+                }
+            }
+        } else if (strcmp(key, "opened") == 0) {
+            opened = strcmp(value, "none") == 0 ? -1 : T;
+        } else if (strcmp(key, "tile_wrong") == 0) {
+            page.tile_wrong = number;
+        } else if (strcmp(key, "base_fails") == 0) {
+            page.base_fails = number != 0;
+        } else if (strcmp(key, "product") == 0) {
+            known = false;
+            for (int product = 0; product <= PRODUCT_NONE; ++product) {
+                if (strcmp(value, product_keys[product]) == 0) {
+                    page.product = (enum product)product;
+                    known = true;
+                }
+            }
+        } else if (strcmp(key, "tile_hidden") == 0) {
+            page.tile_hidden = number;
+        } else if (strcmp(key, "goods") == 0) {
+            page.goods = number;
+        } else if (strcmp(key, "mfg_wrong") == 0) {
+            page.mfg_wrong = number;
+        } else if (strcmp(key, "no_chip_tab") == 0) {
+            page.no_chip_tab = number != 0;
+        } else if (strcmp(key, "plus_lost") == 0) {
+            page.plus_lost = number;
+        } else if (strcmp(key, "unreadable") == 0) {
+            page.unreadable = number != 0;
+        } else if (strcmp(key, "restore_fails") == 0) {
+            page.restore_fails = number;
+        } else if (strncmp(key, "short_", 6) == 0 && role_of(key + 6) >= 0) {
+            page.short_role[role_of(key + 6)] = number != 0;
+        } else if (strncmp(key, "missing_", 8) == 0 && role_of(key + 8) >= 0) {
+            page.missing_role[role_of(key + 8)] = number != 0;
+        } else if (strcmp(key, "stop_at") == 0) {
+            char *colon = strrchr(value, ':');
+            known = colon != NULL;
+            if (known) {
+                *colon = '\0';
+                snprintf(page.stop_name, sizeof page.stop_name, "%s", value);
+                page.stop_count = atoi(colon + 1);
+            }
         } else {
             known = false;
             for (int material = 0; material < MATERIALS; ++material) {
@@ -716,6 +1156,22 @@ static void configure(int argc, char **argv)
                 snprintf(craft_key, sizeof craft_key, "craft_%s", material_names[material]);
                 snprintf(cost, sizeof cost, "cost_%s", material_names[material]);
                 snprintf(money, sizeof money, "money_%s", material_names[material]);
+                char swipes[16];
+                char listed[16];
+                char misread[16];
+                snprintf(swipes, sizeof swipes, "swipes_%s", material_names[material]);
+                snprintf(listed, sizeof listed, "list_%s", material_names[material]);
+                snprintf(misread, sizeof misread, "misread_%s", material_names[material]);
+                if (strcmp(key, swipes) == 0) {
+                    page.swipes[material] = number;
+                    known = true;
+                } else if (strcmp(key, listed) == 0) {
+                    page.listed[material] = number != 0;
+                    known = true;
+                } else if (strcmp(key, misread) == 0) {
+                    page.misread[material] = number != 0;
+                    known = true;
+                }
                 if (strcmp(key, cost) == 0) {
                     page.cost[material] = number;
                     known = true;
@@ -742,9 +1198,36 @@ static void configure(int argc, char **argv)
     }
     page.stationed = morale >= 0;
     page.morale = morale < 0 ? 0 : morale;
-    page.pages[0] = T;
+    page.pages[0] = opened;
     page.depth = 0;
-    reset_count();
+    if (opened >= 0) {
+        reset_count();
+    }
+}
+
+/* MaterialSynthesisTaskPlugin::_run: on the workshop page, 64 operations, depth 0, report unless stopped. */
+static int plugin_run(void *self)
+{
+    char material_stack[64] = {0};
+    char processing_task[64] = {0};
+    static bool initialized; /* the plugin's own flag; per run in MaaCore, shared here to keep it simple */
+    struct libcxx_string workshop = make_string(PREFIX "Workshop");
+    int budget = 64;
+    int result;
+    if (page.exiting) {
+        return CANCELLED;
+    }
+    if (!run_task(self, &workshop, 5)) {
+        result = NAVIGATION_FAILED;
+    } else {
+        initialized = false;
+        result = synthesize_material(self, 0, material_stack, &budget, processing_task, &initialized);
+    }
+    if (result != CANCELLED && !page.exiting) {
+        report_result(self, result);
+    }
+    printf("budget=%d\n", budget);
+    return result;
 }
 
 /* MaterialSynthesisTaskPlugin::_run: start on the workshop page, 64 operations, depth 0, report unless stopped. */
@@ -765,19 +1248,49 @@ int fake_run(int argc, char **argv)
     printf("probe=%s\n", page.unknown);
     page.unknown[0] = '\0';
 
-    struct libcxx_string workshop = make_string(PREFIX "Workshop");
-    int result;
-    int budget = 64;
-    if (!run_task(self, &workshop, 5)) {
-        result = NAVIGATION_FAILED;
-    } else {
-        bool initialized = false;
-        result = synthesize_material(self, 0, material_stack, &budget, processing_task, &initialized);
+    /* One plugin object per task, as each Custom task and the OperProgress task have their own. */
+    static char objects[64][64];
+    char results[256] = "";
+    int result = COMPLETED;
+    const char *queue = page.queue[0] != '\0' ? page.queue : "o";
+    for (size_t index = 0; queue[index] != '\0' && index < sizeof objects / sizeof objects[0]; ++index) {
+        void *object = objects[index];
+        if (queue[index] == 'c') {
+            /* CustomTask: the plugin's verify for each callback of the ProcessTask; true for the entry task's start. */
+            bool run = false;
+            run |= plugin_vtable[0](object, MESSAGE_SUBTASK_START - 1, DETAILS_BEGIN);
+            if (plugin_vtable[0](object, MESSAGE_SUBTASK_START, DETAILS_BEGIN)) {
+                run = true;
+                result = plugin_run(object);
+            }
+            run |= plugin_vtable[0](object, MESSAGE_SUBTASK_START + 1, DETAILS_BEGIN);
+            if (!run) {
+                result = -1;
+            }
+        } else {
+            result = plugin_run(object);
+        }
+        char entry[16];
+        snprintf(entry, sizeof entry, "%d,", result);
+        append(results, sizeof results, entry);
     }
-    if (result != CANCELLED && !page.exiting) {
-        report_result(self, result);
-    }
+    (void)self;
+    (void)material_stack;
+    (void)processing_task;
     printf("result=%d\n", result);
+    printf("results=%s\n", results);
+    printf("screen=%s\n", screen_names[page.screen]);
+    printf("visits=%s\n", page.visits);
+    printf("product=%s\n", product_keys[page.product]);
+    printf("changes=%d\n", page.changes);
+    printf("collected=%d\n", page.collected);
+    printf("made=");
+    for (int role = 0; role < ROLES; ++role) {
+        if (page.made[role] > 0) {
+            printf("%s:%d,", role_names[role], page.made[role]);
+        }
+    }
+    printf("\n");
     for (int material = 0; material < MATERIALS; ++material) {
         printf("%s=%d,-%d,+%d\n", material_names[material], page.stock[material], page.consumed[material], page.produced[material]);
     }
@@ -786,7 +1299,6 @@ int fake_run(int argc, char **argv)
     printf("operator_changes=%d\n", page.operator_changes);
     printf("overloaded=%d\n", page.overloaded);
     printf("no_operator=%d\n", page.no_operator);
-    printf("budget=%d\n", budget);
     printf("unknown=%s\n", page.unknown);
     for (size_t index = 0; index < sizeof calls / sizeof calls[0] && calls[index].name[0] != '\0'; ++index) {
         printf("call %s %d %d %d\n", calls[index].name, calls[index].calls, calls[index].looks, calls[index].hits);

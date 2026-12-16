@@ -1,6 +1,7 @@
 """Depot stock (DESIGN 9.4): the last completed 仓库识别 (Depot task) of this instance, read from maa's output and kept in
-`depot.json`, with the drops of later battles added to it as the GUI does (ToolboxViewModel.UpdateDepotFromDrops). It
-gives the stock numbers of the stage suggestions (6.4)."""
+`depot.json`, with the drops of later battles added to it as the GUI does (ToolboxViewModel.UpdateDepotFromDrops) and
+the crafts of the material synthesis hook (合成数量, 库存合成) applied with their recipes. It gives the stock numbers of
+the stage suggestions (6.4) and the plans of 库存合成 (7.2)."""
 
 from __future__ import annotations
 
@@ -23,6 +24,8 @@ EXCLUDED_DROPS = frozenset({"3401", "3112", "3113", "3114", "5001"})
 # maa-cli prints a Depot callback as `Depot: ` plus pretty JSON over many lines; a block that grows past this is dropped.
 MAX_BLOCK_CHARS = 4 << 20
 _DROP_RE = re.compile(r"\s*(.+?) × ([0-9]{1,7})\s*(?:,|$)")
+# The hook's line for each craft seen through, at any depth (native/synthesis_count.c, start_craft).
+_CRAFTED_RE = re.compile(r"^(?:synthesis count|stock crafting): crafted ([0-9]{1,4}) \[([0-9]{1,7})\] ")
 
 
 def depot_items(details: Any) -> dict[str, int] | None:
@@ -81,6 +84,8 @@ class Depot:
         self.warn = warn
         self.items: dict[str, int] = {}
         self.synced_at: str | None = None
+        # Completed scans read since the service started: 库存合成 asks whether one came after its last request (7.2).
+        self.scans = 0
         self._block: list[str] | None = None
         self._block_chars = 0
         self._write_lock = asyncio.Lock()
@@ -147,6 +152,8 @@ class Depot:
                 self._depot(rest)
         elif message.startswith("Drops: "):
             self._drops(message[7:])
+        elif (crafted := _CRAFTED_RE.match(message)) is not None:
+            self._crafted(crafted.group(2), int(crafted.group(1)))
 
     def run_ended(self) -> None:
         """A block still open when maa has ended was cut off."""
@@ -165,7 +172,23 @@ class Depot:
         items = depot_items(details) if isinstance(details, dict) and details.get("done") is True else None
         if items:
             self.items, self.synced_at = items, now_iso()
+            self.scans += 1
             self._changed()
+
+    def _crafted(self, item: str, units: int) -> None:
+        """A craft of the material synthesis hook: the item + units, each ingredient of its recipe (the client type's
+        item_index.json, else the base one) - units * its amount, never below 0. Only to a stock that has been scanned."""
+        if not self.items or units <= 0:
+            return
+        try:
+            table = self.resource.item_table_sync(self.client_type())
+        except Exception:
+            log.exception("cannot read the item index")
+            return
+        self.items[item] = self.items.get(item, 0) + units
+        for ingredient, amount in (table.get(item, {}).get("formula") or {}).items():
+            self.items[ingredient] = max(0, self.items.get(ingredient, 0) - units * amount)
+        self._changed()
 
     def _drops(self, text: str) -> None:
         """One battle's drops, added to a stock that has been scanned before (without one there is nothing to add to).

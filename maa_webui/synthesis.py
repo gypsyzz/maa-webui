@@ -1,5 +1,6 @@
-"""合成数量 for 缺口材料合成 (DESIGN 7.1): the preloaded hook (native/synthesis_count.c), its build, the check that the
-installed MaaCore still has the functions it replaces, and the environment of the run.
+"""合成数量 for 缺口材料合成 (DESIGN 7.1) and 库存合成 (7.2): the preloaded hook (native/synthesis_count.c and
+native/stock_craft.c, one shared object), its build, the check that the installed MaaCore still has the functions it
+replaces, and the environment of the run.
 
 `python -m maa_webui.synthesis` builds the hook into the data directory (scripts/install.sh does that).
 """
@@ -20,10 +21,16 @@ from .settings import REPO_DIR, Settings
 from .util import ApiError, ValidationError, is_int, run_command
 
 COUNT_ENV = "MAA_WEBUI_SYNTHESIS_COUNT"
+# 库存合成 (DESIGN 7.2): the folder the plans go to, and which counted Custom runs of the plugin are ours.
+STOCK_PLANS_ENV = "MAA_WEBUI_STOCK_PLANS"
+STOCK_RUNS_ENV = "MAA_WEBUI_STOCK_RUNS"
 # Set with the task file in maa-cli's user resource: the hook may read the page and craft in batches.
 READINGS_ENV = "MAA_WEBUI_SYNTHESIS_READINGS"
 COUNT_MAX = 999
 HOOK_SOURCE = REPO_DIR / "native" / "synthesis_count.c"
+# Every file of the hook, the first the main one; the shared object is rebuilt when any of them is newer.
+HOOK_SOURCES: tuple[Path, ...] = (HOOK_SOURCE, REPO_DIR / "native" / "stock_craft.c", REPO_DIR / "native" / "dual_chip.c")
+HOOK_HEADER = REPO_DIR / "native" / "synthesis_hook.h"
 # The hook's own tasks (page readings, the 最少 button, a marker), loaded by maa-cli as user resource for such runs.
 TASK_FILE = REPO_DIR / "native" / "synthesis_tasks.json"
 CORE_LIBRARY = "libMaaCore.so"
@@ -36,6 +43,11 @@ REQUIRED_SYMBOLS: dict[str, bytes] = {
     "run_task": b"_ZN4asst27MaterialSynthesisTaskPlugin8run_taskERKNSt3__112basic_stringIcNS1_11char_traitsIcEENS1_9allocatorIcEEEEi",
     "report_result": b"_ZN4asst27MaterialSynthesisTaskPlugin13report_resultENS0_6ResultE",
 }
+# 库存合成 needs two more (DESIGN 7.2); 合成数量 stays available without them.
+STOCK_SYMBOLS: dict[str, bytes] = {
+    "verify": b"_ZNK4asst27MaterialSynthesisTaskPlugin6verifyENS_7AsstMsgERKN4json5valueE",
+    "recognize_material": b"_ZN4asst27MaterialSynthesisTaskPlugin18recognize_materialEv",
+}
 
 FileKey = tuple[str, int, int]
 
@@ -45,6 +57,7 @@ class HookUnavailable(ApiError):
 
     def __init__(self, message: str) -> None:
         super().__init__(400, f"合成数量 (number to craft) is not available: {message}", "options.count")
+        self.reason = message
 
 
 def synthesis_count(options: dict[str, Any]) -> int:
@@ -63,24 +76,27 @@ def file_key(path: Path) -> FileKey | None:
     return str(path), stat.st_mtime_ns, stat.st_size
 
 
-def build_command(cc: str, target: Path, source: Path = HOOK_SOURCE) -> list[str]:
-    """`$CC` may carry words of its own (`ccache gcc`)."""
-    return [*shlex.split(cc), *BUILD_FLAGS, "-o", str(target), str(source), "-ldl"]
+def build_command(cc: str, target: Path, sources: tuple[Path, ...] = HOOK_SOURCES) -> list[str]:
+    """One command line for the one shared object. `$CC` may carry words of its own (`ccache gcc`)."""
+    return [*shlex.split(cc), *BUILD_FLAGS, "-o", str(target), *(str(source) for source in sources), "-ldl"]
 
 
-def needs_build(target: Path, source: Path = HOOK_SOURCE) -> bool:
-    """Missing, or older than the source."""
-    built, wanted = file_key(target), file_key(source)
-    return built is None or (wanted is not None and built[1] < wanted[1])
+def needs_build(target: Path, sources: tuple[Path, ...] = (*HOOK_SOURCES, HOOK_HEADER)) -> bool:
+    """Missing, or older than one of its sources."""
+    built = file_key(target)
+    if built is None:
+        return True
+    return any(wanted is not None and built[1] < wanted[1] for wanted in (file_key(source) for source in sources))
 
 
-async def build_hook(cc: str, target: Path, source: Path = HOOK_SOURCE, timeout: float = BUILD_TIMEOUT) -> None:
+async def build_hook(cc: str, target: Path, sources: tuple[Path, ...] = HOOK_SOURCES, timeout: float = BUILD_TIMEOUT) -> None:
     """Compile the hook to `target` (atomically: a run never sees half a file). Raises HookUnavailable."""
-    if not source.is_file():
-        raise HookUnavailable(f"the hook source is missing ({source})")
+    missing = [source for source in sources if not source.is_file()]
+    if missing:
+        raise HookUnavailable(f"the hook source is missing ({missing[0]})")
     target.parent.mkdir(parents=True, exist_ok=True)
     partial = target.with_name(f".{target.name}.{os.getpid()}.tmp")
-    command = build_command(cc, partial, source)
+    command = build_command(cc, partial, sources)
     if not command:
         raise HookUnavailable("CC is empty")
     try:
@@ -96,14 +112,16 @@ async def build_hook(cc: str, target: Path, source: Path = HOOK_SOURCE, timeout:
             partial.unlink()
 
 
-def missing_symbols(library: Path) -> list[str]:
-    """Names of REQUIRED_SYMBOLS that the library file does not contain (a plain scan; the file is not loaded)."""
+def missing_symbols(library: Path, symbols: dict[str, bytes] | None = None) -> list[str]:
+    """Names of the symbols (REQUIRED_SYMBOLS and STOCK_SYMBOLS) that the library file does not contain (a plain scan;
+    the file is not loaded)."""
+    symbols = {**REQUIRED_SYMBOLS, **STOCK_SYMBOLS} if symbols is None else symbols
     with open(library, "rb") as handle:
         size = os.fstat(handle.fileno()).st_size
         if size == 0:
-            return list(REQUIRED_SYMBOLS)
+            return list(symbols)
         with mmap.mmap(handle.fileno(), 0, access=mmap.ACCESS_READ) as data:
-            return [name for name, symbol in REQUIRED_SYMBOLS.items() if data.find(symbol) < 0]
+            return [name for name, symbol in symbols.items() if data.find(symbol) < 0]
 
 
 def is_static_elf(path: Path) -> bool:
@@ -164,14 +182,16 @@ class SynthesisHook:
             self._library_dirs = {maa_key: directory}
         return directory / CORE_LIBRARY
 
-    def _check_library(self, library: Path) -> None:
+    def _check_library(self, library: Path, stock: bool = False) -> None:
         key = file_key(library)
         if key is None:
             raise HookUnavailable(f"{library} not found")
         if self._symbols is None or self._symbols[0] != key:
             self._symbols = (key, missing_symbols(library))
-        if self._symbols[1]:
-            raise HookUnavailable(f"the installed MaaCore no longer has {', '.join(self._symbols[1])} of the material synthesis plugin, which the hook replaces; MaaCore changed, so the option is refused until the hook is updated")
+        needed = [*REQUIRED_SYMBOLS, *(STOCK_SYMBOLS if stock else ())]
+        missing = [name for name in self._symbols[1] if name in needed]
+        if missing:
+            raise HookUnavailable(f"the installed MaaCore no longer has {', '.join(missing)} of the material synthesis plugin, which the hook replaces; MaaCore changed, so the option is refused until the hook is updated")
 
     def _check_maa(self, maa: Path, maa_key: FileKey) -> None:
         if self._static is None or self._static[0] != maa_key:
@@ -195,6 +215,28 @@ class SynthesisHook:
         """LD_PRELOAD (the existing value plus the hook) and COUNT_ENV for one run, after the build and the checks,
         plus READINGS_ENV when maa-cli can load the hook's task file (the caller then renders it, see task_file()).
         Raises HookUnavailable."""
+        readings = await self._prepare(stock=False)
+        result = {"LD_PRELOAD": preload_value(env.get("LD_PRELOAD"), self.hook_path), COUNT_ENV: str(count)}
+        if readings:
+            result[READINGS_ENV] = "1"
+        return result
+
+    async def stock_env(self, env: dict[str, str], plans: Path, runs: list[int]) -> dict[str, str]:
+        """The environment of a run with 库存合成 tasks (DESIGN 7.2): LD_PRELOAD, READINGS_ENV (the hook's tasks are
+        needed, so a maa-cli without user_resource is refused), the plan folder and which counted plugin runs are ours.
+        Raises HookUnavailable."""
+        if not await self._prepare(stock=True):
+            raise HookUnavailable("this maa-cli cannot load the web UI's task file (it has no resource.user_resource), which 库存合成 needs")
+        return {"LD_PRELOAD": preload_value(env.get("LD_PRELOAD"), self.hook_path), READINGS_ENV: "1", STOCK_PLANS_ENV: str(plans), STOCK_RUNS_ENV: ",".join(str(number) for number in runs)}
+
+    async def check_stock(self) -> None:
+        """Whether 库存合成 can run: the hook builds, MaaCore has its six functions, maa-cli loads a user resource.
+        Raises HookUnavailable."""
+        if not await self._prepare(stock=True):
+            raise HookUnavailable("this maa-cli cannot load the web UI's task file (it has no resource.user_resource), which 库存合成 needs")
+
+    async def _prepare(self, stock: bool) -> bool:
+        """The build and the checks; whether maa-cli can load the hook's task file. Raises HookUnavailable."""
         if not sys.platform.startswith("linux"):
             raise HookUnavailable("it needs Linux (LD_PRELOAD)")
         maa = self.settings.resolve_maa()
@@ -210,14 +252,10 @@ class SynthesisHook:
                     await build_hook(self.settings.cc, hook)
                 await asyncio.to_thread(self._check_maa, maa, maa_key)
                 library = await self._library(maa, maa_key)
-                await asyncio.to_thread(self._check_library, library)
-                readings = await asyncio.to_thread(self._knows_user_resource, maa, maa_key)
+                await asyncio.to_thread(self._check_library, library, stock)
+                return await asyncio.to_thread(self._knows_user_resource, maa, maa_key)
             except OSError as exc:
                 raise HookUnavailable(f"{exc.filename or 'a file'}: {exc.strerror or exc}") from exc
-        result = {"LD_PRELOAD": preload_value(env.get("LD_PRELOAD"), hook), COUNT_ENV: str(count)}
-        if readings:
-            result[READINGS_ENV] = "1"
-        return result
 
 
 def task_file() -> bytes:

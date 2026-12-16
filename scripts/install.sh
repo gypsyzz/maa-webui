@@ -8,8 +8,9 @@
 #      systemd user service usually has a shorter PATH than a login shell.
 #   3. run `maa install` when MaaCore is not installed
 #   4. create local.env from local.env.example when missing
-#   5. build the 合成数量 hook (native/synthesis_count.c) into data/lib with `$CC` or `cc`; without a compiler the
-#      option is refused at run time and everything else works, so this step never fails the install
+#   5. build the material synthesis hook of 合成数量 and 库存合成 (native/synthesis_count.c, native/stock_craft.c) into
+#      data/lib with `$CC` or `cc`; without a compiler both are refused at run time and everything else works, so this
+#      step never fails the install
 #   6. unless --no-service: install the user systemd unit, reload, enable and (re)start it
 set -euo pipefail
 

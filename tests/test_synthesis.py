@@ -28,7 +28,7 @@ from maa_webui import synthesis
 from maa_webui.app import create_app
 from maa_webui.catalog import load_catalog
 from maa_webui.niuza import build_task
-from maa_webui.synthesis import COUNT_ENV, READINGS_ENV, REQUIRED_SYMBOLS, TASK_FILE, HookUnavailable, SynthesisHook, is_static_elf, missing_symbols, needs_build, preload_value, synthesis_count
+from maa_webui.synthesis import COUNT_ENV, READINGS_ENV, REQUIRED_SYMBOLS, STOCK_SYMBOLS, TASK_FILE, HookUnavailable, SynthesisHook, is_static_elf, missing_symbols, needs_build, preload_value, synthesis_count
 from maa_webui.util import ValidationError
 
 BASE = "http://127.0.0.1:3001"
@@ -131,21 +131,28 @@ class FileChecksTest(TempDirMixin, unittest.TestCase):
     def test_missing_symbols(self) -> None:
         library = self.tmp / "libMaaCore.so"
         library.write_bytes(library_bytes(*REQUIRED_SYMBOLS))
-        self.assertEqual(missing_symbols(library), [])
+        self.assertEqual(missing_symbols(library, REQUIRED_SYMBOLS), [])
+        self.assertEqual(missing_symbols(library), list(STOCK_SYMBOLS), "库存合成's two are looked for as well")
         library.write_bytes(library_bytes("synthesize_material", "run_task", "report_result"))
-        self.assertEqual(missing_symbols(library), ["read_number"])
+        self.assertEqual(missing_symbols(library, REQUIRED_SYMBOLS), ["read_number"])
         library.write_bytes(b"")
-        self.assertEqual(missing_symbols(library), list(REQUIRED_SYMBOLS))
+        self.assertEqual(missing_symbols(library), [*REQUIRED_SYMBOLS, *STOCK_SYMBOLS])
 
     def test_needs_build(self) -> None:
         source, target = self.tmp / "hook.c", self.tmp / "hook.so"
         source.write_text("int x;\n", encoding="utf-8")
-        self.assertTrue(needs_build(target, source))
+        other = self.tmp / "other.c"
+        other.write_text("int y;\n", encoding="utf-8")
+        self.assertTrue(needs_build(target, (source, other)))
         target.write_bytes(b"so")
         os.utime(source, (time.time() - 100, time.time() - 100))
-        self.assertFalse(needs_build(target, source))
+        os.utime(other, (time.time() - 100, time.time() - 100))
+        self.assertFalse(needs_build(target, (source, other)))
+        os.utime(other, (time.time() + 100, time.time() + 100))
+        self.assertTrue(needs_build(target, (source, other)), "older than one of the sources")
+        os.utime(other, (time.time() - 100, time.time() - 100))
         os.utime(target, (time.time() - 200, time.time() - 200))
-        self.assertTrue(needs_build(target, source), "older than the source")
+        self.assertTrue(needs_build(target, (source, other)), "older than the source")
 
 
 class RunEnvTest(SynthesisFixture, unittest.TestCase):
@@ -164,7 +171,7 @@ class RunEnvTest(SynthesisFixture, unittest.TestCase):
         self.assertEqual(target.read_bytes(), b"stub")
         self.assertEqual(len(self.compiles()), 1)
         self.assertIn("-shared -fPIC -O2 -Wall -Wextra -o", self.compiles()[0])
-        self.assertTrue(self.compiles()[0].endswith("native/synthesis_count.c -ldl"))
+        self.assertRegex(self.compiles()[0], r"-o \S+ \S+/native/synthesis_count\.c \S+/native/stock_craft\.c \S+/native/dual_chip\.c -ldl$", "one shared object from the three sources, one command line")
         self.assertEqual(self.run_env(3, {}), {"LD_PRELOAD": str(target), COUNT_ENV: "3", READINGS_ENV: "1"})
         self.assertEqual(len(self.compiles()), 1, "built only when missing or older than the source")
         os.utime(target, (0, 0))
@@ -251,9 +258,14 @@ class TaskFileTest(unittest.TestCase):
 
     def test_names_match_the_hook(self) -> None:
         tasks = json.loads(TASK_FILE.read_text(encoding="utf-8"))
-        source = (REPO_DIR / "native" / "synthesis_count.c").read_text(encoding="utf-8")
-        named = set(re.findall(r'"(MaaWebuiSynthesis\w+)"', source))
-        self.assertEqual(named, set(tasks))
+        source = "".join((REPO_DIR / "native" / name).read_text(encoding="utf-8") for name in ("synthesis_count.c", "stock_craft.c", "dual_chip.c"))
+        named = set(re.findall(r'"(MaaWebui(?:Synthesis|Stock)[\w@-]+)"', source)) - {"MaaWebuiStockFind", "MaaWebuiStockMfgProduct", "MaaWebuiStockDualchipSeen-"}
+        # Names the dual chip step builds: a product flag per product, a dry-mode look per class.
+        named |= {f"MaaWebuiStockMfgProduct{key}" for key in re.findall(r'\{"(\w+)", "[^"]+", (?:"\w+"|NULL)\}', source)}
+        named |= {f"MaaWebuiStockDualchipSeen-{role}" for role in re.findall(r'\{"32[0-9]3", "(\w+)"\}', source)}
+        # MaaCore's InfrastBegin chain under the web UI's prefix: the two tasks that end it are overridden.
+        overrides = {"MaaWebuiStock@InfrastNotification", "MaaWebuiStock@InfrastEnteredFlag"}
+        self.assertEqual(named | overrides, set(tasks) | {"MaaWebuiStock@InfrastBegin"}, "MaaWebuiStock@InfrastBegin is MaaCore's chain, derived by the prefix")
         for name in ("MaaWebuiSynthesisCount", "MaaWebuiSynthesisMoraleCost", "MaaWebuiSynthesisMoneyCost", "MaaWebuiSynthesisMorale"):
             with self.subTest(task=name):
                 task = tasks[name]
@@ -262,7 +274,10 @@ class TaskFileTest(unittest.TestCase):
                 self.assertTrue(0 <= x and 0 <= y and x + w <= 1280 and y + h <= 720)
         self.assertLessEqual(tasks["MaaWebuiSynthesisCount"]["roi"][0] + tasks["MaaWebuiSynthesisCount"]["roi"][2], 1158, "the 需加工 / 已满足 tag stays out")
         self.assertEqual(tasks["MaaWebuiSynthesisLoaded"]["algorithm"], "JustReturn")
-        self.assertFalse(any("@" in name for name in tasks), "no template inheritance from an existing task")
+        self.assertFalse(any("@" in name for name in set(tasks) - overrides - {"MaaWebuiStock@InfrastBegin"}), "no template inheritance from an existing task but MaaCore's base view chain")
+        for name, task in tasks.items():
+            if task.get("algorithm", "MatchTemplate") == "MatchTemplate" and "baseTask" not in task:
+                self.assertIn("template", task, f"{name}: a task with a base task or a prefix does not inherit the implicit template name")
 
 
 class ApiTest(SynthesisFixture, unittest.TestCase):

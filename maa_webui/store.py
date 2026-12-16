@@ -11,7 +11,7 @@ from collections.abc import Awaitable, Callable
 from pathlib import Path
 from typing import Any
 
-from .constants import CLIENT_TYPES, CONNECTION_PRESETS, CONTAINER_STOP_DELAY_MINUTES, DEFAULT_QUEUE, POST_ACTIONS, TASK_TYPES, TIMER_COUNT, TOUCH_MODES, UI_LANGS, UPDATE_INTERVAL_HOURS, WEEKDAYS
+from .constants import CLIENT_TYPES, CONNECTION_PRESETS, CONTAINER_STOP_DELAY_MINUTES, DEFAULT_QUEUE, POST_ACTIONS, QUEUE_TASK_TYPES, TASK_TYPES, TIMER_COUNT, TOUCH_MODES, UI_LANGS, UPDATE_INTERVAL_HOURS, WEEKDAYS
 from .settings import Paths
 from .util import ApiError, ValidationError, atomic_write_json, content_rev, deep_copy, is_int, now_local, read_json
 
@@ -223,7 +223,7 @@ def validate_tasks(tasks: Any, path: str = "tasks") -> list[dict[str, Any]]:
             if task_id in seen:
                 raise ValidationError(f"duplicate task id {task_id!r}", f"{task_path}.id")
             seen.add(task_id)
-        if task["type"] not in TASK_TYPES:
+        if task["type"] not in QUEUE_TASK_TYPES:
             raise ValidationError(f"{task_path}.type: unknown task type {task['type']!r}", f"{task_path}.type")
         name = task.get("name", "")
         _str(name, f"{task_path}.name")

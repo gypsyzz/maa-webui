@@ -6,6 +6,7 @@ import contextlib
 from collections.abc import Mapping
 from typing import Any
 
+from . import stock
 from .settings import Paths
 from .util import atomic_write_bytes, atomic_write_json, deep_copy, get_path, has_path, json_equal, remove_path
 
@@ -86,10 +87,38 @@ def task_entry(task: dict[str, Any], fields: FieldMap | None = None) -> dict[str
     return entry
 
 
-def render_queue(config: dict[str, Any], tasks: list[dict[str, Any]], fields: FieldMap | None = None, restart_game: bool = False) -> dict[str, Any]:
+def _entries(tasks: list[dict[str, Any]], fields: FieldMap | None, runs: list[stock.StockRun] | None, notes: list[str] | None) -> list[dict[str, Any]]:
+    """The maa-cli tasks of `tasks`, a 库存合成 task as its two (DESIGN 7.2), or none with a note when no box can be used.
+    `runs` gets, for each 库存合成 task rendered, which Custom run of the plugin's entry task is its own."""
+    entries: list[dict[str, Any]] = []
+    ours: list[tuple[int, stock.StockRun]] = []
+    for task in tasks:
+        if task["type"] != stock.TASK_TYPE:
+            entries.append(task_entry(task, fields))
+            continue
+        name = stock.task_name(task)
+        groups, problems = stock.selection(task.get("params"))
+        for problem in problems:
+            if notes is not None:
+                notes.append(f"库存合成 ({name}): {problem}")
+        if not groups:
+            if notes is not None:
+                notes.append(f"库存合成 ({name}): no box with a usable target is ticked; left out of this run")
+            continue
+        entries.extend(stock.render_tasks(task))
+        ours.append((len(entries) - 1, stock.StockRun(0, name, groups)))
+    for index, run in ours:
+        run.number = sum(1 for entry in entries[: index + 1] if stock.counts_as_synthesis(entry))
+        if runs is not None:
+            runs.append(run)
+    return entries
+
+
+def render_queue(config: dict[str, Any], tasks: list[dict[str, Any]], fields: FieldMap | None = None, restart_game: bool = False, runs: list[stock.StockRun] | None = None, notes: list[str] | None = None) -> dict[str, Any]:
     """tasks/run.json for a queue run: the enabled ones of `tasks` (the caller passes those scheduled for the game day) in order, plus CloseDown for `post_action: exit_game`. `weekdays` is never sent.
-    `restart_game` (a timed start with `timers.force`): CloseDown first, as the GUI does. Only a StartUp task in the list starts the game again; none is ever added."""
-    entries = [task_entry(task, fields) for task in tasks if task.get("enabled")]
+    `restart_game` (a timed start with `timers.force`): CloseDown first, as the GUI does. Only a StartUp task in the list starts the game again; none is ever added.
+    A 库存合成 task becomes a Depot and a Custom task (`runs` and `notes` as in _entries)."""
+    entries = _entries([task for task in tasks if task.get("enabled")], fields, runs, notes)
     if config["post_action"] == "exit_game" and not (entries and entries[-1]["type"] == "CloseDown"):
         entries.append({"type": "CloseDown", "params": {}})
     if restart_game:
@@ -97,15 +126,16 @@ def render_queue(config: dict[str, Any], tasks: list[dict[str, Any]], fields: Fi
     return {"client_type": config["client_type"], "tasks": entries}
 
 
-def render_single(config: dict[str, Any], entry: dict[str, Any], fields: FieldMap | None = None) -> dict[str, Any]:
-    """tasks/run.json for a one-off run of one task (queue task or 牛杂): that task alone."""
-    return {"client_type": config["client_type"], "tasks": [task_entry(entry, fields)]}
+def render_single(config: dict[str, Any], entry: dict[str, Any], fields: FieldMap | None = None, runs: list[stock.StockRun] | None = None, notes: list[str] | None = None) -> dict[str, Any]:
+    """tasks/run.json for a one-off run of one task (queue task or 牛杂): that task alone (a 库存合成 task as its two)."""
+    return {"client_type": config["client_type"], "tasks": _entries([entry], fields, runs, notes)}
 
 
 def write_run_files(paths: Paths, profile: dict[str, Any], run: dict[str, Any], synthesis_tasks: bytes | None = None) -> None:
-    """The profile and task file of a run; `synthesis_tasks` (DESIGN 7.1) is written into maa-cli's user resource for
-    that run and removed for every other one."""
+    """The profile and task file of a run; `synthesis_tasks` (DESIGN 7.1, 7.2) is written into maa-cli's user resource
+    for that run and removed for every other one. The plans of 库存合成 (7.2) of an earlier run are removed."""
     paths.maa_state_dir.mkdir(parents=True, exist_ok=True)
+    stock.clear_plans(paths.stock_plans_dir)
     if synthesis_tasks is not None:
         atomic_write_bytes(paths.synthesis_task_file, synthesis_tasks)
     else:

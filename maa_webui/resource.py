@@ -171,6 +171,38 @@ class ResourceIndex:
 
         return self._items.setdefault(relative, _Cached()).get(lambda: _file_signature(files), build)
 
+    def item_table_sync(self, client_type: str) -> dict[str, dict[str, Any]]:
+        """Items with what 库存合成 (DESIGN 7.2) and the depot's crafted lines (9.4) need: id -> {"name", "rarity", "sort",
+        "formula"}. Names come from the client type's item_index.json (as item_index_sync), rarity, sortId and formula
+        from it too, else from the base one (the hot-update copy first in both). `formula` is {ingredient id: amount},
+        empty without one; only numeric ids."""
+        relative = "item_index.json" if client_type in ("Official", "Bilibili") else f"global/{client_type}/resource/item_index.json"
+        own = [directory / relative for directory in self._dirs()]
+        base = [directory / "item_index.json" for directory in self._dirs()]
+
+        def build() -> dict[str, dict[str, Any]]:
+            local = self._last_json(own)
+            common = self._last_json(base) if relative != "item_index.json" else local
+            local = local if isinstance(local, dict) else {}
+            common = common if isinstance(common, dict) else {}
+            table: dict[str, dict[str, Any]] = {}
+            for key in set(local) | set(common):
+                if not is_item_number(key):
+                    continue
+                mine = local.get(key) if isinstance(local.get(key), dict) else {}
+                theirs = common.get(key) if isinstance(common.get(key), dict) else {}
+                name = mine.get("name") if isinstance(mine.get("name"), str) and mine.get("name") else theirs.get("name")
+                if not isinstance(name, str) or not name:
+                    continue
+                rarity = mine.get("rarity", theirs.get("rarity"))
+                sort = mine.get("sortId", theirs.get("sortId"))
+                formula = mine.get("formula") if isinstance(mine.get("formula"), dict) else theirs.get("formula")
+                ingredients = {item: amount for item, amount in formula.items() if is_item_number(item) and type(amount) is int and amount > 0} if isinstance(formula, dict) else {}
+                table[key] = {"name": name, "rarity": rarity if type(rarity) is int else None, "sort": sort if type(sort) is int else None, "formula": ingredients}
+            return table
+
+        return self._items.setdefault(f"table:{relative}", _Cached()).get(lambda: _file_signature(own + base), build)
+
     def main_drops_sync(self) -> dict[str, str]:
         """Stage code -> its one main drop (`NORMAL_DROP`) from the resource's stages.json, for stages with exactly one
         numeric main drop; a code listed more than once (normal and tough) only when every listing agrees."""

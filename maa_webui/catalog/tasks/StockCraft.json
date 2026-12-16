@@ -1,0 +1,185 @@
+{
+  "type": "StockCraft",
+  "label": {
+    "zh": "库存合成",
+    "en": "Stock Crafting"
+  },
+  "addable": true,
+  "defaults": {
+    "gold": false,
+    "gold_target": 10,
+    "purple": false,
+    "purple_target": 10,
+    "skill3": false,
+    "skill3_target": 10,
+    "skill2": false,
+    "skill2_target": 10,
+    "dual_chip": false,
+    "dual_chip_target": 4
+  },
+  "fields": [
+    {
+      "key": "gold",
+      "kind": "bool",
+      "label": {
+        "zh": "全部金色",
+        "en": "All gold"
+      },
+      "tab": "general",
+      "default": false,
+      "help": {
+        "zh": "先识别仓库，再在加工站合成；缺少的下级材料顺带合成。金色先做（会用掉紫色），卷3先于卷2。没有满心情的加工站干员时停止。",
+        "en": "Scans the depot first, then crafts in the workshop; missing ingredients are crafted on the way. Gold goes first (it uses up purple), 卷3 before 卷2. Stops when no workshop operator with full morale is left."
+      }
+    },
+    {
+      "key": "gold_target",
+      "kind": "int",
+      "label": {
+        "zh": "目标数量",
+        "en": "Target"
+      },
+      "help": {
+        "zh": "该组每种材料合成到拥有这么多为止；已达到的跳过。",
+        "en": "Every item of this group is crafted until you own this many; items at or above it are skipped."
+      },
+      "tab": "general",
+      "default": 10,
+      "min": 1,
+      "max": 9999,
+      "step": 1,
+      "show_if": {
+        "key": "gold",
+        "eq": true
+      }
+    },
+    {
+      "key": "purple",
+      "kind": "bool",
+      "label": {
+        "zh": "全部紫色",
+        "en": "All purple"
+      },
+      "tab": "general",
+      "default": false
+    },
+    {
+      "key": "purple_target",
+      "kind": "int",
+      "label": {
+        "zh": "目标数量",
+        "en": "Target"
+      },
+      "help": {
+        "zh": "该组每种材料合成到拥有这么多为止；已达到的跳过。",
+        "en": "Every item of this group is crafted until you own this many; items at or above it are skipped."
+      },
+      "tab": "general",
+      "default": 10,
+      "min": 1,
+      "max": 9999,
+      "step": 1,
+      "show_if": {
+        "key": "purple",
+        "eq": true
+      }
+    },
+    {
+      "key": "skill3",
+      "kind": "bool",
+      "label": {
+        "zh": "技巧概要·卷3",
+        "en": "Skill Summary 3"
+      },
+      "tab": "general",
+      "default": false
+    },
+    {
+      "key": "skill3_target",
+      "kind": "int",
+      "label": {
+        "zh": "目标数量",
+        "en": "Target"
+      },
+      "help": {
+        "zh": "该组每种材料合成到拥有这么多为止；已达到的跳过。",
+        "en": "Every item of this group is crafted until you own this many; items at or above it are skipped."
+      },
+      "tab": "general",
+      "default": 10,
+      "min": 1,
+      "max": 9999,
+      "step": 1,
+      "show_if": {
+        "key": "skill3",
+        "eq": true
+      }
+    },
+    {
+      "key": "skill2",
+      "kind": "bool",
+      "label": {
+        "zh": "技巧概要·卷2",
+        "en": "Skill Summary 2"
+      },
+      "tab": "general",
+      "default": false
+    },
+    {
+      "key": "skill2_target",
+      "kind": "int",
+      "label": {
+        "zh": "目标数量",
+        "en": "Target"
+      },
+      "help": {
+        "zh": "该组每种材料合成到拥有这么多为止；已达到的跳过。",
+        "en": "Every item of this group is crafted until you own this many; items at or above it are skipped."
+      },
+      "tab": "general",
+      "default": 10,
+      "min": 1,
+      "max": 9999,
+      "step": 1,
+      "show_if": {
+        "key": "skill2",
+        "eq": true
+      }
+    },
+    {
+      "key": "dual_chip",
+      "kind": "bool",
+      "label": {
+        "zh": "双芯片",
+        "en": "Dual chips"
+      },
+      "tab": "general",
+      "default": false,
+      "help": {
+        "zh": "在制造站用你已有的 2 个芯片组和 1 个芯片助剂做一个双芯片，按先锋到特种的顺序，每类每次最多 10 个。一条产线临时改做双芯片，之后改回原来的产品。不购买任何东西。",
+        "en": "Made in a factory from 2 chip packs and 1 chip catalyst you own, class by class from Vanguard to Specialist, at most 10 per class and run. One production line is switched for a moment and then set back. Nothing is bought."
+      }
+    },
+    {
+      "key": "dual_chip_target",
+      "kind": "int",
+      "label": {
+        "zh": "目标数量",
+        "en": "Target"
+      },
+      "help": {
+        "zh": "该组每种材料合成到拥有这么多为止；已达到的跳过。",
+        "en": "Every item of this group is crafted until you own this many; items at or above it are skipped."
+      },
+      "tab": "general",
+      "default": 4,
+      "min": 1,
+      "max": 9999,
+      "step": 1,
+      "show_if": {
+        "key": "dual_chip",
+        "eq": true
+      }
+    }
+  ]
+}

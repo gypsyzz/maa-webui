@@ -480,7 +480,7 @@ class MissingMaaTest(ApiTestCase):
         versions = self.client.get("/api/versions").json()
         self.assertEqual(versions["maa_cli"], "")
         self.assertTrue(versions["notes"])
-        self.assertEqual(len(self.client.get("/api/catalog").json()["cli_types"]), 20)
+        self.assertEqual(len(self.client.get("/api/catalog").json()["cli_types"]), 21, "maa-cli's 20 types and StockCraft (Depot and Custom known)")
 
 
 if __name__ == "__main__":

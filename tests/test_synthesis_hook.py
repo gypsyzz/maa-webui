@@ -18,7 +18,7 @@ from pathlib import Path
 
 from support import REPO_DIR, TESTS_DIR
 
-HOOK_SOURCE = REPO_DIR / "native" / "synthesis_count.c"
+HOOK_SOURCES = (REPO_DIR / "native" / "synthesis_count.c", REPO_DIR / "native" / "stock_craft.c", REPO_DIR / "native" / "dual_chip.c")
 CC = shlex.split(os.environ.get("CC") or "cc")
 HAVE_CC = shutil.which(CC[0]) is not None
 STRICT = ["-Wall", "-Wextra", "-Werror"]
@@ -95,7 +95,7 @@ class SynthesisHookTest(unittest.TestCase):
         handle = tempfile.TemporaryDirectory(prefix="maa-webui-hook-")
         cls.addClassCleanup(handle.cleanup)
         cls.tmp = Path(handle.name)
-        compile_c("-shared", "-fPIC", "-O2", *STRICT, "-o", str(cls.tmp / "synthesis_count.so"), str(HOOK_SOURCE), "-ldl")
+        compile_c("-shared", "-fPIC", "-O2", *STRICT, "-o", str(cls.tmp / "synthesis_count.so"), *(str(source) for source in HOOK_SOURCES), "-ldl")
         fake = ["-shared", "-fPIC", "-O0", *STRICT, "-fsemantic-interposition"]
         (cls.tmp / "core").mkdir()
         (cls.tmp / "other").mkdir()
@@ -129,7 +129,7 @@ class SynthesisHookTest(unittest.TestCase):
 
     def assert_progress(self, outcome: Outcome, crafted: int, target: int) -> None:
         self.assertEqual(outcome.lines[0], f"synthesis count: crafting {target} of the opened material, one unit at a time")
-        self.assertEqual([line for line in outcome.lines if "/" in line and line.startswith("synthesis count: crafted ")], [f"synthesis count: crafted 1 ({index}/{target})" for index in range(1, crafted + 1)])
+        self.assertEqual([line for line in outcome.lines if "/" in line and line.startswith("synthesis count: crafted ")], [f"synthesis count: crafted 1 [90001] ({index}/{target})" for index in range(1, crafted + 1)])
 
     def progress(self, outcome: Outcome) -> list[str]:
         return [line.removeprefix("synthesis count: ") for line in outcome.lines if line.startswith("synthesis count: crafted ")]
@@ -147,7 +147,7 @@ class SynthesisHookTest(unittest.TestCase):
         self.assertEqual(outcome.material("A2"), (98, 2, 0))
         self.assertEqual(outcome.units, ["0:T"] * 5 + ["1:A", "0:T", "1:A", "0:T"])
         self.assert_progress(outcome, 7, 7)
-        self.assertEqual(outcome.lines.count("synthesis count: crafted 1 of the top ingredient (depth 1)"), 2)
+        self.assertEqual(outcome.lines.count("synthesis count: crafted 1 [90002] of the top ingredient (depth 1)"), 2)
         self.assertEqual(outcome.presses("Start"), 9)
         self.assertEqual(outcome.lines[-1], "synthesis count: done: crafted 7/7")
         # Without the hook the same page makes the game's 2, in one batch.
@@ -182,7 +182,7 @@ class SynthesisHookTest(unittest.TestCase):
         self.assertEqual(outcome.reported, 0)
         self.assertEqual(outcome.units, ["2:A1", "2:A1", "1:A", "0:T"] * 2)
         self.assertEqual((outcome.material("T"), outcome.material("A"), outcome.material("A1"), outcome.material("X")), ((2, 0, 2), (0, 2, 2), (0, 4, 4), (96, 4, 0)))
-        self.assertEqual(outcome.lines.count("synthesis count: crafted 1 of the top ingredient (depth 2)"), 4)
+        self.assertEqual(outcome.lines.count("synthesis count: crafted 1 [90005] of the top ingredient (depth 2)"), 4)
 
     def test_ingredients_run_out(self) -> None:
         outcome = self.play("B=12", count="20")
@@ -291,7 +291,7 @@ class SynthesisHookTest(unittest.TestCase):
         outcome = self.play(*DEVICE_PAGE, count="7", readings=True)
         self.assertEqual(outcome.reported, 0)
         self.assertEqual(outcome.units, ["0:Tx3", "0:Tx2", "1:Ax2", "0:Tx2"])
-        self.assertEqual(self.progress(outcome), ["crafted 3 (3/7)", "crafted 2 (5/7)", "crafted 2 of the top ingredient (depth 1)", "crafted 2 (7/7)"])
+        self.assertEqual(self.progress(outcome), ["crafted 3 [90001] (3/7)", "crafted 2 [90001] (5/7)", "crafted 2 [90002] of the top ingredient (depth 1)", "crafted 2 [90001] (7/7)"])
         self.assertEqual(outcome.lines[0], "synthesis count: crafting 7 of the opened material, in batches read back from the page")
         self.assertEqual(outcome.lines[-1], "synthesis count: done: crafted 7/7")
         self.assertEqual((outcome.material("T"), outcome.material("A"), outcome.material("B"), outcome.material("C"), outcome.material("A1"), outcome.material("A2")), ((7, 0, 7), (0, 7, 2), (22, 7, 0), (13, 14, 0), (98, 2, 0), (98, 2, 0)))

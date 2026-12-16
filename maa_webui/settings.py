@@ -99,6 +99,11 @@ class Paths:
     def synthesis_task_file(self) -> Path:
         return self.user_resource_dir / "tasks" / "maa_webui_synthesis.json"
 
+    @property
+    def stock_plans_dir(self) -> Path:
+        """The plans the backend writes for 库存合成 (DESIGN 7.2), cleared before every run."""
+        return self.maa_config_dir / "stock-plans"
+
 
 @dataclass(frozen=True)
 class Settings:
@@ -187,6 +192,8 @@ class Settings:
         env = dict(os.environ)
         env.pop("MAA_WEBUI_SYNTHESIS_COUNT", None)
         env.pop("MAA_WEBUI_SYNTHESIS_READINGS", None)
+        for key in ("MAA_WEBUI_STOCK_PLANS", "MAA_WEBUI_STOCK_RUNS", "MAA_WEBUI_STOCK_DRY", "MAA_WEBUI_STOCK_WAITS"):
+            env.pop(key, None)
         env.update(self.extra_env)
         env["MAA_CONFIG_DIR"] = str(self.paths.maa_config_dir)
         env["MAA_STATE_DIR"] = str(self.paths.maa_state_dir)

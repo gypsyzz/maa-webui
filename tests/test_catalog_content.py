@@ -36,6 +36,8 @@ TASK_TYPES = (
     "OperProgress",
     "StrongholdProtocol",
 )
+# The web UI's own task types (DESIGN 7.2), rendered into maa-cli tasks.
+QUEUE_TASK_TYPES = (*TASK_TYPES, "StockCraft")
 NOT_ADDABLE = {"SingleStep", "VideoRecognition"}
 CLIENT_TYPES = ("Official", "Bilibili", "txwy", "YoStarEN", "YoStarJP", "YoStarKR")
 KINDS = {"bool", "int", "float", "string", "text", "enum", "multi", "ordered_multi", "list", "int_list", "json", "oper_plans"}
@@ -284,7 +286,7 @@ class TaskSchemaTests(unittest.TestCase):
                 load(path)
 
     def test_all_types_present(self) -> None:
-        self.assertEqual(sorted(self.schemas), sorted(TASK_TYPES))
+        self.assertEqual(sorted(self.schemas), sorted(QUEUE_TASK_TYPES))
 
     def test_type_matches_file_name(self) -> None:
         for name, schema in self.schemas.items():
@@ -310,7 +312,7 @@ class TaskSchemaTests(unittest.TestCase):
         order = load(TASKS_DIR / "_order.json")
         self.assertIsInstance(order, list)
         self.assertEqual(len(order), len(set(order)), "repeated type in _order.json")
-        self.assertEqual(sorted(order), sorted(TASK_TYPES))
+        self.assertEqual(sorted(order), sorted(QUEUE_TASK_TYPES))
 
     def test_fields(self) -> None:
         for name, schema in self.schemas.items():

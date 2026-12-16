@@ -16,6 +16,10 @@ Environment:
                    `interleaved` (another line in the middle of each result) or `malformed` (the last result is not JSON)
   FAKE_MAA_DROPS   JSON list, one per Fight task, of its battles, each a list of [name, count]: a `Drops:` line per
                    battle, then maa-cli's summary of the Fight with every battle's drops and the total
+  MAA_WEBUI_STOCK_PLANS, MAA_WEBUI_STOCK_RUNS (set by the web UI for 库存合成): each Custom task with
+                   MiniGame@MaterialSynthesis@Begin counts; for ours the hook's request line is printed and its plan
+                   (up to 10 s) is recorded (`plans` in FAKE_MAA_RECORD, one line per plan) and its want lines printed
+  FAKE_MAA_CRAFTED JSON list of [units, item id] printed as the hook's crafted lines after each plan of ours
 """
 
 from __future__ import annotations
@@ -107,6 +111,25 @@ def fight_summary(battles: list[list[list[Any]]]) -> None:
     print("total drops: " + drops_text([[name, count] for name, count in sorted(total.items())]), flush=True)
 
 
+def stock_plan(number: int) -> None:
+    """What the hook does for one of the web UI's runs (native/stock_craft.c): ask, wait for the plan, then craft."""
+    line("INFO", f"stock crafting: asking for plan {number}")
+    path = Path(os.environ["MAA_WEBUI_STOCK_PLANS"]) / f"{number}.plan"
+    deadline = time.monotonic() + 10
+    while not path.exists() and time.monotonic() < deadline:
+        time.sleep(0.05)
+    text = path.read_text(encoding="utf-8") if path.exists() else None
+    target = os.environ.get("FAKE_MAA_RECORD")
+    if target:
+        with open(target, "a", encoding="utf-8") as handle:
+            handle.write(json.dumps({"plan": number, "text": text}) + "\n")
+    for row in (text or "").splitlines():
+        if row.startswith("want "):
+            line("INFO", f"stock crafting: {row}")
+    for units, item in json.loads(os.environ.get("FAKE_MAA_CRAFTED") or "[]"):
+        line("INFO", f"stock crafting: crafted {units} [{item}] ({units}/{units})")
+
+
 def on_term(signum: int, frame: object) -> None:
     line("ERROR", "Interrupted by user!")
     sys.exit(1)
@@ -145,6 +168,8 @@ def main() -> int:
             return 1
         line("INFO", "Connected")
         scans = json.loads(os.environ.get("FAKE_MAA_DEPOT") or "[]")
+        stock_runs = {int(number) for number in (os.environ.get("MAA_WEBUI_STOCK_RUNS") or "").split(",") if number.isdigit()}
+        counted = 0
         fights = json.loads(os.environ.get("FAKE_MAA_DROPS") or "[]")
         summaries = []
         for task in doc.get("tasks", []):
@@ -153,6 +178,11 @@ def main() -> int:
             time.sleep(pause)
             if task.get("type") == "Depot" and scans:
                 depot_scan(scans.pop(0), os.environ.get("FAKE_MAA_DEPOT_MODE", "complete"))
+            names = (task.get("params") or {}).get("task_names") or []
+            if task.get("type") == "Custom" and "MiniGame@MaterialSynthesis@Begin" in names:
+                counted += 1
+                if counted in stock_runs:
+                    stock_plan(counted)
             if task.get("type") == "Fight" and fights:
                 summaries.append(fights.pop(0))
                 for battle in summaries[-1]:

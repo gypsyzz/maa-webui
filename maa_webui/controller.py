@@ -3,15 +3,17 @@
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import logging
 from collections.abc import Callable
+from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from typing import Any
 
-from . import render
+from . import render, stock
 from .catalog import CatalogLoader
 from .connection import Adb
-from .constants import DEVICE_RUN_KINDS
+from .constants import DEVICE_RUN_KINDS, WEBUI_TASK_TYPES
 from .container import Cancelled, Container, ContainerError, adb_for
 from .depot import Depot
 from .installlock import InstallLock
@@ -23,13 +25,21 @@ from .screenshot import Screenshots
 from .settings import Settings
 from .stages import StageSource
 from .store import Store
-from .synthesis import READINGS_ENV, SynthesisHook, synthesis_count, task_file
+from .synthesis import READINGS_ENV, HookUnavailable, SynthesisHook, synthesis_count, task_file
 from .touch import input_words
 from .updates import MaaInfo, update_argvs
 from .util import ApiError, ValidationError, iso
 from .weekdays import NO_TASK_ENABLED, NothingScheduled, QueuePlan, plan_queue, task_label
 
 log = logging.getLogger("maa_webui.controller")
+
+
+@dataclass
+class StockPrepared:
+    """What a run with 库存合成 tasks needs besides its task file (DESIGN 7.2)."""
+
+    task_file: bytes
+    runs: list[stock.StockRun] = field(default_factory=list)
 
 
 class Controller:
@@ -56,6 +66,8 @@ class Controller:
         # The device's Docker container (DESIGN 9.2); not configured without MAA_WEBUI_CONTAINER.
         self.container = Container(settings)
         self._prepare_task: asyncio.Task[None] | None = None
+        # The plan requests of the 库存合成 tasks of the active run (DESIGN 7.2).
+        self._handshake: stock.Handshake | None = None
         # The clock that decides the game day of a queue run (the tasks' `weekdays`); tests replace it.
         self.clock: Callable[[], datetime] = lambda: datetime.now(UTC)
         self.scheduler = Scheduler(
@@ -100,6 +112,10 @@ class Controller:
 
     def _run_finished(self, kind: str | None, exit_code: int | None) -> None:
         self.depot.run_ended()
+        if self._handshake is not None:
+            with contextlib.suppress(ValueError):
+                self.runner.on_child_line.remove(self._handshake.line)
+            self._handshake = None
         if kind == "update":
             self.maa.invalidate()
         if self.container.configured and kind in DEVICE_RUN_KINDS and self.store.config["container"]["stop"]:
@@ -135,19 +151,27 @@ class Controller:
             held.release()
             raise
 
-    async def _start_maa_run(self, kind: str, label: str, config: dict[str, Any], run_doc: dict[str, Any], note: str | None = None, env: dict[str, str] | None = None) -> dict[str, Any]:
+    async def _start_maa_run(self, kind: str, label: str, config: dict[str, Any], run_doc: dict[str, Any], note: str | None = None, env: dict[str, str] | None = None, warnings: list[str] | None = None, prepared: StockPrepared | None = None) -> dict[str, Any]:
         maa = self._maa()
         self._claim(kind, label, exclusive=False)
-        # The 合成数量 page readings (DESIGN 7.1): maa-cli's user resource and its profile key, for that run only.
+        # The 合成数量 page readings (DESIGN 7.1) and the tasks of 库存合成 (7.2): maa-cli's user resource and its
+        # profile key, for that run only.
         readings = env is not None and env.get(READINGS_ENV) == "1"
         try:
-            synthesis_tasks = await asyncio.to_thread(task_file) if readings else None
+            synthesis_tasks = (prepared.task_file if prepared is not None else await asyncio.to_thread(task_file)) if readings else None
             await asyncio.to_thread(render.write_run_files, self.paths, render.render_profile(config, user_resource=readings), run_doc, synthesis_tasks)
+            if prepared is not None:
+                self.paths.stock_plans_dir.mkdir(parents=True, exist_ok=True)
         except OSError as exc:
             self.runner.release(f"cannot write the maa-cli files: {exc}")
             raise ApiError(500, f"cannot write the maa-cli files: {exc}") from exc
+        for warning in warnings or ():
+            self.runner.log(warning, "warn")
         if note:
             self.runner.log(note)
+        if prepared is not None:
+            self._handshake = stock.Handshake(self.paths.stock_plans_dir, {run.number: run for run in prepared.runs}, lambda: self.resource.item_table_sync(config["client_type"]), lambda: self.depot.scans, lambda: self.depot.items, self.runner.log)
+            self.runner.on_child_line.append(self._handshake.line)
         names = ", ".join(task_label(task) for task in run_doc["tasks"])
         self.runner.log(f"run ({kind}): {names}")
         argv, env = render.run_argv(maa), env or self.settings.child_env()
@@ -205,9 +229,16 @@ class Controller:
             raise ApiError(400, NO_TASK_ENABLED)
         if not plan.run:
             raise NothingScheduled(plan)
-        run_doc = render.render_queue(config, plan.run, (await self.catalog.get()).fields_by_type(), restart_game=restart_game)
-        label = ", ".join(task_label(task) for task in plan.run)
-        return await self._start_maa_run("queue", label, config, run_doc, plan.skipped_line())
+        tasks, env, prepared, warnings = await self._prepare_stock(plan.run, config, single=False)
+        if not tasks:
+            raise ApiError(400, f"nothing left to run: {'; '.join(warnings)}")
+        runs: list[stock.StockRun] = []
+        run_doc = render.render_queue(config, tasks, (await self.catalog.get()).fields_by_type(), restart_game=restart_game, runs=runs)
+        if prepared is not None:
+            env.update(await self._stock_env(env, runs, single=False))
+            prepared.runs = runs
+        label = ", ".join(task_label(task) for task in tasks)
+        return await self._start_maa_run("queue", label, config, run_doc, plan.skipped_line(), env if prepared is not None else None, warnings, prepared)
 
     async def start_task(self, task_id: Any) -> dict[str, Any]:
         if not isinstance(task_id, str) or not task_id:
@@ -216,8 +247,60 @@ class Controller:
         if task is None:
             raise ApiError(404, f"no task with id {task_id!r}", "id")
         config = self.store.config
-        run_doc = render.render_single(config, task, (await self.catalog.get()).fields_by_type())
-        return await self._start_maa_run("task", task_label(task), config, run_doc)
+        tasks, env, prepared, warnings = await self._prepare_stock([task], config, single=True)
+        runs: list[stock.StockRun] = []
+        run_doc = render.render_single(config, task, (await self.catalog.get()).fields_by_type(), runs=runs)
+        if prepared is not None:
+            env.update(await self._stock_env(env, runs, single=True))
+            prepared.runs = runs
+        return await self._start_maa_run("task", task_label(task), config, run_doc, None, env if prepared is not None else None, warnings, prepared)
+
+    async def _prepare_stock(self, tasks: list[dict[str, Any]], config: dict[str, Any], single: bool) -> tuple[list[dict[str, Any]], dict[str, str], StockPrepared | None, list[str]]:
+        """The tasks that run, the child environment, what 库存合成 needs (None without such a task) and warning lines.
+        A queue run leaves out a 库存合成 task without a usable box, and all of them when the hook cannot be used, each
+        with a line; a single run of one is refused instead (400, with the field or the reason)."""
+        env = self.settings.child_env()
+        ours = [task for task in tasks if task["type"] == stock.TASK_TYPE]
+        if not ours:
+            return tasks, env, None, []
+        warnings: list[str] = []
+        usable = []
+        for task in ours:
+            problem = stock.selection_error(task.get("params"))
+            if problem is None:
+                usable.append(task)
+            elif single:
+                raise ApiError(400, f"库存合成 ({stock.task_name(task)}): {problem[0]}", problem[1])
+            else:
+                warnings.append(f"库存合成 ({stock.task_name(task)}): {problem[0]}; left out of this run")
+        reason = None
+        if usable:
+            try:
+                await self.synthesis.check_stock()
+            except HookUnavailable as exc:
+                reason = exc.reason
+        if reason is not None:
+            if single:
+                raise ApiError(400, f"库存合成 (stock crafting) is not available: {reason}", "type")
+            warnings.append(f"库存合成 is not available ({reason}); left out of this run: {', '.join(stock.task_name(task) for task in usable)}")
+            usable = []
+        left_out = {id(task) for task in ours} - {id(task) for task in usable}
+        kept = [task for task in tasks if id(task) not in left_out]
+        if not usable:
+            return kept, env, None, warnings
+        table = await asyncio.to_thread(self.resource.item_table_sync, config["client_type"])
+        planned: list[tuple[str, int]] = []
+        for task in usable:
+            groups, _ = stock.selection(task.get("params"))
+            planned.extend(item for item in stock.wants(groups, table) if item not in planned)
+        base = await asyncio.to_thread(task_file)
+        return kept, env, StockPrepared(stock.task_file(base, planned, table)), warnings
+
+    async def _stock_env(self, env: dict[str, str], runs: list[stock.StockRun], single: bool) -> dict[str, str]:
+        try:
+            return await self.synthesis.stock_env(env, self.paths.stock_plans_dir, [run.number for run in runs])
+        except HookUnavailable as exc:
+            raise ApiError(400, f"库存合成 (stock crafting) is not available: {exc.reason}", "type" if single else None) from exc
 
     async def start_niuza(self, value: Any, options: Any) -> dict[str, Any]:
         if not isinstance(value, str) or not value:
@@ -310,7 +393,9 @@ class Controller:
     async def catalog_api(self) -> dict[str, Any]:
         catalog = await self.catalog.get()
         cli_types, _ = await self.maa.cli_types()
-        return {**catalog.to_api(), "cli_types": cli_types}
+        # The web UI's own types count as known when maa-cli knows the types they are rendered into (DESIGN 7.2).
+        own = [task_type for task_type, needs in WEBUI_TASK_TYPES.items() if all(need in cli_types for need in needs)]
+        return {**catalog.to_api(), "cli_types": cli_types + own}
 
     async def niuza_api(self, force: bool = False) -> dict[str, Any]:
         catalog = await self.catalog.get()

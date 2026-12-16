@@ -11,7 +11,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
-from .constants import CLIENT_TYPES, FIELD_KINDS, MINIGAME_BUILDS, OPTION_KINDS, OPTION_SOURCES, TASK_TYPES
+from .constants import CLIENT_TYPES, FIELD_KINDS, MINIGAME_BUILDS, OPTION_KINDS, OPTION_SOURCES, QUEUE_TASK_TYPES, TASK_TYPES
 from .util import deep_copy, is_number, read_json
 
 FIELD_KEYS = ("key", "kind", "label", "help", "tab", "default", "omit", "options", "options_from", "min", "max", "step", "placeholder", "show_if")
@@ -154,8 +154,8 @@ def _load_task(path: Path, problems: list[str]) -> dict[str, Any] | None:
         return None
     if schema.get("type") != name:
         fatal.append("'type' must equal the file name")
-    if name not in TASK_TYPES:
-        fatal.append(f"{name!r} is not a maa-cli task type")
+    if name not in QUEUE_TASK_TYPES:
+        fatal.append(f"{name!r} is not a maa-cli task type nor one of the web UI's")
     if not _is_i18n(schema.get("label")):
         fatal.append("'label' must be {'zh': ..., 'en': ...}")
     if not isinstance(schema.get("addable"), bool):
@@ -335,7 +335,7 @@ def load_catalog(directory: Path) -> Catalog:
             schema = _load_task(path, problems)
             if schema is not None:
                 catalog.tasks[schema["type"]] = schema
-    missing = [task_type for task_type in TASK_TYPES if task_type not in catalog.tasks]
+    missing = [task_type for task_type in QUEUE_TASK_TYPES if task_type not in catalog.tasks]
     if missing:
         problems.append(f"tasks: no schema for {', '.join(missing)}")
 
@@ -360,7 +360,7 @@ def load_catalog(directory: Path) -> Catalog:
                 problems.append(f"tasks/_order.json: addable type {name!r} is missing; appended")
                 order.append(name)
     else:
-        order = [name for name in TASK_TYPES if name in catalog.tasks and catalog.tasks[name]["addable"]]
+        order = [name for name in QUEUE_TASK_TYPES if name in catalog.tasks and catalog.tasks[name]["addable"]]
     catalog.order = order
 
     catalog.minigames = _load_minigames(directory / "minigames.json", problems)

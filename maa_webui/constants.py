@@ -26,6 +26,11 @@ TASK_TYPES: tuple[str, ...] = (
     "StrongholdProtocol",
 )
 
+# Task types of the web UI itself (DESIGN 7.2), rendered into maa-cli tasks; each with the maa-cli types it needs.
+WEBUI_TASK_TYPES: dict[str, tuple[str, ...]] = {"StockCraft": ("Depot", "Custom")}
+# What a queue may hold: maa-cli's types and the web UI's own.
+QUEUE_TASK_TYPES: tuple[str, ...] = (*TASK_TYPES, *WEBUI_TASK_TYPES)
+
 CONNECTION_PRESETS: tuple[str, ...] = ("ADB", "PlayCover", "MuMuPro", "Waydroid")
 TOUCH_MODES: tuple[str, ...] = ("ADB", "MiniTouch", "MaaTouch", "MacPlayTools", "MaaFwAdb")
 CLIENT_TYPES: tuple[str, ...] = ("Official", "Bilibili", "txwy", "YoStarEN", "YoStarJP", "YoStarKR")
