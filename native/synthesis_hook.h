@@ -75,6 +75,9 @@ typedef bool (*run_task_fn)(void *self, const void *task_name, int retry_times);
 typedef void (*report_result_fn)(void *self, int result);
 typedef bool (*verify_fn)(const void *self, int message, const void *details);
 typedef struct optional_string (*recognize_fn)(void *self);
+/* InfrastAbstractTask::read_facility_number, a static member: std::string (returned through a hidden pointer, as a C
+   struct of this size is) from an operator card of the list (infrast::Oper const&). */
+typedef struct libcxx_string (*facility_number_fn)(const void *oper);
 
 struct core_functions {
     bool tried;
@@ -86,6 +89,7 @@ struct core_functions {
     report_result_fn report_result;
     verify_fn verify;
     recognize_fn recognize;
+    facility_number_fn facility_number; /* optional: without it operators without a room stay passed over, as MaaCore does */
 };
 HIDDEN extern struct core_functions core;
 HIDDEN bool resolve(void);

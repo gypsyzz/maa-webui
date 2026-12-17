@@ -44,6 +44,14 @@
  * left button's first tap only closes it. panel (1: open at the start), info_lost, clear_lost and button_lost (that
  * many taps of 进驻信息, 清空 or the bottom left button in that view the game does not take); taps at 进驻信息's or 清空's
  * place anywhere else are counted (`stray=`).
+ * The operator list's room labels: labels=<reading>,<reading>,... (the text of each rested operator's label area after
+ * MaaCore's filter, empty for none) makes the plugin's first operator choice of a run scan them, as
+ * InfrastProcessingTask::scan_material_synthesis_page does: stationed_in_production_facility (exported, through the
+ * PLT) calls read_facility_number (exported, through the PLT) and skips any reading but '' and a dormitory; the
+ * rest are the run's spares. labels=all reads every text of 0 to 5 characters of [BF0-9] instead. Built with
+ * -DFAKE_NO_FACILITY_NUMBER it has no read_facility_number, as a MaaCore without the symbol.
+ * Prints `facility_kept=` (the readings that came back non-empty), `facility_bad=` (that came back changed but not
+ * empty) and `facility_reads=`.
  *
  * Arguments, `key=value`: required (default 3, -1 for none shown); sub (shortage or badge); arrow (0: no return
  * arrow on entered recipes); T, A, B, C, A1, A2, X (stock: default 0 for T, 1000 for the rest); need_<M> (units of
@@ -75,6 +83,8 @@
 #define NAME_REPORT_RESULT "_ZN4asst27MaterialSynthesisTaskPlugin13report_resultENS0_6ResultE"
 #define NAME_VERIFY "_ZNK4asst27MaterialSynthesisTaskPlugin6verifyENS_7AsstMsgERKN4json5valueE"
 #define NAME_RECOGNIZE "_ZN4asst27MaterialSynthesisTaskPlugin18recognize_materialEv"
+#define NAME_READ_FACILITY "_ZN4asst19InfrastAbstractTask20read_facility_numberERKNS_7infrast4OperE"
+#define NAME_STATIONED "_ZNK4asst19InfrastAbstractTask32stationed_in_production_facilityERKNS_7infrast4OperE"
 
 enum result { COMPLETED, INSUFFICIENT_RESOURCES, OPERATOR_UNAVAILABLE, UNSUPPORTED, NAVIGATION_FAILED, CANCELLED };
 
@@ -96,6 +106,7 @@ EXPORT void report_result(void *self, int result) __asm__(NAME_REPORT_RESULT);
 EXPORT bool verify(const void *self, int message, const void *details) __asm__(NAME_VERIFY);
 EXPORT struct optional_string recognize_material(void *self) __asm__(NAME_RECOGNIZE);
 EXPORT int fake_run(int argc, char **argv);
+EXPORT bool stationed_in_production_facility(const void *self, const void *oper) __asm__(NAME_STATIONED);
 
 /* std::string in libc++'s layout ------------------------------------------------------------------------------ */
 
@@ -125,6 +136,63 @@ static struct libcxx_string make_string(const char *text)
     return string;
 }
 
+/* infrast::Oper as far as the label is concerned: what MaaCore's OCR of its label area gives after the filter. */
+struct oper {
+    const char *label;
+};
+
+#ifndef FAKE_NO_FACILITY_NUMBER
+EXPORT struct libcxx_string read_facility_number(const void *oper) __asm__(NAME_READ_FACILITY);
+#endif
+
+static void read_string(const void *string, char *out, size_t out_size);
+
+static struct {
+    char labels[4096];
+    bool scanned;      /* this plugin run's scan is done (MaaCore's cache lives as long as the run) */
+    long reads;
+    char kept[65536];
+    char bad[4096];
+} facility;
+
+/* InfrastAbstractTask::stationed_in_production_facility: a non-empty reading that is not a dormitory (nor the workshop's
+   own, which this model does not read) keeps the operator out. */
+bool stationed_in_production_facility(const void *self, const void *oper)
+{
+    (void)self;
+    const char *label = ((const struct oper *)oper)->label;
+    char text[64];
+#ifdef FAKE_NO_FACILITY_NUMBER
+    snprintf(text, sizeof text, "%s", label);
+#else
+    struct libcxx_string reading = read_facility_number(oper);
+    const unsigned char *bytes = reading.bytes;
+    read_string(&reading, text, sizeof text);
+    if (bytes[0] & 1u) {
+        char *data;
+        size_t allocated;
+        memcpy(&data, bytes + 16, sizeof data);
+        memcpy(&allocated, bytes, sizeof allocated);
+        if (allocated != ((((strlen(label) + 1 + 15) & ~(size_t)15) + 64) | 1u)) {
+            fprintf(stderr, "fake: a long string came back with another allocation\n");
+            abort();
+        }
+        free(data); /* std::string's destructor */
+    }
+    ++facility.reads;
+    size_t used = strlen(facility.kept);
+    if (text[0] != '\0' && used + strlen(text) + 2 < sizeof facility.kept) {
+        snprintf(facility.kept + used, sizeof facility.kept - used, "%s,", text);
+    }
+    used = strlen(facility.bad);
+    if (text[0] != '\0' && strcmp(text, label) != 0 && used + strlen(text) + 2 < sizeof facility.bad) {
+        snprintf(facility.bad + used, sizeof facility.bad - used, "%s,", text);
+    }
+#endif
+    bool dorm = strcmp(text, "B104") == 0 || strcmp(text, "B204") == 0 || strcmp(text, "B304") == 0 || strcmp(text, "B401") == 0;
+    return text[0] != '\0' && !dorm;
+}
+
 static void read_string(const void *string, char *out, size_t out_size)
 {
     const unsigned char *bytes = string;
@@ -143,6 +211,34 @@ static void read_string(const void *string, char *out, size_t out_size)
     memcpy(out, data, size);
     out[size] = '\0';
 }
+
+#ifndef FAKE_NO_FACILITY_NUMBER
+/* The label's text as libc++ returns it: the short form when it fits, else (and with strings=spare) the long form in
+   memory of its own, which the caller frees. */
+struct libcxx_string read_facility_number(const void *oper)
+{
+    const char *label = ((const struct oper *)oper)->label;
+    struct libcxx_string string;
+    size_t size = strlen(label);
+    memset(&string, 0, sizeof string);
+    if (size <= 22 && !spare_strings) {
+        string.bytes[0] = (unsigned char)(size << 1);
+        memcpy(string.bytes + 1, label, size);
+        return string;
+    }
+    size_t allocated = ((size + 1 + 15) & ~(size_t)15) + 64;
+    char *data = malloc(allocated);
+    if (data == NULL) {
+        abort();
+    }
+    memcpy(data, label, size + 1);
+    size_t first = allocated | 1u;
+    memcpy(string.bytes, &first, sizeof first);
+    memcpy(string.bytes + 8, &size, sizeof size);
+    memcpy(string.bytes + 16, &data, sizeof data);
+    return string;
+}
+#endif
 
 /* The page ------------------------------------------------------------------------------------------------------ */
 
@@ -306,9 +402,56 @@ static bool low_mood(void)
 
 /* InfrastProcessingTask::select_operator: keeps a stationed operator with full morale on the first pick, else
    stations a full-morale one from the list (the number starts again). False when the list has none. */
+/* The plugin's scan of the operator list, once a run: the readings that do not keep an operator out are the spares. */
+static void scan_operator_list(void)
+{
+    if (facility.labels[0] == '\0' || facility.scanned) {
+        return;
+    }
+    facility.scanned = true;
+    int spares = 0;
+    if (strcmp(facility.labels, "all") == 0) {
+        static const char alphabet[] = "BF0123456789";
+        char text[8];
+        for (int length = 0; length <= 5; ++length) {
+            long total = 1;
+            for (int place = 0; place < length; ++place) {
+                total *= 12;
+            }
+            for (long number = 0; number < total; ++number) {
+                long rest = number;
+                for (int place = 0; place < length; ++place) {
+                    text[place] = alphabet[rest % 12];
+                    rest /= 12;
+                }
+                text[length] = '\0';
+                struct oper oper = {text};
+                spares += !stationed_in_production_facility(NULL, &oper);
+            }
+        }
+    } else {
+        char copy[sizeof facility.labels];
+        snprintf(copy, sizeof copy, "%s", facility.labels);
+        for (char *label = copy;;) {
+            char *comma = strchr(label, ',');
+            if (comma != NULL) {
+                *comma = '\0';
+            }
+            struct oper oper = {label};
+            spares += !stationed_in_production_facility(NULL, &oper);
+            if (comma == NULL) {
+                break;
+            }
+            label = comma + 1;
+        }
+    }
+    page.spares = spares;
+}
+
 static bool select_operator(bool first_pick, bool *changed)
 {
     *changed = false;
+    scan_operator_list();
     if (first_pick && page.stationed && page.morale >= page.per_operator) {
         return true;
     }
@@ -1125,6 +1268,10 @@ static void configure(int argc, char **argv)
     for (int index = 0; index < argc; ++index) {
         char key[64];
         char value[64];
+        if (strncmp(argv[index], "labels=", 7) == 0) {
+            snprintf(facility.labels, sizeof facility.labels, "%s", argv[index] + 7);
+            continue;
+        }
         if (sscanf(argv[index], "%63[^=]=%63s", key, value) != 2) {
             fprintf(stderr, "fake: bad argument %s\n", argv[index]);
             exit(2);
@@ -1288,6 +1435,7 @@ static int plugin_run(void *self)
     char material_stack[64] = {0};
     char processing_task[64] = {0};
     static bool initialized; /* the plugin's own flag; per run in MaaCore, shared here to keep it simple */
+    facility.scanned = false; /* the operator cache is per run too */
     struct libcxx_string workshop = make_string(PREFIX "Workshop");
     int budget = 64;
     int result;
@@ -1365,6 +1513,9 @@ int fake_run(int argc, char **argv)
     printf("stationed=%d\n", page.stationed ? 1 : 0);
     printf("cleared=%d\n", page.cleared);
     printf("stray=%d,%d\n", page.stray_info, page.stray_clear);
+    printf("facility_kept=%s\n", facility.kept);
+    printf("facility_bad=%s\n", facility.bad);
+    printf("facility_reads=%ld\n", facility.reads);
     printf("made=");
     for (int role = 0; role < ROLES; ++role) {
         if (page.made[role] > 0) {

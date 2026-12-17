@@ -396,6 +396,14 @@ class StockHookTest(unittest.TestCase):
         self.assertEqual(self.stock_lines(hooked)[0], "asking for plan 2")
         self.assertEqual(len([line for line in hooked.lines if "asking for plan" in line]), 1)
 
+    def test_operators_without_a_room_in_our_runs_only(self) -> None:
+        # The label readings of the operator list (DESIGN 7.1): noise ("74") is no room while a plan crafts, so that
+        # operator is chosen too; OperProgress, MaaCore's own run, reads it as MaaCore does.
+        ours = self.play("queue=c", "labels=74,B104", "per=1", plans={1: plan_text({"T": 0}, [("T", 2)])})
+        self.assertEqual((ours.values["facility_kept"], ours.material("T"), ours.number("operator_changes")), ("B104,", (2, 0, 2), 2))
+        theirs = self.play("queue=o", "labels=74,B104", "per=1")
+        self.assertEqual((theirs.values["facility_kept"], theirs.number("operator_changes")), ("74,B104,", 1))
+
     def test_two_stock_runs(self) -> None:
         outcome = self.play("queue=cc", runs="1,2", plans={1: plan_text({"T": 0}, [("T", 1)]), 2: plan_text({"T": 1}, [("T", 2)])})
         self.assertEqual([line for line in self.stock_lines(outcome) if line.startswith("asking")], ["asking for plan 1", "asking for plan 2"])

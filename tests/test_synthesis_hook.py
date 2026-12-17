@@ -28,6 +28,22 @@ USER_PAGE = ("required=2", "A=5", "B=29", "C=27", "need_C=2", "sub=badge", "A1=1
 # The same page with the device's morale: 24 an operator, 8 a unit of the opened material, 4 a unit of the top ingredient.
 DEVICE_PAGE = (*USER_PAGE, "per=24", "cost_T=8", "cost_A=4", "money_T=400", "money_A=200")
 READINGS = ("MaaWebuiSynthesisCount", "MaaWebuiSynthesisMoraleCost", "MaaWebuiSynthesisMoneyCost", "MaaWebuiSynthesisMorale")
+# The rooms of the base as their labels read (DESIGN 7.1), and what MaaCore's OCR of an operator card's empty label area
+# gave on the device after its filter to [BF0-9].
+ROOMS = ("1F01", "1F02", *(f"B{floor}0{room}" for floor, rooms in ((1, 7), (2, 7), (3, 7), (4, 4)) for room in range(1, rooms + 1)))
+NOISE = ("1", "0", "4", "7", "74", "2", "9", "14", "27", "73", "60", "04", "8", "3", "200", "100", "1000", "2000", "8000")
+LABEL_ALPHABET = "BF0123456789"
+
+
+def one_character_away(room: str) -> set[str]:
+    """`room` and every text one replaced, missing or extra character away from it."""
+    near = {room}
+    for place in range(len(room) + 1):
+        near |= {room[:place] + character + room[place:] for character in LABEL_ALPHABET}
+        if place < len(room):
+            near.add(room[:place] + room[place + 1 :])
+            near |= {room[:place] + character + room[place + 1 :] for character in LABEL_ALPHABET}
+    return near
 
 
 def compile_c(*args: str) -> None:
@@ -102,6 +118,9 @@ class SynthesisHookTest(unittest.TestCase):
         compile_c(*fake, "-Wl,-soname,libMaaCore.so", "-o", str(cls.tmp / "core" / "libMaaCore.so"), str(TESTS_DIR / "fake_maacore.c"))
         # The same library under another soname: the hook cannot find its originals.
         compile_c(*fake, "-Wl,-soname,libOther.so", "-o", str(cls.tmp / "other" / "libMaaCore.so"), str(TESTS_DIR / "fake_maacore.c"))
+        # A MaaCore without read_facility_number.
+        (cls.tmp / "nofacility").mkdir()
+        compile_c(*fake, "-DFAKE_NO_FACILITY_NUMBER", "-Wl,-soname,libMaaCore.so", "-o", str(cls.tmp / "nofacility" / "libMaaCore.so"), str(TESTS_DIR / "fake_maacore.c"))
         compile_c(*STRICT, "-o", str(cls.tmp / "driver"), str(TESTS_DIR / "fake_maacore_driver.c"), "-ldl")
 
     def play(self, *page: str, count: str | None = None, hook: bool = True, library: str = "core", readings: bool = False) -> Outcome:
@@ -275,6 +294,54 @@ class SynthesisHookTest(unittest.TestCase):
         # MaaCore alone crafts without an operator after that miss (it keeps "the current operator", which is none).
         plain = self.play("spares=0", "miss_slot=1", hook=False)
         self.assertGreater(plain.number("no_operator"), 0)
+
+    # Rested operators without a room ------------------------------------------------------------------------------
+
+    def kept(self, outcome: Outcome) -> list[str]:
+        """The label readings that came back non-empty from read_facility_number, in the order of the scan."""
+        self.assertEqual(outcome.values["facility_bad"], "", "a reading comes back as it was or empty, never changed otherwise")
+        return [label for label in outcome.values["facility_kept"].split(",") if label]
+
+    def test_every_reading_of_up_to_five_characters(self) -> None:
+        # Every text of 0 to 5 characters of [BF0-9] (a room has 4, so any longer text is 2 or more away from each).
+        outcome = self.play("labels=all", count="1")
+        self.assertEqual(outcome.number("facility_reads"), sum(len(LABEL_ALPHABET) ** length for length in range(6)))
+        expected = set().union(*(one_character_away(room) for room in ROOMS))
+        self.assertEqual(set(self.kept(outcome)), expected)
+        self.assertEqual(len(self.kept(outcome)), len(expected), "each once")
+
+    def test_rooms_misreads_and_noise(self) -> None:
+        misreads = ["8104", "B10", "F01", "B1044", "B4011", "1F0", "B24", "1F002"]
+        labels = [*ROOMS, *misreads, *NOISE, ""]
+        for strings in ("canonical", "spare"):
+            with self.subTest(strings=strings):
+                outcome = self.play("labels=" + ",".join(labels), f"strings={strings}", count="1")
+                self.assertEqual(self.kept(outcome), [*ROOMS, *misreads], "rooms and a one-character misread of one keep their reading; noise comes back empty")
+                self.assertEqual(outcome.number("facility_reads"), len(labels))
+
+    def test_rested_operators_without_a_room_are_chosen(self) -> None:
+        # One rested operator in a dormitory, one in the control centre, one whose dormitory label is misread, and two
+        # without a room: MaaCore alone keeps all but the dormitory's out.
+        labels = "labels=74,1F01,B104,1000,B24"
+        fixed = self.play(labels, "per=1", count="4")
+        self.assertEqual((fixed.material("T"), fixed.number("operator_changes")), ((3, 0, 3), 3), "74, B104 and 1000")
+        self.assertEqual(fixed.lines[-1], "synthesis count: stopped after 3/4: no workshop operator with full morale is left")
+        self.assertEqual(self.kept(fixed), ["1F01", "B104", "B24"])
+        maacore = self.play(labels, "per=1", count="4", library="nofacility")
+        self.assertEqual((maacore.material("T"), maacore.number("operator_changes")), ((1, 0, 1), 1), "B104 only")
+
+    def test_only_while_our_craft_runs(self) -> None:
+        labels = "labels=74,1F01,B104,1000"
+        for name, outcome in (("MaaCore's own run", self.play(labels, "per=1")), ("not preloaded", self.play(labels, "per=1", hook=False))):
+            with self.subTest(case=name):
+                self.assertEqual(self.kept(outcome), ["74", "1F01", "B104", "1000"])
+                self.assertEqual(outcome.number("operator_changes"), 1)
+
+    def test_maacore_without_read_facility_number(self) -> None:
+        outcome = self.play("labels=74,B104", "queue=oo", "per=1", count="2", library="nofacility")
+        warnings = [line for line in outcome.lines if "read_facility_number" in line]
+        self.assertEqual(warnings, ["synthesis count: libMaaCore.so has no read_facility_number; rested operators without a room may be passed over, as MaaCore does"], "one warning in the process")
+        self.assertEqual(outcome.material("T"), (2, 0, 2), "crafting goes on, with MaaCore's own choice: B104 in each run")
 
     # Stop ----------------------------------------------------------------------------------------------------
 

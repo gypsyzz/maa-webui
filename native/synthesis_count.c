@@ -41,6 +41,11 @@
  *     reason, so report_result gets the true one (no operator, navigation, ...), not "insufficient".
  *   - report_result: logs why the run ended, then the original.
  *   - verify: the original; each true answer is one Custom run of the plugin's entry task, counted for 库存合成.
+ *   - InfrastAbstractTask::read_facility_number (optional): the original, and while a craft of ours is under way a
+ *     reading that is no room of the base (is_room) comes back empty. MaaCore reads the label area above each operator
+ *     card of the list and skips the operator as stationed in a production facility for any text but a dormitory or
+ *     the workshop itself; an operator without a room has no label there, only artwork, which reads as noise ("1",
+ *     "74", "1000"), so rested operators were passed over. A one-character misread of a real label still counts.
  * Stop (need_exit) makes every original run_task return true without acting; the hook never loops on that, and
  * prints its stop reasons only from report_result, which MaaCore does not call for a cancelled run.
  *
@@ -99,6 +104,10 @@ static const char *const reading_names[READINGS] = {"MaaWebuiSynthesisCount", "M
 #define NAME_REPORT_RESULT "_ZN4asst27MaterialSynthesisTaskPlugin13report_resultENS0_6ResultE"
 #define NAME_VERIFY "_ZNK4asst27MaterialSynthesisTaskPlugin6verifyENS_7AsstMsgERKN4json5valueE"
 #define NAME_RECOGNIZE "_ZN4asst27MaterialSynthesisTaskPlugin18recognize_materialEv"
+/* Not the plugin's: called (through the PLT) by InfrastAbstractTask::stationed_in_production_facility, which the
+   plugin's operator scan (InfrastProcessingTask::scan_material_synthesis_page) asks for every rested operator, and by
+   detect_current_facility_number. Optional: the web UI does not check for it. */
+#define NAME_READ_FACILITY "_ZN4asst19InfrastAbstractTask20read_facility_numberERKNS_7infrast4OperE"
 
 _Static_assert(sizeof(struct optional_int) == 8, "std::optional<int> is 8 bytes");
 _Static_assert(sizeof(struct libcxx_string) == 3 * sizeof(size_t), "std::string is three words");
@@ -303,13 +312,14 @@ bool resolve(void)
         say("ERROR", "%s is not loaded; the hook stops the synthesis without crafting", CORE_LIBRARY);
         return false;
     }
-    void *found[6] = {
+    void *found[7] = {
         function_pointer(dlsym(library, NAME_SYNTHESIZE), (void **)&core.synthesize),
         function_pointer(dlsym(library, NAME_READ_NUMBER), (void **)&core.read_number),
         function_pointer(dlsym(library, NAME_RUN_TASK), (void **)&core.run_task),
         function_pointer(dlsym(library, NAME_REPORT_RESULT), (void **)&core.report_result),
         function_pointer(dlsym(library, NAME_VERIFY), (void **)&core.verify),
         function_pointer(dlsym(library, NAME_RECOGNIZE), (void **)&core.recognize),
+        function_pointer(dlsym(library, NAME_READ_FACILITY), (void **)&core.facility_number),
     };
     dlclose(library); /* NOLOAD took a reference; maa-cli keeps its own */
     if (found[0] == NULL || found[1] == NULL || found[2] == NULL || found[3] == NULL) {
@@ -821,6 +831,11 @@ static int craft_frame(void *self, int depth, void *material_stack, int *operati
 
 int craft_opened(void *self, int target, void *material_stack, int *operation_budget, void *processing_task, bool *operator_selection_initialized)
 {
+    static bool facility_warned;
+    if (core.facility_number == NULL && !facility_warned) {
+        facility_warned = true;
+        say("WARN", "%s has no read_facility_number; rested operators without a room may be passed over, as MaaCore does", CORE_LIBRARY);
+    }
     target_count(); /* reads the readings variable too */
     memset(&run, 0, sizeof run);
     run.started = true;
@@ -985,6 +1000,91 @@ bool hook_verify(const void *self, int message, const void *details)
         stock_counted((void *)self);
     }
     return answer;
+}
+
+/* The rooms of the base, as their labels read: 1F01 and 1F02, then four floors of rooms counted from the left (the
+   game's base layout; B104, B204, B304 and B401 are the dormitories, B105 the workshop). */
+static const char *const base_rooms[] = {
+    "1F01", "1F02",
+    "B101", "B102", "B103", "B104", "B105", "B106", "B107",
+    "B201", "B202", "B203", "B204", "B205", "B206", "B207",
+    "B301", "B302", "B303", "B304", "B305", "B306", "B307",
+    "B401", "B402", "B403", "B404",
+};
+
+/* Whether `text` is `room` or one character away from it: one replaced, missing or extra. */
+static bool near_room(struct text text, const char *room)
+{
+    size_t length = strlen(room);
+    if (text.size > length + 1 || text.size + 1 < length) {
+        return false;
+    }
+    size_t at = 0;
+    size_t in_room = 0;
+    int edits = 0;
+    while (at < text.size || in_room < length) {
+        if (at < text.size && in_room < length && text.data[at] == room[in_room]) {
+            ++at;
+            ++in_room;
+            continue;
+        }
+        if (++edits > 1) {
+            return false;
+        }
+        /* With one character more or less, skipping it at the first difference is enough. */
+        at += text.size >= length;
+        in_room += text.size <= length;
+    }
+    return true;
+}
+
+/* A label reading that names a room, also with one character misread. The 64 real labels in the device's logs were
+   read exactly every time; the noise of an empty label area there ('', '1', '74', '200', '1000', ...) was never one
+   character away from a room. Its length tells nothing (noise of four digits too), the list of rooms does. */
+static bool is_room(struct text text)
+{
+    for (size_t index = 0; index < sizeof base_rooms / sizeof base_rooms[0]; ++index) {
+        if (near_room(text, base_rooms[index])) {
+            return true;
+        }
+    }
+    return false;
+}
+
+/* Empties a std::string in place, as clear() does: the size 0 and the terminator, a long form's allocation kept for
+   its owner to free. */
+static void clear_string(struct libcxx_string *string)
+{
+    if (string->bytes[0] & 1u) {
+        size_t size = 0;
+        char *data;
+        memcpy(string->bytes + sizeof(size_t), &size, sizeof size);
+        memcpy(&data, string->bytes + 2 * sizeof(size_t), sizeof data);
+        data[0] = '\0';
+    } else {
+        string->bytes[0] = 0;
+        string->bytes[1] = '\0';
+    }
+}
+
+EXPORT struct libcxx_string hook_read_facility_number(const void *oper) __asm__(NAME_READ_FACILITY);
+
+struct libcxx_string hook_read_facility_number(const void *oper)
+{
+    resolve();
+    if (core.facility_number == NULL) {
+        /* Not reached: MaaCore calls this name only when it has it. A non-empty reading keeps the operator out. */
+        struct libcxx_string unknown;
+        memset(&unknown, 0, sizeof unknown);
+        unknown.bytes[0] = 1u << 1;
+        unknown.bytes[1] = '?';
+        return unknown;
+    }
+    struct libcxx_string label = core.facility_number(oper);
+    if (active() && !is_room(string_text(&label))) {
+        clear_string(&label); /* an empty reading is MaaCore's own "not stationed" */
+    }
+    return label;
 }
 
 struct optional_string hook_recognize_material(void *self)
