@@ -127,6 +127,21 @@ class StartTest(ContainerTestBase):
         self.assertIn("container: Android did not finish booting within 1.5 s; maa was not started", self.texts(controller))
         self.assertEqual(self.records(), [])
 
+    async def test_starts_again_after_a_stop_that_was_under_way(self) -> None:
+        """`docker stop` by someone else: Android is already down, the container still counts as running for a moment."""
+        self.set_container(running=True)
+        controller = await self.controller(stop_sleep="0.6")
+        stop = await asyncio.create_subprocess_exec(controller.settings.docker_bin, "stop", NAME, stdout=asyncio.subprocess.DEVNULL)
+        self.addAsyncCleanup(stop.wait)
+        for _ in range(300):  # until Android is going down
+            if json.loads(self.state_file.read_text())["boot_at"] is None:
+                break
+            await asyncio.sleep(0.01)
+        await self.run_task(controller)
+        self.assertIn("container: it was stopped meanwhile; starting it again", self.texts(controller))
+        self.assertIn("container: ready", self.texts(controller))
+        self.assertEqual(len(self.records()), 1)
+
     async def test_docker_missing_and_unknown_container(self) -> None:
         self.set_container(running=False)
         controller = await self.controller(docker=str(self.tmp / "no-docker"))

@@ -13,7 +13,7 @@ One instance manages one device.
 ## Features
 
 - **Farming (一键长草):** the task list (enable, drag to reorder, add, rename, duplicate, delete, import a maa-cli task file), a settings form for every task type that mirrors the GUI (General / Advanced), a weekly schedule on Combat, Base, Depot and Operator tasks (Link Start! and timers run them only on the ticked days, in game time with the day changing at 4:00), a live log and a device screenshot.
-- **Stock crafting (库存合成):** a task of the farming list that scans the depot, then crafts in the workshop every item of the ticked groups (all gold, all purple, 技巧概要·卷3, 卷2) up to the group's target, skipping items at or above it and crafting short ingredients on the way, and makes dual chips in a factory when that box is ticked (see below).
+- **Stock crafting (库存合成):** a task of the farming list that scans the depot, then crafts in the workshop every item of the ticked groups (all gold, all purple, 技巧概要·卷3, 卷2) up to the group's target, skipping items at or above it and crafting short ingredients on the way, and makes dual chips in a factory when that box is ticked.
 - **Stage drops and stock:** like the GUI, the Combat stage field shows what a stage drops and how many are in the depot, from this instance's last Depot scan plus the drops of every battle since. For stages whose drop MAA's data does not name as an item (an event stage with only `每理智0.7玉`), the Official and Bilibili clients also look at the game's stage table and show its normal drops: `UR-5: Orirock Cube (Inv: 540, 每理智0.7玉) / Sugar (Inv: 2885)` (a note about 玉 goes with 固源岩 or 装置, which 玉 is made from).
 - **Mini-games (牛杂):** event shop, green and yellow certificate shops, Reclamation Algorithm shop, auto raise potential, missing material synthesis, Phantom crown reroll, Hidden Front, Reclamation Algorithm, Stronghold Protocol, plus the current event's mini-games fetched from the MAA API.
 - **Settings:** connection, game (client type), timers (8 slots), performance, updates (maa-cli, MaaCore, resources; optionally automatic at a set interval, off by default), UI language (中文 / English).
@@ -93,6 +93,7 @@ Set `MAA_WEBUI_HOST` to the machine's LAN address (or `0.0.0.0`) and list the `h
 - **Shop entries spend in-game resources** (event tokens, certificates, tokens, LMD). They ask for confirmation first.
 - **Using the device from the screenshot**: with `MAA_WEBUI_TOUCH=1` in `local.env`, untick View only in the screenshot panel to tap, swipe, long-press or press Back. The page has no login: once this is on, anyone who can open the page can control the device, so switch it on only in a network you trust. Clicks do nothing while a task runs.
 - A run is a child process of the web service. Restarting the service ends a running task, like closing the GUI.
+- **Network**: apart from maa-cli's own updates, the web service requests only the URLs in the table above: the current-event list and, for the Official and Bilibili clients when the open event has stages whose drop MAA's data does not name, the game's stage table. That file (about 20 MB, 0.8 MB compressed) is downloaded by a short-lived child process that keeps only a summary of the drops, shared by all instances; after a download that failed or did not find the stages, the next attempt waits 6 hours. With automatic updates switched on, maa-cli contacts its update servers (maa-cli, MaaCore and the resource) on that schedule by itself; the option is off by default.
 - One instance is one device. For more devices, add instances from the same checkout (next section).
 
 ### More devices: extra instances
@@ -138,36 +139,6 @@ If the device is a Docker container (Redroid, for example; see [docs/DEVICES.en.
 - **Stop the container after a run**: when the run has ended, wait the set minutes (6 by default); if no run has started by then, `adb disconnect` and `docker stop`. It stays on when a timer is due soon.
 
 The container name is set in `local.env` only; neither the page nor the API shows it. Updates never start or stop the container.
-
-### Opening the device in scrcpy
-
-```sh
-scripts/scrcpy.sh            # main instance
-scripts/scrcpy.sh second     # extra instance second
-scripts/scrcpy.sh second --install-launcher   # add a launcher to the applications menu
-```
-
-It reads the address and adb from the instance's settings, starts the container if it is off and waits until Android has booted (whatever the page's container options say), then opens `scrcpy` with the instance name as window title. It needs `scrcpy` and a desktop session. Arguments after `--` go to scrcpy unchanged. It never stops the container, and an open window does not hold off a stop the page has planned, as on Windows.
-- Network: apart from maa-cli's own updates, the web service requests only the URLs in the table above: the current-event list and, for the Official and Bilibili clients when the open event has stages whose drop MAA's data does not name, the game's stage table. That file (about 20 MB, 0.8 MB compressed) is downloaded by a short-lived child process that keeps only a summary of the drops, shared by all instances; after a download that failed or did not find the stages, the next attempt waits 6 hours. With automatic updates switched on, maa-cli contacts its update servers (maa-cli, MaaCore and the resource) on that schedule by itself; the option is off by default.
-
-### Number to craft (合成数量) of missing material synthesis
-
-The default, 0, is MAA's behaviour: craft only what the game says is missing. A number from 1 to 999 crafts that many of the opened material, whatever the game says is missing, and crafts short ingredients on the way. Before each press of 加工 it presses + as far as the operator's morale and the units still wanted allow, reads the number back from the page (checked against the morale or 龙门币 cost) and crafts that batch; when the page cannot be read, it goes back to one unit and crafts one at a time. It stops when an ingredient is short and the game does not offer to craft it (its label says 去查看 / View, not 可加工 / Craftable), or when no workshop operator with full morale is left. It never crafts with the workshop's operator slot empty or with 超负荷加工 (overload) showing, and that cannot be switched off. The log follows each batch (`crafted 3 [30165] (6/7)`, `crafted 2 [31094] of the top ingredient (depth 1)`; the item id in brackets, which the depot stock follows) and says why the run ended.
-
-MaaCore has no such option, so this is done by a small library preloaded into that one maa-cli process (`native/synthesis_count.c`), which replaces a few internal functions of MaaCore's material synthesis plugin. Therefore:
-
-- it needs Linux and a C compiler (the install script builds it, or the app does on first use);
-- it depends on MaaCore internals (written against v6.23.4). Before every run the app checks that the installed MaaCore still has those functions; when an update changes them, the option is refused with the reason, never quietly run as "only what is missing";
-- reading the page needs a maa-cli that loads a user resource (the profile key `resource.user_resource`); such a run writes a few reading regions into `data/maa/resource/`. Without it, it crafts one unit at a time;
-- 0 loads nothing and leaves MaaCore's behaviour untouched.
-
-### Stock crafting (库存合成)
-
-The task 库存合成 / Stock Crafting scans the depot first, then goes to the workshop and crafts every item of each ticked group (all gold, all purple, 技巧概要·卷3, 技巧概要·卷2) up to that group's target, skipping items at or above it. The order is fixed: gold first (it uses up purple), then purple, 卷3, 卷2, each group in the order of the game's list; short ingredients are crafted on the way, as with the number to craft (never with the slot empty or overloaded). It stops when no workshop operator with full morale is left. The stock comes from this run's depot scan only; without a completed scan nothing is crafted.
-
-With 双芯片 (dual chips) ticked it then goes to a factory (also after the workshop stopped for lack of operators) and makes dual chips from 2 chip packs and 1 chip catalyst you own, class by class from Vanguard to Specialist, each up to the target, at most 10 per class and run (the factory's storage). The catalyst goes to the earlier classes first. Nothing is bought or converted; a class that cannot be made says why and is skipped, and when nothing can be made the base is not entered. It works like MAA's operator progression: it records what the production line makes, switches it to the dual chip for a moment, confirms only when the number read back is right, waits, collects, and sets the line back to its product (with the number at the most). When the line cannot be set back the log says so with an ERROR naming the product, which then has to be set back by hand; a stop while the line is switched is reported the same way. A line that was making chips is left on dual chips, as MAA does.
-
-It uses the same preloaded library, so it has the same requirements (Linux, a C compiler, a maa-cli that loads a user resource); when MaaCore no longer matches or something is missing, a queue run leaves it out with the reason and a single run is refused. Navigation goes by templates and item names (OCR of the names in the list), no other Chinese UI text. Operator progression (干员培养) and your own missing material synthesis tasks still run as in MAA.
 
 ## Data directory
 

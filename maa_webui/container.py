@@ -143,16 +143,6 @@ class Container:
         if not result.ok:
             raise self._failure("docker start", result)
 
-    async def connect(self, adb: str, address: str, log: Log) -> None:
-        """Without a container: `adb connect` for a network address, as the connection test does."""
-        if not is_network_address(address):
-            return
-        result = await run_command([adb, "connect", address], self.command_timeout)
-        output = result.text() or result.err_text() or (result.error or "")
-        log(f"adb connect: {output}", "info")
-        if not result.ok or "connected to" not in output or "failed" in output.lower() or "unable" in output.lower():
-            raise ContainerError(f"adb connect {address} failed: {output or f'exit code {result.returncode}'}")
-
     async def stop(self, adb: str | None, address: str, wanted: Callable[[], bool] = lambda: True) -> bool:
         """`adb disconnect` first (an adb server keeps retrying a device that is gone), then `docker stop`. Returns
         False, doing nothing, when `wanted()` says no once the stop has its turn (a run has started meanwhile)."""
@@ -175,52 +165,3 @@ class Container:
             if not await self.running():
                 return "the device's container is not running; it is started before a run when that option is on under Settings → Container"
         return None
-
-
-def main() -> int:
-    """`python -m maa_webui.container`, for scripts/scrcpy.sh: read this instance's connection from its config.json
-    (never writing it), start the container and wait for Android whatever `container.start` says (or only `adb connect`
-    without MAA_WEBUI_CONTAINER), with progress lines on stderr. Prints the address and the adb path on stdout. Never
-    plans a stop. MAA_WEBUI_BOOT_TIMEOUT and MAA_WEBUI_BOOT_SETTLE (seconds) replace 180 and 10, for tests."""
-    import os
-    import sys
-
-    from .store import default_config
-    from .util import read_json
-
-    def log(text: str, level: str = "info") -> None:
-        print(text, file=sys.stderr, flush=True)
-
-    settings = Settings.from_env(os.environ)
-    try:
-        doc = read_json(settings.paths.config_json)
-    except FileNotFoundError:
-        doc = {}
-    except (OSError, ValueError) as exc:
-        log(f"error: cannot read {settings.paths.config_json}: {exc}")
-        return 1
-    stored = doc.get("connection") if isinstance(doc, dict) else None
-    connection = {**default_config()["connection"], **(stored if isinstance(stored, dict) else {})}
-    address, adb = str(connection["address"]).strip(), adb_for({"connection": {"adb_path": str(connection["adb_path"])}}, settings.adb_bin)
-    if adb is None:
-        log(f"error: adb not found ({connection['adb_path']}, {settings.adb_bin}); set the adb path under Settings → Connection or MAA_WEBUI_ADB_BIN")
-        return 1
-    if "\n" in address or "\n" in adb:
-        log("error: the address or the adb path contains a line break")
-        return 1
-    container = Container(settings, boot_timeout=float(os.environ.get("MAA_WEBUI_BOOT_TIMEOUT") or BOOT_TIMEOUT), settle=float(os.environ.get("MAA_WEBUI_BOOT_SETTLE") or SETTLE))
-    try:
-        if container.configured:
-            asyncio.run(container.prepare(adb, address, log))
-        else:
-            asyncio.run(container.connect(adb, address, log))
-    except ContainerError as exc:
-        log(f"error: container: {exc}" if container.configured else f"error: {exc}")
-        return 1
-    print(address)
-    print(adb)
-    return 0
-
-
-if __name__ == "__main__":
-    raise SystemExit(main())
