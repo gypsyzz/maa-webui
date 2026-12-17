@@ -118,7 +118,7 @@ scripts/add-instance.sh second 3002
 scripts/install-gateway.sh
 ```
 
-网关是一个独立的小进程（`maa-webui-gateway.service`），只占一个端口，默认 3000。它的首页 `/` 列出这份代码的所有实例（包括主实例；只有一个实例时 `/` 直接打开它，`/?list` 仍然显示列表）：每个实例一个大方框，每行两个，显示名称、是否在运行（以及正在运行的任务）、下次定时启动和定时开关。点一下就在该实例自己的路径下打开它：主实例是 `/main/`（可用 `local.env` 里的 `MAA_WEBUI_SLUG` 修改），`instances/second` 是 `/second/`。实例顶栏里的名称是回到 `/` 的链接。新增或删除的实例无需重启就会出现或消失；某个实例停了，不影响其他实例和列表。各实例在自己的端口上也照常可用。
+网关是一个独立的小进程（`maa-webui-gateway.service`），只占一个端口，默认 3000。它的首页 `/` 列出这份代码的所有实例（包括主实例；只有一个实例时 `/` 直接打开它，`/?list` 仍然显示列表）：每个实例一个大方框，每行两个，显示名称、是否在运行、下次定时启动和定时开关。点一下就在该实例自己的路径下打开它：主实例是 `/main/`（可用 `local.env` 里的 `MAA_WEBUI_SLUG` 修改），`instances/second` 是 `/second/`。实例顶栏里的名称是回到 `/` 的链接。新增或删除的实例无需重启就会出现或消失；某个实例停了，不影响其他实例和列表。各实例在自己的端口上也照常可用。
 
 网关的设置在 `gateway.env`（由 `gateway.env.example` 生成）：`MAA_WEBUI_GATEWAY_HOST`、`MAA_WEBUI_GATEWAY_PORT` 和 `MAA_WEBUI_GATEWAY_ALLOWED_HOSTS`，用法和实例的相同。用网关时，让各实例只监听 `127.0.0.1`（`local.env` 里 `MAA_WEBUI_HOST=127.0.0.1`），只把网关开放给局域网。加 `--no-service` 时只创建 `gateway.env`，之后用 `scripts/run-gateway.sh` 启动。
 

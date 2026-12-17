@@ -14,7 +14,6 @@ const STRINGS = {
   "selector.state.stopping": "Stopping",
   "selector.state.offline": "Offline",
   "selector.state.unknown": "Checking…",
-  "selector.with_label": "{state}: {label}",
   "selector.next_timer": "Next {time}",
   "timers.off": "Timers off",
 };
@@ -33,8 +32,8 @@ test("names: the main instance without one gets a word for it", () => {
   assert.equal(boxName({slug: "third", name: "", main: false}, t), "third");
 });
 
-test("the status line tells running, idle and offline apart, with the label and the next timer", () => {
-  assert.deepEqual(statusLine({state: "running", label: "StartUp, Fight", next_timer: "2026-12-16T07:00:00+08:00"}, t, formatTime), {state: "running", text: "Running: StartUp, Fight", timer: "Next T(2026-12-16T07:00:00+08:00)"});
+test("the status line tells running, idle and offline apart, with the next timer and without the task names", () => {
+  assert.deepEqual(statusLine({state: "running", label: "StartUp, Fight", next_timer: "2026-12-16T07:00:00+08:00"}, t, formatTime), {state: "running", text: "Running", timer: "Next T(2026-12-16T07:00:00+08:00)"});
   assert.deepEqual(statusLine({state: "starting", label: "", next_timer: null}, t, formatTime), {state: "starting", text: "Starting", timer: ""});
   assert.deepEqual(statusLine({state: "idle", label: "ignored", next_timer: null}, t, formatTime), {state: "idle", text: "Idle", timer: ""});
   assert.deepEqual(statusLine({state: "offline", label: "", next_timer: "2026-12-16T07:00:00+08:00"}, t, formatTime), {state: "offline", text: "Offline", timer: ""});
@@ -59,7 +58,7 @@ test("two columns: rows for N instances", () => {
 test("timers switched off: the run state as usual, and Timers off in place of the next timer", () => {
   const next = "2026-12-16T07:00:00+08:00";
   assert.deepEqual(statusLine({state: "idle", label: "", next_timer: null, enabled: false}, t, formatTime), {state: "idle", text: "Idle", timer: "Timers off"});
-  assert.deepEqual(statusLine({state: "running", label: "GreenTicket", next_timer: next, enabled: false}, t, formatTime), {state: "running", text: "Running: GreenTicket", timer: "Timers off"});
+  assert.deepEqual(statusLine({state: "running", label: "GreenTicket", next_timer: next, enabled: false}, t, formatTime), {state: "running", text: "Running", timer: "Timers off"});
   assert.deepEqual(statusLine({state: "idle", label: "", next_timer: next, enabled: true}, t, formatTime), {state: "idle", text: "Idle", timer: "Next T(2026-12-16T07:00:00+08:00)"});
   assert.equal(statusLine({state: "idle", next_timer: null, enabled: true}, t, formatTime).timer, "", "on, but no timer ticked");
   assert.equal(statusLine({state: "offline", enabled: false}, t, formatTime).timer, "", "offline says nothing about timers");

@@ -238,7 +238,6 @@
   "selector.state.stopping": "Stopping",
   "selector.state.offline": "Offline",
   "selector.state.unknown": "Checking…",
-  "selector.with_label": "{state}: {label}",
   "selector.next_timer": "Next timer {time}",
   "timers.on": "Timers on",
   "timers.off": "Timers off",

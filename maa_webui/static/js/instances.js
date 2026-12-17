@@ -1,8 +1,7 @@
 // The instance selector's rules (DESIGN 12.3), without the DOM: where a box links to, what its status line says, and
 // whether the list of instances has changed. The selector is the gateway's page (DESIGN 12.5); an instance is /<slug>.
 
-const BUSY = ["starting", "running", "stopping"];
-const STATES = ["idle", ...BUSY, "offline"];
+const STATES = ["idle", "starting", "running", "stopping", "offline"];
 
 // The instance's 一键长草 behind the gateway.
 export function boxHref(slug) {
@@ -18,8 +17,7 @@ export function boxName(entry, t) {
 // With its timers switched off a box shows its run state as usual and 定时已停用 in place of the next timer.
 export function statusLine(entry, t, formatTime) {
   const state = entry && STATES.includes(entry.state) ? entry.state : "unknown";
-  let text = t(`selector.state.${state}`);
-  if (BUSY.includes(state) && entry.label) text = t("selector.with_label", {state: text, label: entry.label});
+  const text = t(`selector.state.${state}`);
   const answered = state !== "offline" && state !== "unknown";
   let timer = "";
   if (answered && entry.enabled === false) timer = t("timers.off");

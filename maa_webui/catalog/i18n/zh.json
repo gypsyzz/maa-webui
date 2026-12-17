@@ -238,7 +238,6 @@
   "selector.state.stopping": "正在停止",
   "selector.state.offline": "离线",
   "selector.state.unknown": "正在查询……",
-  "selector.with_label": "{state}：{label}",
   "selector.next_timer": "下次定时 {time}",
   "timers.on": "定时已启用",
   "timers.off": "定时已停用",
