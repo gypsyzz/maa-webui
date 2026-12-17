@@ -124,6 +124,12 @@ class PagesTest(ApiTestCase):
         self.assertEqual(self.client.get("/nope").status_code, 404)
 
 
+    def test_static_files_are_asked_for_again(self) -> None:
+        first = self.client.get(static_url())
+        self.assertEqual((first.status_code, first.headers["cache-control"]), (200, "no-cache"))
+        again = self.client.get(static_url(), headers={"If-None-Match": first.headers["etag"]})
+        self.assertEqual((again.status_code, again.headers["cache-control"], again.content), (304, "no-cache", b""))
+
     def test_theme(self) -> None:
         self.assertIn('data-theme="system"', self.client.get("/farm").text)
         for theme, scheme in (("dark", "dark"), ("light", "light"), ("system", "light dark")):

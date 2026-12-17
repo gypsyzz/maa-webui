@@ -12,12 +12,11 @@ from starlette.middleware import Middleware
 from starlette.requests import Request
 from starlette.responses import JSONResponse, Response, StreamingResponse
 from starlette.routing import Mount, Route
-from starlette.staticfiles import StaticFiles
 from starlette.templating import Jinja2Templates
 
 from .constants import UI_LANGS
 from .controller import Controller
-from .guards import MAX_BODY, PAGE_CSP, PREFIX_HEADER, SECURITY_HEADERS, GuardMiddleware, path_prefix
+from .guards import MAX_BODY, PAGE_CSP, PREFIX_HEADER, SECURITY_HEADERS, GuardMiddleware, PageFiles, path_prefix
 from .options import get_options
 from .runner import event_stream
 from .settings import PACKAGE_DIR, Settings
@@ -227,7 +226,7 @@ def create_app(settings: Settings | None = None) -> Starlette:
         Route("/api/touch", api_touch, methods=["POST"]),
         Route("/api/versions", api_versions, methods=["GET"]),
         Route("/api/update", api_update, methods=["POST"]),
-        Mount("/static", app=StaticFiles(directory=str(PACKAGE_DIR / "static")), name="static"),
+        Mount("/static", app=PageFiles(directory=str(PACKAGE_DIR / "static")), name="static"),
     ]
     app = Starlette(
         routes=routes,

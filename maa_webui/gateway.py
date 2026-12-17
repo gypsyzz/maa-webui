@@ -27,12 +27,11 @@ from starlette.middleware import Middleware
 from starlette.requests import Request
 from starlette.responses import JSONResponse, RedirectResponse, Response
 from starlette.routing import Mount, Route
-from starlette.staticfiles import StaticFiles
 from starlette.templating import Jinja2Templates
 from starlette.types import ASGIApp, Receive, Scope, Send
 
 from .constants import UI_LANGS
-from .guards import MAX_BODY, PAGE_CSP, PREFIX_HEADER, SECURITY_HEADERS, Guard, accepted_hosts, request_headers, send_json, with_security_headers
+from .guards import MAX_BODY, PAGE_CSP, PREFIX_HEADER, SECURITY_HEADERS, Guard, PageFiles, accepted_hosts, request_headers, send_json, with_security_headers
 from .instances import Instance, InstanceList, StatusBoard, instance_url
 from .settings import PACKAGE_DIR, REPO_DIR
 from .util import ApiError, ValidationError, read_json_body, switch_body
@@ -453,7 +452,7 @@ def create_gateway(settings: GatewaySettings | None = None) -> Starlette:
 
     routes = [
         Route("/", gateway.selector, methods=["GET"]),
-        Mount("/static", app=StaticFiles(directory=str(PACKAGE_DIR / "static")), name="static"),
+        Mount("/static", app=PageFiles(directory=str(PACKAGE_DIR / "static")), name="static"),
         Route("/api/{rest:path}", gateway.api, methods=["GET", "HEAD", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"]),
         Route("/{slug}", gateway.instance_root, methods=["GET"]),
         Route("/{slug}/{rest:path}", _Forward(gateway)),

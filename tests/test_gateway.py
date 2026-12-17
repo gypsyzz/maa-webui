@@ -243,6 +243,8 @@ class RoutingTest(GatewayTestBase):
         self.assertIn('data-initial-view="settings"', main.text)
         self.assertEqual(self.get("/second/static/js/prefix.js").status, 200)
         self.assertEqual(self.get("/static/js/prefix.js").status, 200)  # the gateway's own copy, for the selector
+        for url in ("/second/static/js/prefix.js", "/static/js/prefix.js"):
+            self.assertEqual(self.get(url).headers["Cache-Control"], "no-cache")  # never old scripts after an update
 
     def test_redirects(self) -> None:
         for path, target in (("/second", "/second/farm"), ("/second/", "/second/farm"), ("/second?lang=en", "/second/farm?lang=en"), ("/SECOND/niuza", "/second/niuza"), ("/Second", "/second/farm")):
