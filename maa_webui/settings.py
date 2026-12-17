@@ -147,6 +147,10 @@ class Settings:
     # The device's Docker container (DESIGN 9.2), from the environment only; empty: no container handling.
     container: str = ""
     docker_bin: str = "docker"
+    # Waydroid as the device (DESIGN 9.5), started as a user unit through systemd-run (systemctl and journalctl are taken
+    # from the same folder). Not part of the environment: the programs on PATH; tests give fakes.
+    waydroid_bin: str = "waydroid"
+    systemd_run_bin: str = "systemd-run"
     # Taps and swipes from the screenshot panel (DESIGN 9.3); off unless MAA_WEBUI_TOUCH=1, because the page has no login.
     touch: bool = False
     catalog_dir: Path = PACKAGE_DIR / "catalog"

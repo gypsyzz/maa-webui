@@ -78,7 +78,7 @@ class FakeWorld:
         return path.read_text(encoding="utf-8").splitlines() if path.exists() else []
 
     def env(self) -> dict[str, str]:
-        return {"FAKE_DOCKER_WORLD": str(self.docker), "FAKE_ADB_WORLD": str(self.adb), "FAKE_WAYDROID_WORLD": str(self.waydroid), "FAKE_DOCKER_LOG": str(self.log("docker")), "FAKE_ADB_LOG": str(self.log("adb"))}
+        return {"FAKE_DOCKER_WORLD": str(self.docker), "FAKE_ADB_WORLD": str(self.adb), "FAKE_WAYDROID_WORLD": str(self.waydroid), "FAKE_DOCKER_LOG": str(self.log("docker")), "FAKE_ADB_LOG": str(self.log("adb")), "FAKE_WAYDROID_LOG": str(self.log("waydroid"))}
 
     def container(self, name: str, port: int | None, running: bool = True, image: str = "redroid/redroid:13.0.0-latest", **device: Any) -> None:
         """A Redroid container and the device behind its port (see device)."""

@@ -1,7 +1,9 @@
 """A stand-in for adb: `connect`, `get-state`, `shell getprop sys.boot_completed`, `exec-out screencap -p`.
 
 FAKE_ADB_MODE: `ok` (default), `offline` (device not found), `booting` (boot not completed). With FAKE_DOCKER_STATE
-set the device follows the fake docker's container instead: offline while stopped, booting until its boot time.
+set the device follows the fake docker's container instead: offline while stopped, booting until its boot time. With
+FAKE_WAYDROID_WORLD set (and neither of the others) it follows the fake waydroid: the only device is `<ip>:5555` while
+the session runs and its IP is known, `unauthorized` while the world says so, booting until its boot time.
 FAKE_ADB_LOG: each call is appended there as a JSON line. FAKE_ADB_SIZE: the screenshot's size, WIDTHxHEIGHT.
 
 With FAKE_ADB_WORLD instead (the setup's tests): a JSON file {"devices": {"<serial or host:port>": {"state":
@@ -133,12 +135,51 @@ def world(args: list[str]) -> int:
     return 0
 
 
+def waydroid(args: list[str]) -> int:
+    state = read_world("FAKE_WAYDROID_WORLD")
+    now = time.time()
+    known = state.get("running") and (state.get("address_at") is None or now >= state["address_at"])
+    address = f"{state.get('ip', '')}:5555" if known else None
+    serial = ""
+    if args[:1] == ["-s"]:
+        serial, args = args[1], args[2:]
+    if args[:1] == ["disconnect"]:
+        print(f"disconnected {args[1]}")
+        return 0
+    if args[:1] == ["connect"]:
+        if args[1] != address:
+            print(f"failed to connect to '{args[1]}': Connection refused")
+        elif state.get("unauthorized"):
+            print(f"failed to authenticate to {args[1]}")
+        else:
+            print(f"connected to {args[1]}")
+        return 0
+    if serial != address:
+        print(f"error: device '{serial}' not found", file=sys.stderr)
+        return 1
+    if state.get("unauthorized"):
+        print("error: device unauthorized.", file=sys.stderr)
+        return 1
+    if args == ["get-state"]:
+        print("device")
+    elif args == ["shell", "getprop", "sys.boot_completed"]:
+        print("1" if state.get("boot_at") is None or now >= state["boot_at"] else "")
+    elif args == ["exec-out", "screencap", "-p"]:
+        sys.stdout.buffer.write(tiny_png())
+    elif args[:2] != ["shell", "input"]:
+        print(f"unexpected arguments {args}", file=sys.stderr)
+        return 1
+    return 0
+
+
 def main() -> int:
     if os.environ.get("FAKE_ADB_LOG"):
         with open(os.environ["FAKE_ADB_LOG"], "a", encoding="utf-8") as handle:
             handle.write(json.dumps({"argv": sys.argv[1:], "at": time.time()}) + "\n")
     if os.environ.get("FAKE_ADB_WORLD"):
         return world(sys.argv[1:])
+    if os.environ.get("FAKE_WAYDROID_WORLD") and not os.environ.get("FAKE_DOCKER_STATE"):
+        return waydroid(sys.argv[1:])
     mode = container_mode() if os.environ.get("FAKE_DOCKER_STATE") else os.environ.get("FAKE_ADB_MODE", "ok")
     args = sys.argv[1:]
     serial = ""

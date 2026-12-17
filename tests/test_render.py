@@ -28,6 +28,17 @@ class ProfileTest(unittest.TestCase):
         self.assertEqual(profile["connection"]["config"], "CompatPOSIXShell")
         self.assertEqual(profile["static_options"], {"gpu_ocr": 1})
 
+    def test_waydroid_is_a_plain_adb_device_for_maa_cli(self) -> None:
+        # DESIGN 9.5: maa-cli's preset Waydroid would start and stop the session itself and use its own address.
+        config = merge_config(default_config(), {"connection": {"preset": "Waydroid"}})
+        connection = render.render_profile(config, address="192.168.240.112:5555")["connection"]
+        self.assertEqual(connection, {"preset": "ADB", "adb_path": "adb", "address": "192.168.240.112:5555", "config": "Waydroid"})
+        self.assertEqual(render.render_profile(config)["connection"]["address"], "127.0.0.1:5555")
+        general = merge_config(config, {"connection": {"config": "General"}})
+        self.assertEqual(render.render_profile(general, address="192.168.240.112:5555")["connection"]["config"], "General")
+        self.assertEqual(config["connection"]["preset"], "Waydroid")  # the stored config keeps its preset
+        self.assertEqual(render.render_profile(default_config(), address="10.0.0.1:5555")["connection"]["address"], "127.0.0.1:5555")
+
     def test_ocr_on_cpu_or_gpu_never_both(self) -> None:
         # maa-cli treats cpu_ocr and gpu_ocr as alternatives; GPU index 0 is a real GPU, not "off".
         self.assertEqual(render.render_profile(default_config())["static_options"], {"cpu_ocr": True})
@@ -60,6 +71,18 @@ class RunFileTest(unittest.TestCase):
         tasks = [*self.tasks, {"id": "d", "type": "CloseDown", "name": "", "enabled": True, "params": {}}]
         run = render.render_queue(config, tasks)
         self.assertEqual([task["type"] for task in run["tasks"]], ["StartUp", "Fight", "CloseDown"])
+
+    def test_exit_container_closes_the_game_only_without_a_device_to_stop(self) -> None:
+        # 退出容器 (DESIGN 5): the web UI stops the container or Waydroid afterwards, which ends the game anyway.
+        config = merge_config(default_config(), {"post_action": "exit_container"})
+        self.assertEqual([task["type"] for task in render.render_queue(config, self.tasks, device_stops=True)["tasks"]], ["StartUp", "Fight"])
+        self.assertEqual([task["type"] for task in render.render_queue(config, self.tasks)["tasks"]], ["StartUp", "Fight", "CloseDown"])
+        self.assertEqual([task["type"] for task in render.render_queue(config, self.tasks, restart_game=True, device_stops=True)["tasks"]], ["CloseDown", "StartUp", "Fight"])
+        own = [*self.tasks, {"id": "d", "type": "CloseDown", "name": "", "enabled": True, "params": {}}]
+        self.assertEqual([task["type"] for task in render.render_queue(config, own, device_stops=True)["tasks"]], ["StartUp", "Fight", "CloseDown"])
+        exit_game = merge_config(default_config(), {"post_action": "exit_game"})
+        self.assertEqual([task["type"] for task in render.render_queue(exit_game, self.tasks, device_stops=True)["tasks"]], ["StartUp", "Fight", "CloseDown"])
+        self.assertEqual(render.render_single(config, self.tasks[1])["tasks"], [{"type": "Fight", "name": "Daily", "params": {"stage": "1-7"}}])  # whole lists only
 
     def test_restart_game_closes_first_and_adds_no_start(self) -> None:
         # A timed start with timers.force (DESIGN section 10): CloseDown in front. Only the list's own StartUp starts the game.

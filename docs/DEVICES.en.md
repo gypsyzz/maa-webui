@@ -9,8 +9,10 @@ maa-webui drives an Android device that is already set up, with Arknights instal
 | | Redroid in Docker | Waydroid | AVD or another emulator | Phone |
 |---|---|---|---|---|
 | Several people on one machine | yes, a container each | no, one Waydroid per machine | possible, heavy | a phone each |
-| The web UI starts it before a run and stops it after | yes | no | no | no |
+| The web UI starts it before a run and stops it after | yes | starts it; stops it only with Exit Container (below) | no | no |
 | Address | `127.0.0.1:<port>` | `<IP>:5555` | `emulator-5554` | serial, or `<IP>:<port>` |
+
+After tasks complete (任务完成后) on the Farming page: Exit Arknights closes only the game; Exit Container stops the Docker container or Waydroid as soon as the task list has ended.
 
 Creating one: Redroid, see [redroid-doc](https://github.com/remote-android/redroid-doc), or the ready recipe for a Redroid 13 container with libhoudini, from nothing: [redroid-houdini-maa](https://github.com/gypsyzz/redroid-houdini-maa). Waydroid: [waydro.id](https://waydro.id/). AVD: [Android Studio's device manager](https://developer.android.com/studio/run/managing-avds).
 
@@ -37,7 +39,8 @@ Needs Docker and the kernel's binder module (see redroid-doc for your distributi
 Needs a Wayland session and the binder module (see waydro.id); on x86, libhoudini ([waydroid_script](https://github.com/casualsnek/waydroid_script) or [Waydroid Helper](https://github.com/waydroid-helper/waydroid-helper) install it).
 
 - One Waydroid per machine: for several people use Redroid.
-- Address: the `IP address` that `waydroid status` shows while it runs (also Android's Settings → About → IP address), plus `:5555`. Start Waydroid before the installation, so that it can take the address.
+- Address: the `IP address` that `waydroid status` shows plus `:5555`; or leave it empty under Settings → Connection and the web UI finds it. Start Waydroid before the installation, so that its device can be checked.
+- Start: a run starts Waydroid when it is off, and leaves it running. Waydroid needs a desktop (Wayland) session, so a timed run can start it only while somebody is logged in to the desktop.
 - Resolution, then restart Waydroid:
 
   ```sh

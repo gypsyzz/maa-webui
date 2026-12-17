@@ -29,10 +29,13 @@ from .store import Store
 from .synthesis import READINGS_ENV, HookUnavailable, SynthesisHook, synthesis_count, task_file
 from .touch import input_words
 from .updates import MaaInfo, update_argvs
-from .util import ApiError, ValidationError, iso
+from .util import ApiError, ValidationError, atomic_write_json, iso
+from .waydroid import Waydroid, WaydroidError, off_text
 from .weekdays import NO_TASK_ENABLED, NothingScheduled, QueuePlan, plan_queue, task_label
 
 log = logging.getLogger("maa_webui.controller")
+
+STARTING = "Waydroid is being started or stopped"
 
 
 @dataclass
@@ -69,7 +72,12 @@ class Controller:
         self.screenshots = Screenshots(self.adb)
         # The device's Docker container (DESIGN 9.2); not configured without MAA_WEBUI_CONTAINER.
         self.container = Container(settings)
+        # Waydroid, with the connection preset Waydroid (DESIGN 9.5).
+        self.waydroid = Waydroid(settings)
         self._prepare_task: asyncio.Task[None] | None = None
+        # The device the active or last run used, and whether 任务完成后: 退出容器 stops it when that run ends by itself.
+        self._run_device: str | None = None
+        self._run_exit = False
         # The plan requests of the 库存合成 tasks of the active run (DESIGN 7.2).
         self._handshake: stock.Handshake | None = None
         # The clock that decides the game day of a queue run (the tasks' `weekdays`); tests replace it.
@@ -83,7 +91,7 @@ class Controller:
             start_update=self.start_auto_update,
             plan_queue=self.queue_plan,
             updating_elsewhere=self.install_lock.updating_elsewhere,
-            stop_container=self._stop_container if self.container.configured else None,
+            stop_container=self._stop_container,
         )
         self.store.on_config_change.append(self.scheduler.config_changed)
         self.runner.on_finished.append(self._run_finished)
@@ -131,8 +139,35 @@ class Controller:
             self.maa.invalidate()
         if kind in DEVICE_RUN_KINDS and exit_code == 0:
             self.end_setup_hint()  # a run that ended well has reached the device
-        if self.container.configured and kind in DEVICE_RUN_KINDS and self.store.config["container"]["stop"]:
+        if kind not in DEVICE_RUN_KINDS:
+            return
+        device, run_exit, self._run_exit = self._run_device, self._run_exit, False
+        if run_exit and device is not None and exit_code is not None and not self.runner.stopped:
+            # 任务完成后: 退出容器 (DESIGN 9.5): maa ended by itself, whatever its exit code; never after 停止, a forced
+            # timer or a run whose maa never started. Instead of the delayed stop of `container.stop`, not besides it.
+            self.scheduler.plan_container_stop(device)
+        elif device == "container" and self.store.config["container"]["stop"]:
             self.scheduler.plan_container_stop()
+
+    def device(self, config: dict[str, Any]) -> str | None:
+        """The device the web UI starts and stops (DESIGN 9.5): Waydroid with the preset Waydroid, else the container when
+        MAA_WEBUI_CONTAINER is set (with the preset Waydroid a container is left alone), else none."""
+        if config["connection"]["preset"] == "Waydroid":
+            return "waydroid"
+        return "container" if self.container.configured else None
+
+    async def address(self, config: dict[str, Any]) -> str:
+        """The address the app talks to the device on: the one in the settings as it is; with the preset Waydroid
+        an empty one means `<IP>:5555` from `waydroid status`."""
+        stored = config["connection"]["address"].strip()
+        return await self.waydroid.address(stored) if self.device(config) == "waydroid" else stored
+
+    async def off_note(self, config: dict[str, Any]) -> str | None:
+        """Why the device cannot answer when the container or Waydroid is off; None when that is not the reason."""
+        device = self.device(config)
+        if device == "waydroid":
+            return await self.waydroid.not_running_note()
+        return await self.container.not_running_note() if device == "container" else None
 
     # Runs --------------------------------------------------------------------
 
@@ -175,6 +210,8 @@ class Controller:
     async def _start_maa_run(self, kind: str, label: str, config: dict[str, Any], run_doc: dict[str, Any], note: str | None = None, env: dict[str, str] | None = None, warnings: list[str] | None = None, prepared: StockPrepared | None = None) -> dict[str, Any]:
         maa = self._maa()
         self._claim(kind, label, exclusive=False)
+        device = self._run_device = self.device(config)
+        self._run_exit = kind == "queue" and config["post_action"] == "exit_container" and device is not None
         # The 合成数量 page readings (DESIGN 7.1) and the tasks of 库存合成 (7.2): maa-cli's user resource and its
         # profile key, for that run only.
         readings = env is not None and env.get(READINGS_ENV) == "1"
@@ -196,38 +233,55 @@ class Controller:
         names = ", ".join(task_label(task) for task in run_doc["tasks"])
         self.runner.log(f"run ({kind}): {names}")
         argv, env = render.run_argv(maa), env or self.settings.child_env()
-        if self.container.configured:
+        if device is not None:
             self.scheduler.cancel_container_stop()
-            if self.store.config["container"]["start"]:
-                # Started and waited for in the background: the request (or the timer's tick) returns at once, the run
-                # shows as starting, and a stop or a forced timer cancels the wait.
-                self._prepare_task = asyncio.create_task(self._prepare_and_launch(config, argv, env))
-                return self.runner.run_obj()
+        if device == "waydroid" or (device == "container" and config["container"]["start"]):
+            # Started and waited for in the background: the request (or the timer's tick) returns at once, the run
+            # shows as starting, and a stop or a forced timer cancels the wait.
+            self._prepare_task = asyncio.create_task(self._prepare_and_launch(device, config, argv, env, readings))
+            return self.runner.run_obj()
         await self.runner.launch(argv, env=env, cwd=self.paths.data)
         return self.runner.run_obj()
 
-    async def _prepare_and_launch(self, config: dict[str, Any], argv: list[str], env: dict[str, str]) -> None:
-        """Start the device's container and wait for Android (DESIGN 9.2), then maa. The installation lock is already
-        held, so another instance's update has been refused or deferred before the container was touched."""
-        address = config["connection"]["address"].strip()
+    async def _prepare_and_launch(self, device: str, config: dict[str, Any], argv: list[str], env: dict[str, str], readings: bool) -> None:
+        """Start the device's container (DESIGN 9.2) or Waydroid (9.5) and wait for Android, then maa. The installation
+        lock is already held, so another instance's update has been refused or deferred before the device was touched.
+        Waydroid's address is known only now: the profile is written again with it."""
+        adb = adb_for(config, self.settings.adb_bin)
+        what = "Waydroid" if device == "waydroid" else "the device's container"
         try:
-            await self.container.prepare(adb_for(config, self.settings.adb_bin), address, self.runner.log, cancel=self.runner.stop_event)
+            if device == "waydroid":
+                address = await self.waydroid.prepare(adb, config["connection"]["address"].strip(), self.runner.log, cancel=self.runner.stop_event)
+                await asyncio.to_thread(atomic_write_json, self.paths.profile_json, render.render_profile(config, user_resource=readings, address=address))
+            else:
+                await self.container.prepare(adb, config["connection"]["address"].strip(), self.runner.log, cancel=self.runner.stop_event)
         except Cancelled:
-            self.runner.release("run stopped while waiting for the device's container; maa was not started", "warn")
+            self.runner.release(f"run stopped while waiting for {what}; maa was not started", "warn")
             return
-        except ContainerError as exc:
-            self.runner.release(f"container: {exc}; maa was not started")
+        except (ContainerError, WaydroidError) as exc:
+            self.runner.release(f"{device}: {exc}; maa was not started")
             return
         except Exception as exc:
-            log.exception("container start failed")
-            self.runner.release(f"container: unexpected error: {exc}; maa was not started")
+            log.exception("%s start failed", device)
+            self.runner.release(f"{device}: unexpected error: {exc}; maa was not started")
             return
         await self.runner.launch(argv, env=env, cwd=self.paths.data)
 
-    async def _stop_container(self) -> bool:
-        """The scheduler's planned stop: not while a run that uses the device is active (it may have started meanwhile)."""
+    async def _stop_container(self, exit_device: str | None = None) -> str | None:
+        """The scheduler's planned stop: the container after the delay of `container.stop`, or the device of 任务完成后:
+        退出容器 at once (DESIGN 9.5). Not while a run that uses the device is active (it may have started meanwhile):
+        None then. Returns what was done."""
         config = self.store.config
-        return await self.container.stop(adb_for(config, self.settings.adb_bin), config["connection"]["address"].strip(), wanted=lambda: self.runner.idle or self.runner.kind not in DEVICE_RUN_KINDS)
+        adb = adb_for(config, self.settings.adb_bin)
+
+        def wanted() -> bool:
+            return self.runner.idle or self.runner.kind not in DEVICE_RUN_KINDS
+
+        if exit_device == "waydroid":
+            return await self.waydroid.stop(adb, config["connection"]["address"].strip(), wanted=wanted)
+        if not self.container.configured:
+            raise ContainerError("no container is configured (MAA_WEBUI_CONTAINER)")
+        return "stopped (adb disconnect, docker stop)" if await self.container.stop(adb, config["connection"]["address"].strip(), wanted=wanted) else None
 
     async def _weekly_types(self) -> frozenset[str]:
         """Task types with a weekly schedule. Without a catalog no task is skipped."""
@@ -253,8 +307,12 @@ class Controller:
         tasks, env, prepared, warnings = await self._prepare_stock(plan.run, config, single=False)
         if not tasks:
             raise ApiError(400, f"nothing left to run: {'; '.join(warnings)}")
+        # 任务完成后: 退出容器 stops the device instead of closing the game; without one it closes the game (DESIGN 5).
+        device_stops = self.device(config) is not None
+        if config["post_action"] == "exit_container" and not device_stops:
+            warnings = [*warnings, "任务完成后: 退出容器: there is no container to stop (no MAA_WEBUI_CONTAINER, and the preset is not Waydroid); the game is closed instead"]
         runs: list[stock.StockRun] = []
-        run_doc = render.render_queue(config, tasks, (await self.catalog.get()).fields_by_type(), restart_game=restart_game, runs=runs)
+        run_doc = render.render_queue(config, tasks, (await self.catalog.get()).fields_by_type(), restart_game=restart_game, runs=runs, device_stops=device_stops)
         if prepared is not None:
             env.update(await self._stock_env(env, runs, single=False))
             prepared.runs = runs
@@ -378,40 +436,86 @@ class Controller:
         return {"boot": self.runner.boot, "run": self.runner.run_obj(), "next_timer": self.scheduler.next_timer(), "next_update": self.scheduler.next_update(), "container": container, "touch": self.settings.touch, "enabled": self.scheduler.enabled, "setup_hint": self.scheduler.setup_hint is True}
 
     async def test_connection(self) -> dict[str, Any]:
-        result = await self.adb.test(self.store.config)
+        config = self.store.config
+        waydroid = self.device(config) == "waydroid"
+        first = None
+        address = None
+        if waydroid:
+            # Waydroid's own address (DESIGN 9.5); while it is off the test says so and never starts it.
+            status = await self.waydroid.status(fresh=True)
+            if not status.running:
+                return {"ok": False, "steps": [{"name": "waydroid", "ok": False, "detail": STARTING if self.waydroid.lock.locked() else off_text(status)}]}
+            address = await self.address(config)
+            if not address:
+                return {"ok": False, "steps": [{"name": "waydroid", "ok": False, "detail": "running, but its address is not known yet; try again in a moment"}]}
+            # Its own address, also when the settings have another one: that one is tested as it is, and this says why it fails.
+            first = {"name": "waydroid", "ok": True, "detail": f"running, its own address is {status.address or 'not known yet'}"}
+        result = await self.adb.test(config, address)
+        if first is not None:
+            result["steps"].insert(0, first)
         if result["ok"] and (saved := self.end_setup_hint()) is not None:
             await saved
-        if not result["ok"] and (note := await self.container.not_running_note()):
-            result["steps"].append({"name": "container", "ok": False, "detail": note})
+        if not result["ok"]:
+            if waydroid:
+                self.waydroid.forget()
+            elif self.device(config) == "container" and (note := await self.container.not_running_note()):
+                result["steps"].append({"name": "container", "ok": False, "detail": note})
         return result
 
     async def touch(self, body: dict[str, Any]) -> dict[str, Any]:
-        """POST /api/touch (DESIGN 9.3): a tap, a swipe or the back key, never while a task or the container's start or stop runs."""
+        """POST /api/touch (DESIGN 9.3): a tap, a swipe or the back key, never while a task or the start or stop of the container or Waydroid runs."""
         if not self.settings.touch:
             raise ApiError(403, "touch input is off; set MAA_WEBUI_TOUCH=1 in local.env to allow it")
         if not self.runner.idle and self.runner.kind != "update":
             raise ApiError(409, "a task is running; touch input is possible again when it has ended")
         if self.container.lock.locked():
             raise ApiError(409, "the device's container is being started or stopped")
+        if self.waydroid.lock.locked():
+            raise ApiError(409, "Waydroid is being started or stopped")
         words = input_words(body, self.screenshots.size)
+        config = self.store.config
+        if (off := await self._waydroid_off(config)) is not None:
+            raise ApiError(503, off.message)
         try:
-            await self.screenshots.input(self.store.config, words)
+            await self.screenshots.input(await self.address(config), words)
         except ApiError as exc:
-            note = await self.container.not_running_note() if exc.status == 503 else None
+            note = await self._failed(config) if exc.status == 503 else None
             if note:
                 raise ApiError(503, note) from exc
             raise
         return {"ok": True}
 
     async def screenshot(self) -> bytes:
+        config = self.store.config
+        if (off := await self._waydroid_off(config)) is not None:
+            raise off  # never started for a screenshot (DESIGN 9.5)
         try:
-            return await self.screenshots.capture(self.store.config)
+            return await self.screenshots.capture(await self.address(config))
         except ApiError as exc:
-            note = await self.container.not_running_note() if exc.status == 503 else None
+            note = await self._failed(config) if exc.status == 503 else None
             if note:
                 # The page shows a black screen with a short text for it instead of the message.
                 raise ApiError(503, note, code="container_off") from exc
             raise
+
+    async def _waydroid_off(self, config: dict[str, Any]) -> ApiError | None:
+        """With the preset Waydroid, the answer of the screenshot and touch input when Waydroid does not run or there is no
+        address yet, without asking adb: while it is being started or stopped that message, while it is off the panel's
+        black screen (`container_off`)."""
+        if self.device(config) != "waydroid":
+            return None
+        status = await self.waydroid.status()
+        if status.running and (config["connection"]["address"].strip() or status.address):
+            return None
+        if status.running or self.waydroid.lock.locked():
+            return ApiError(503, STARTING)
+        return ApiError(503, off_text(status), code="container_off")
+
+    async def _failed(self, config: dict[str, Any]) -> str | None:
+        """adb did not reach the device: Waydroid's remembered address is dropped, and the reason when it is off."""
+        if self.device(config) == "waydroid":
+            self.waydroid.forget()
+        return await self.off_note(config)
 
     async def catalog_api(self) -> dict[str, Any]:
         catalog = await self.catalog.get()

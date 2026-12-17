@@ -3,6 +3,7 @@
 
 import {errorText, post} from "../api.js";
 import {append, clear, h, icon, iconButton, nextId} from "../dom.js";
+import {postActions} from "../device.js";
 import {makeSortable, moveItem} from "../drag.js";
 import {Form, fieldsOfTab} from "../form.js";
 import {L, bindText, onLangChange, t, weekdayName} from "../i18n.js";
@@ -107,6 +108,11 @@ export class FarmView {
     queue.on("reload", () => this.renderAll());
     runState.on("state", () => this.renderHint());
     config.on("reload", () => this.renderPostAction());
+    // 退出容器 is offered with a container or the preset Waydroid: follow a changed preset and the server's state.
+    config.on("change", (partial) => {
+      if (partial && partial.connection) this.renderPostAction();
+    });
+    runState.on("state", () => this.renderPostAction());
     runState.on("run", () => this.renderRun());
     onLangChange(() => this.renderAll());
     this.renderAll();
@@ -396,9 +402,14 @@ export class FarmView {
   }
 
   renderPostAction() {
+    if (!config.doc) return;
     const current = config.doc.post_action || "none";
-    clear(this.postAction);
-    for (const value of ["none", "exit_game"]) this.postAction.append(h("option", {value, i18n: `post_action.${value}`}));
+    const values = postActions(current, config.doc.connection && config.doc.connection.preset, runState.container);
+    // Rebuilt only when the choices change, so an open list is not closed by every state update.
+    if (values.join() !== [...this.postAction.options].map((option) => option.value).join()) {
+      clear(this.postAction);
+      for (const value of values) this.postAction.append(h("option", {value, i18n: `post_action.${value}`}));
+    }
     this.postAction.value = current;
   }
 

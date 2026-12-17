@@ -28,13 +28,36 @@ class ContainerError(Exception):
 
 
 class Cancelled(Exception):
-    """The run was stopped while it waited for the container."""
+    """The run was stopped while it waited for the container or for Waydroid."""
 
 
 def adb_for(config: dict[str, Any], fallback: str) -> str | None:
     """The connection's adb (config.connection.adb_path, what maa-cli uses), else MAA_WEBUI_ADB_BIN."""
     found = resolve_executable(config["connection"]["adb_path"].strip() or fallback) or resolve_executable(fallback)
     return str(found) if found else None
+
+
+async def until(work: Awaitable[T], cancel: asyncio.Event | None) -> T:
+    """`work`, given up (its command killed) as soon as `cancel` is set: the wait for the device's container and for
+    Waydroid (DESIGN 9.2, 9.5)."""
+    if cancel is None:
+        return await work
+    task = asyncio.ensure_future(work)
+    waiter = asyncio.ensure_future(cancel.wait())
+    try:
+        done, _ = await asyncio.wait({task, waiter}, return_when=asyncio.FIRST_COMPLETED)
+    finally:
+        waiter.cancel()
+    if task in done:
+        return task.result()
+    task.cancel()
+    with contextlib.suppress(asyncio.CancelledError):
+        await task
+    raise Cancelled()
+
+
+async def pause(seconds: float, cancel: asyncio.Event | None) -> None:
+    await until(asyncio.sleep(seconds), cancel)
 
 
 class Container:
@@ -81,27 +104,6 @@ class Container:
         result = await run_command([adb, *serial, "shell", "getprop", "sys.boot_completed"], self.command_timeout)
         return result.ok and result.text() == "1"
 
-    @staticmethod
-    async def _until(work: Awaitable[T], cancel: asyncio.Event | None) -> T:
-        """`work`, given up (its command killed) as soon as `cancel` is set."""
-        if cancel is None:
-            return await work
-        task = asyncio.ensure_future(work)
-        waiter = asyncio.ensure_future(cancel.wait())
-        try:
-            done, _ = await asyncio.wait({task, waiter}, return_when=asyncio.FIRST_COMPLETED)
-        finally:
-            waiter.cancel()
-        if task in done:
-            return task.result()
-        task.cancel()
-        with contextlib.suppress(asyncio.CancelledError):
-            await task
-        raise Cancelled()
-
-    async def _sleep(self, seconds: float, cancel: asyncio.Event | None) -> None:
-        await self._until(asyncio.sleep(seconds), cancel)
-
     async def prepare(self, adb: str | None, address: str, log: Log, cancel: asyncio.Event | None = None) -> bool:
         """Make the device usable: start the container if it is not running and wait until Android has booted (at most
         `boot_timeout`, then `settle` more when it was started here). Returns whether it was started. Raises
@@ -113,8 +115,8 @@ class Container:
         async with self.lock:
             if cancel is not None and cancel.is_set():
                 raise Cancelled()
-            running = await self._until(self.running(), cancel)
-            if running and await self._until(self.booted(adb, address), cancel):
+            running = await until(self.running(), cancel)
+            if running and await until(self.booted(adb, address), cancel):
                 log("container: running and booted", "info")
                 return False
             started = not running
@@ -123,23 +125,23 @@ class Container:
                 await self._start(cancel)
             log(f"container: waiting for Android to boot (at most {self.boot_timeout:g} s)", "info")
             deadline = time.monotonic() + self.boot_timeout
-            while not await self._until(self.booted(adb, address), cancel):
+            while not await until(self.booted(adb, address), cancel):
                 if time.monotonic() >= deadline:
                     raise ContainerError(f"Android did not finish booting within {self.boot_timeout:g} s")
-                await self._sleep(self.poll, cancel)
-                if not await self._until(self.running(), cancel):
+                await pause(self.poll, cancel)
+                if not await until(self.running(), cancel):
                     # Stopped by someone else meanwhile (another process's `docker stop` that was under way): again.
                     log("container: it was stopped meanwhile; starting it again", "info")
                     await self._start(cancel)
                     started = True
             if started:
                 log(f"container: booted; waiting another {self.settle:g} s", "info")
-                await self._sleep(self.settle, cancel)
+                await pause(self.settle, cancel)
             log("container: ready", "info")
             return started
 
     async def _start(self, cancel: asyncio.Event | None) -> None:
-        result = await self._until(self._docker("start", timeout=max(self.command_timeout, 60.0)), cancel)
+        result = await until(self._docker("start", timeout=max(self.command_timeout, 60.0)), cancel)
         if not result.ok:
             raise self._failure("docker start", result)
 

@@ -137,6 +137,7 @@ If the device is a Docker container (Redroid, for example; see [docs/DEVICES.en.
 
 - **Start the container before a run**: before Link Start!, a single task or a mini-game, `docker start` it if it is not running and wait until Android has booted (at most 3 minutes) before maa starts. The wait can be stopped.
 - **Stop the container after a run**: when the run has ended, wait the set minutes (6 by default); if no run has started by then, `adb disconnect` and `docker stop`. It stays on when a timer is due soon.
+- **After tasks complete → Exit Container** (任务完成后 → 退出容器, on Farming) stops the container, or Waydroid, as soon as the task list has ended; Exit Arknights closes only the game.
 
 The container name is set in `local.env` only; neither the page nor the API shows it. Updates never start or stop the container.
 

@@ -53,7 +53,7 @@ class Scheduler:
         defer_limit: float = DEFER_LIMIT,
         plan_queue: Callable[[], Awaitable[QueuePlan]] | None = None,
         updating_elsewhere: Callable[[], bool] | None = None,
-        stop_container: Callable[[], Awaitable[bool]] | None = None,
+        stop_container: Callable[[str | None], Awaitable[str | None]] | None = None,
     ) -> None:
         self.store = store
         self.runner = runner
@@ -69,8 +69,12 @@ class Scheduler:
         self.updating_elsewhere = updating_elsewhere or (lambda: False)
         self._update_waiting = False  # the automatic update waits for other instances' runs (logged once)
         # The device's container (DESIGN 9.2): when to stop it after a run, kept in state.json; None: no stop planned.
+        # `stop_container(exit)` stops it and says what was done (None: skipped, a run has started).
         self.stop_container = stop_container
         self.container_stop_at: datetime | None = None
+        # None: the stop of `container.stop`, after its delay (the container). "container" or "waydroid": the stop of
+        # 任务完成后: 退出容器 (post_action exit_container, DESIGN 9.5), due at once, of that device, whatever container.stop says.
+        self.container_stop_exit: str | None = None
         self._container_task: asyncio.Task[None] | None = None
         self._save_lock = asyncio.Lock()  # writes of state.json in order, the last one with the latest state
         self._saves: set[asyncio.Task[None]] = set()  # those not finished yet: kept alive here, waited for at shutdown
@@ -117,18 +121,20 @@ class Scheduler:
         elif not auto:
             self.update_anchor = None
         stop_at = _parse_iso(doc.get("container_stop_at")) if self.stop_container else None
+        exit_device = doc.get("container_stop_exit") if stop_at is not None and doc.get("container_stop_exit") in ("container", "waydroid") else None
         if stop_at is not None and stop_at <= self._now():
             # Due while the service was not running: not at once, but one delay from now.
             stop_at = self._now() + self._stop_delay()
-            notes.append(f"container: the planned stop was due while the service was not running; stopping it at {stop_at:%H:%M}")
+            notes.append(f"{exit_device or 'container'}: the planned stop was due while the service was not running; stopping it at {stop_at:%H:%M}")
         self.container_stop_at = stop_at
-        if doc.get("update_anchor") != iso(self.update_anchor) or doc.get("container_stop_at") != iso(self.container_stop_at):
+        self.container_stop_exit = exit_device
+        if doc.get("update_anchor") != iso(self.update_anchor) or doc.get("container_stop_at") != iso(self.container_stop_at) or doc.get("container_stop_exit") != self.container_stop_exit:
             self._write_state()
         return notes
 
     def _state_doc(self) -> dict[str, Any]:
         self.fired = self.fired[-_KEEP_SLOTS:]
-        return {"version": STATE_VERSION, "fired": list(self.fired), "update_anchor": iso(self.update_anchor), "container_stop_at": iso(self.container_stop_at), "timers_enabled": self.enabled, "setup_hint": self.setup_hint is True}
+        return {"version": STATE_VERSION, "fired": list(self.fired), "update_anchor": iso(self.update_anchor), "container_stop_at": iso(self.container_stop_at), "container_stop_exit": self.container_stop_exit, "timers_enabled": self.enabled, "setup_hint": self.setup_hint is True}
 
     def _write_state(self) -> None:
         try:
@@ -335,13 +341,20 @@ class Scheduler:
     def _stop_delay(self) -> timedelta:
         return timedelta(minutes=self.store.config["container"]["stop_delay_minutes"])
 
-    def plan_container_stop(self) -> None:
+    def plan_container_stop(self, exit_device: str | None = None) -> None:
         """A run that uses the device has ended, whatever its result: stop the container one delay from now. Set at
-        once (not in a task), so a run that starts right after this one cancels this stop and not an older one."""
+        once (not in a task), so a run that starts right after this one cancels this stop and not an older one.
+        `exit_device` ("container" or "waydroid"): the stop of 任务完成后: 退出容器 instead, due now; the same planned
+        stop, so a run that starts first, an update, a timer due soon and the service's end are dealt with alike."""
         if self.stop_container is None:
             return
-        self.container_stop_at = self._now() + self._stop_delay()
-        self.runner.log(f"container: stopping it at {self.container_stop_at:%H:%M} ({self.store.config['container']['stop_delay_minutes']} min after this run) unless a run starts before")
+        self.container_stop_exit = exit_device
+        if exit_device is not None:
+            self.container_stop_at = self._now()
+            self.runner.log(f"{exit_device}: stopping it now (任务完成后: 退出容器)")
+        else:
+            self.container_stop_at = self._now() + self._stop_delay()
+            self.runner.log(f"container: stopping it at {self.container_stop_at:%H:%M} ({self.store.config['container']['stop_delay_minutes']} min after this run) unless a run starts before")
         self._save_state()
 
     def cancel_container_stop(self) -> None:
@@ -349,7 +362,8 @@ class Scheduler:
         if self.container_stop_at is None:
             return
         self.container_stop_at = None
-        self.runner.log("container: planned stop cancelled, a run has started")
+        self.runner.log(f"{self.container_stop_exit or 'container'}: planned stop cancelled, a run has started")
+        self.container_stop_exit = None
         self._save_state()
 
     async def _tick_container(self, now: datetime) -> None:
@@ -357,31 +371,37 @@ class Scheduler:
             return
         if not self.runner.idle or self.deferred is not None or (self._container_task is not None and not self._container_task.done()):
             return  # an update, a timer waiting for one, or the stop itself: try again on a later tick
-        if not self.store.config["container"]["stop"]:
+        exit_device = self.container_stop_exit
+        device = exit_device or "container"
+        if exit_device is None and not self.store.config["container"]["stop"]:
             self.container_stop_at = None
             await self._save_state()
             self.runner.log("container: stop skipped, stopping after a run has been switched off")
             return
         upcoming = self.next_timer(now)
         if upcoming is not None and datetime.fromisoformat(upcoming) <= now + TIMER_MARGIN:
-            # Leave the container on for that run, which plans its own stop; should it start nothing, stop after it.
+            # Leave the device on for that run, which plans its own stop; should it start nothing, stop after it.
             timer = datetime.fromisoformat(upcoming)
             self.container_stop_at = timer + TIMER_MARGIN
             await self._save_state()
-            self.runner.log(f"container: stop postponed to {self.container_stop_at:%H:%M}, the timer at {timer:%H:%M} is due; its run plans its own stop")
+            self.runner.log(f"{device}: stop postponed to {self.container_stop_at:%H:%M}, the timer at {timer:%H:%M} is due; its run plans its own stop")
             return
         self.container_stop_at = None
+        self.container_stop_exit = None
         await self._save_state()
-        self._container_task = asyncio.create_task(self._stop_container())
+        self._container_task = asyncio.create_task(self._stop_container(exit_device))
 
-    async def _stop_container(self) -> None:
+    async def _stop_container(self, exit_device: str | None) -> None:
         assert self.stop_container is not None
+        device = exit_device or "container"
         try:
-            stopped = await self.stop_container()
+            done = await self.stop_container(exit_device)
         except Exception as exc:
-            self.runner.log(f"container: stop failed: {exc}", "error")
+            self.runner.log(f"{device}: stop failed: {exc}", "error")
             return
-        self.runner.log("container: stopped (adb disconnect, docker stop)" if stopped else "container: stop skipped, a run has started")
+        self.runner.log(f"{device}: {done}" if done else f"{device}: stop skipped, a run has started")
+        if done and device == "container" and not self.store.config["container"]["start"]:
+            self.runner.log("container: 运行前启动容器 is off, so a run does not start it again; start it by hand or switch that on under Settings → Container", "warn")
 
     def next_update(self, now: datetime | None = None) -> str | None:
         updates = self.store.config["updates"]

@@ -15,6 +15,7 @@ from collections.abc import Mapping
 from dataclasses import dataclass, field
 
 from .settings import CONTAINER_NAME_RE
+from .waydroid import ADB_PORT, Status, parse_status
 
 # The game's package per client type, as MaaCore's resource/config.json names them (`packageName`).
 CLIENT_PACKAGES: dict[str, str] = {
@@ -25,7 +26,6 @@ CLIENT_PACKAGES: dict[str, str] = {
     "YoStarJP": "com.YoStarJP.Arknights",
     "YoStarKR": "com.YoStarKR.Arknights",
 }
-ADB_PORT = 5555
 # An adb serial (`emulator-5554`, a phone's serial) or a network address (`host:port`, `[v6]:port`).
 _ADDRESS_RE = re.compile(r"(?:\[[0-9A-Fa-f:]{2,39}\]|[A-Za-z0-9][A-Za-z0-9._-]{0,99})(?::(\d{1,5}))?")
 _CONTAINER_ID_RE = re.compile(r"[0-9a-f]{12,64}")
@@ -173,29 +173,16 @@ def list_containers(tools: Tools) -> tuple[list[ContainerInfo], str | None]:
 # Waydroid -----------------------------------------------------------------------------------------------------------
 
 
-@dataclass(frozen=True)
-class WaydroidInfo:
-    installed: bool
-    running: bool
-    address: str  # `<IP address>:5555` while it runs, else empty
+# What `waydroid status` says, read by the app's own parser (DESIGN 9.5).
+WaydroidInfo = Status
 
 
 def waydroid_status(tools: Tools) -> WaydroidInfo:
     """`waydroid status`: whether its session runs, and the adb address from the `IP address` line."""
     output = tools.run(["waydroid", "status"])
     if output.missing:
-        return WaydroidInfo(False, False, "")
-    fields: dict[str, str] = {}
-    for line in output.out.splitlines():
-        key, _, value = line.partition(":")
-        fields[key.strip().lower()] = value.strip()
-    running = fields.get("session", "").upper() == "RUNNING"
-    address = ""
-    try:
-        address = f"{ipaddress.IPv4Address(fields.get('ip address', ''))}:{ADB_PORT}" if running else ""
-    except ValueError:
-        pass
-    return WaydroidInfo(True, running, address)
+        return WaydroidInfo(installed=False)
+    return parse_status(f"{output.out}\n{output.err}")
 
 
 # adb ----------------------------------------------------------------------------------------------------------------

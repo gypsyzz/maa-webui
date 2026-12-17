@@ -119,6 +119,11 @@ class Runner:
     def idle(self) -> bool:
         return self.state == "idle"
 
+    @property
+    def stopped(self) -> bool:
+        """Whether the current or last run was stopped (停止, a forced timer, the service's end) rather than ending by itself."""
+        return self._stop_requested
+
     def _set_state(self, state: str) -> None:
         self.state = state
         self._publish("state", self.run_obj())

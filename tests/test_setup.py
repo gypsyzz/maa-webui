@@ -17,7 +17,7 @@ from unittest import mock
 import httpx
 from setup_support import FakeWorld, Script, copy_project, python_fake, run_in_pty, sandbox_env, tree
 from starlette.testclient import TestClient
-from support import ServerThread, TempDirMixin, make_resource
+from support import ServerThread, TempDirMixin, free_port, make_resource
 
 from maa_webui import setup
 from maa_webui.app import create_app
@@ -27,7 +27,13 @@ from maa_webui.settings import PACKAGE_DIR, Settings
 class SetupTestBase(TempDirMixin, unittest.TestCase):
     """A project copy, the fakes' world, and this process's environment replaced by the sandbox's for the test."""
 
+    # Ports the questions take as used. Nothing listening on this computer changes an answer (a live maa-webui on 3001
+    # does not), except with `real_ports`: SeveralUsersTest, whose scripts/add-instance.sh checks the ports for real.
     busy_ports: set[int] = set()
+    real_ports = False
+
+    def free(self, port: int) -> bool:
+        return port not in self.busy_ports and (not self.real_ports or setup.port_free(port))
 
     def setUp(self) -> None:
         self.make_tmp()
@@ -45,7 +51,7 @@ class SetupTestBase(TempDirMixin, unittest.TestCase):
 
     def ask(self, answers: list[Any], *extra: str) -> tuple[int, Script]:
         console, script = self.console(answers)
-        code = setup.main(["ask", "--root", str(self.root), "--plan", str(self.plan_file), *extra], console=console, free=lambda port: port not in self.busy_ports and setup.port_free(port))
+        code = setup.main(["ask", "--root", str(self.root), "--plan", str(self.plan_file), *extra], console=console, free=self.free)
         return code, script
 
     def apply(self, *extra: str) -> Script:
@@ -113,16 +119,19 @@ class OneUserTest(SetupTestBase):
         self.assertEqual(script.text.count("! Waydroid is not running"), 2)  # checked again once
         self.apply("--no-service")
         config = self.config()
-        self.assertEqual((config["connection"]["preset"], config["connection"]["address"]), ("Waydroid", "127.0.0.1:5555"))
+        self.assertEqual((config["connection"]["preset"], config["connection"]["address"]), ("Waydroid", ""))  # empty: looked up each time
         self.assertNotIn("MAA_WEBUI_CONTAINER=", (self.root / "local.env").read_text().replace("#MAA_WEBUI_CONTAINER=", ""))
         self.assertEqual(self.world.calls("loginctl"), ["show-user " + setup.pwd.getpwuid(os.getuid()).pw_name + " --property=Linger"])  # asked, answered no
 
-        # The readiness check without services: in-process, one verdict with what is missing and the next step.
+        # The readiness check without services: in-process, one verdict with what is missing and the next step. On a
+        # port where nothing listens, whatever runs on this computer.
+        port = free_port()
+        setup.update_env_file(self.root / "local.env", {"MAA_WEBUI_PORT": str(port)})
         console, check = self.console([])
         self.assertEqual(setup.main(["check", "--root", str(self.root), "--plan", str(self.plan_file), "--no-service"], console=console), 1)
         self.assertIn("! not ready yet:", check.text)
-        self.assertIn("- The web UI does not answer (http://127.0.0.1:3001/) → start it: scripts/run.sh", check.text)
-        self.assertIn("- Waydroid is not running → start Waydroid, then run scripts/install.sh --setup to take its address", check.text)
+        self.assertIn(f"- The web UI does not answer (http://127.0.0.1:{port}/) → start it: scripts/run.sh", check.text)
+        self.assertIn("- Waydroid is off, so its device was not checked now → start Waydroid, then check again", check.text)
         self.assertIn("When that is done, check again: scripts/install.sh --check", check.text)
 
     def test_waydroid_running_with_a_wrong_resolution_and_another_client(self) -> None:
@@ -222,6 +231,7 @@ class OneUserTest(SetupTestBase):
 
 class SeveralUsersTest(SetupTestBase):
     busy_ports = {3002}
+    real_ports = True
 
     def three_users(self) -> Script:
         self.world.container("android-a", 5555)
@@ -445,6 +455,27 @@ class ReadinessTest(SetupTestBase):
         code, text = self.check()
         self.assertIn("→ accept the USB debugging prompt on the device (tick Always allow)", text)
 
+    def test_waydroid_off_and_on(self) -> None:
+        """With an empty address Waydroid's device is checked at its own; off, it counts like a container that
+        is off: ready when its device has answered before, since a run starts it (DESIGN 9.5)."""
+        self.world.device("192.168.240.112:5555", waydroid=True)
+        server = self.serve("")
+        client = f"http://127.0.0.1:{server.port}"
+        httpx.put(f"{client}/api/config", json={"config": {"connection": {"preset": "Waydroid", "address": ""}}, "rev": httpx.get(f"{client}/api/config").json()["rev"]}, headers={"X-MAA-WebUI": "1"})
+        code, text = self.check()
+        self.assertEqual(code, 1, text)
+        self.assertIn("- Waydroid is off, so its device was not checked now → start Waydroid, then check again", text)
+        self.world.set_waydroid(True)
+        code, text = self.check()
+        self.assertEqual(code, 0, text)
+        self.assertIn("✓ Device 192.168.240.112:5555 is connected", text)
+        self.assertNotIn("127.0.0.1:5555", text)
+        self.world.set_waydroid(False)
+        code, text = self.check()
+        self.assertEqual(code, 0, text)
+        self.assertIn("✓ Waydroid is off now; a run starts it (its device was checked before)", text)
+        self.assertNotIn("session", " ".join(self.world.calls("waydroid")))  # checked, never started
+
     def test_nothing_answers(self) -> None:
         (self.root / "local.env").write_text("MAA_WEBUI_PORT=9\n")
         code, text = self.check()
@@ -475,6 +506,9 @@ class InstallScriptTest(TempDirMixin, unittest.TestCase):
 
     def test_on_a_terminal_then_again_then_without_one(self) -> None:
         root = copy_project(self.tmp / "project", package=True)
+        # The setup takes the first free port from 3001 on this computer (a live maa-webui may have 3001), so the check
+        # never reaches anything that runs here.
+        port = next(number for number in range(setup.MAIN_PORT, setup.MAIN_PORT + 100) if setup.port_free(number))
         code, text = self.install(root, answers=["2", "", "", "", "", "", "", "", ""])
         self.assertEqual(code, 0, text)
         order = [
@@ -486,7 +520,7 @@ class InstallScriptTest(TempDirMixin, unittest.TestCase):
             "Using maa-cli on PATH",
             "Step 4/6: local.env",
             "Writing the answers",
-            "local.env: MAA_WEBUI_CONTAINER=android-a",
+            "local.env: " + ("" if port == setup.MAIN_PORT else f"MAA_WEBUI_PORT={port}, ") + "MAA_WEBUI_CONTAINER=android-a",
             "Step 6/6: user service",
             "Checking that everything is ready",
             "! The web UI does not answer",

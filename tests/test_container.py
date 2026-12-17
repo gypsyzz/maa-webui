@@ -343,6 +343,52 @@ class StopTest(ContainerTestBase):
         self.assertEqual(self.docker_calls(), [])
 
 
+class ExitContainerTest(ContainerTestBase):
+    """任务完成后: 退出容器 (post_action exit_container, DESIGN 9.5) with a container: no CloseDown, the container stopped as
+    soon as the list has ended by itself, instead of the delayed stop of container.stop."""
+
+    async def test_stopped_at_once_and_only_once(self) -> None:
+        self.set_container(running=True)
+        controller = await self.controller(start=False, stop=True)
+        await controller.store.update_config({"post_action": "exit_container"}, check_rev=False)
+        await controller.start_queue()
+        await asyncio.wait_for(controller.runner.wait_idle(), 15)
+        self.assertNotIn("CloseDown", [task["type"] for task in self.records()[0]["run"]["tasks"]])
+        self.assertIn("container: stopping it now (任务完成后: 退出容器)", self.texts(controller))
+        self.assertFalse([text for text in self.texts(controller) if text.startswith("container: stopping it at")])
+        await controller.scheduler.tick()
+        await asyncio.wait_for(controller.scheduler._container_task, 10)
+        texts = self.texts(controller)
+        self.assertIn("container: stopped (adb disconnect, docker stop)", texts)
+        self.assertIn("container: 运行前启动容器 is off, so a run does not start it again; start it by hand or switch that on under Settings → Container", texts)
+        self.assertEqual(self.docker_calls().count("stop"), 1)
+        self.assertIsNone(controller.scheduler.container_stop_at)
+        self.assertFalse(json.loads(self.state_file.read_text())["running"])
+        await controller.scheduler.tick(datetime.now().astimezone() + timedelta(minutes=10))
+        self.assertEqual(self.docker_calls().count("stop"), 1)
+        self.assert_no_name(controller)
+
+    async def test_a_timer_due_soon_postpones_it_and_a_stop_by_hand_plans_the_usual_one(self) -> None:
+        self.set_container(running=True)
+        controller = await self.controller()
+        timer = (datetime.now().astimezone() + timedelta(minutes=5)).replace(second=0, microsecond=0)
+        items = [{"enabled": True, "time": f"{timer:%H:%M}"}] + [{"enabled": False, "time": "00:00"}] * 7
+        await controller.store.update_config({"post_action": "exit_container", "timers": {"force": False, "items": items}}, check_rev=False)
+        await controller.start_queue()
+        await asyncio.wait_for(controller.runner.wait_idle(), 15)
+        await controller.scheduler.tick()
+        self.assertIn(f"container: stop postponed to {timer + timedelta(minutes=10):%H:%M}, the timer at {timer:%H:%M} is due; its run plans its own stop", self.texts(controller))
+        self.assertEqual(json.loads(controller.paths.state_json.read_text())["container_stop_exit"], "container")
+        self.assertNotIn("stop", self.docker_calls())
+        controller.settings.extra_env["FAKE_MAA_HOLD"] = "30"
+        await controller.start_queue()
+        await self.wait_for_line(controller, "Connected")
+        await controller.runner.stop()
+        await asyncio.wait_for(controller.runner.wait_idle(), 10)
+        self.assertIsNone(controller.scheduler.container_stop_exit)
+        self.assertIn("container: stopping it at", self.texts(controller)[-1])
+
+
 class NameTest(TempDirMixin, unittest.TestCase):
     def test_name_validation(self) -> None:
         for good in ("device-1", "a_b.c", "0x"):

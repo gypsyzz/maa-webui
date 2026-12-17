@@ -2,6 +2,7 @@
 // (debounced, see store.js); server validation errors show next to the control that owns the path.
 
 import {errorText, get, post} from "../api.js";
+import {addressPlaceholderKey, presetHelpKey} from "../device.js";
 import {clear, h, icon, nextId} from "../dom.js";
 import {bindText, formatTime, onLangChange, setLang, t} from "../i18n.js";
 import {LogView} from "../log.js";
@@ -172,10 +173,20 @@ export class SettingsView {
     this.testButton = h("button", {type: "button", class: "btn", on: {click: () => this.testConnection()}}, icon("check", 14), h("span", {i18n: "btn.test_connection"}));
     this.testBox = h("div", {class: "test-result", attrs: {"aria-live": "polite"}});
     this.renderTest();
+    // With the preset Waydroid the address may stay empty (DESIGN 9.5): another placeholder and help line.
+    const presetRow = this.row("connection.preset", "settings.connection.preset", presets, "settings.connection.preset_help");
+    const address = this.text("connection.address", "settings.connection.address_placeholder");
+    const follow = () => {
+      address.dataset.i18nPlaceholder = addressPlaceholderKey(presets.value);
+      address.placeholder = t(address.dataset.i18nPlaceholder);
+      bindText(presetRow.querySelector(".help"), presetHelpKey(presets.value));
+    };
+    presets.addEventListener("change", follow);
+    follow();
     return this.section(
       "connection",
-      this.row("connection.preset", "settings.connection.preset", presets, "settings.connection.preset_help"),
-      this.row("connection.address", "settings.connection.address", this.text("connection.address", "settings.connection.address_placeholder")),
+      presetRow,
+      this.row("connection.address", "settings.connection.address", address),
       this.row("connection.adb_path", "settings.connection.adb_path", this.text("connection.adb_path")),
       this.row("connection.config", "settings.connection.config", this.text("connection.config", "settings.connection.config_placeholder"), "settings.connection.config_help"),
       this.row("instance_options.touch_mode", "settings.connection.touch_mode", touch),

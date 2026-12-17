@@ -218,6 +218,9 @@ class TempDirMixin:
             # No stage table sources (DESIGN 6.4) unless a test names its own, and never the user's cache folder.
             "stage_table_urls": (),
             "shared_cache": tmp / "shared",
+            # Never the machine's real Waydroid or systemd: missing unless a test gives fakes (tests/test_waydroid.py).
+            "waydroid_bin": str(tmp / "no-waydroid"),
+            "systemd_run_bin": str(tmp / "no-systemd-run"),
             "stop_timeout": 2.0,
             "scheduler_interval": 3600.0,
             "start_scheduler": False,

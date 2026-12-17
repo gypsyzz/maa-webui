@@ -16,14 +16,21 @@ PROFILE_SECTIONS = ("connection", "instance_options")
 FieldMap = Mapping[str, list[dict[str, Any]]]
 
 
-def render_profile(config: dict[str, Any], user_resource: bool = False) -> dict[str, Any]:
+def render_profile(config: dict[str, Any], user_resource: bool = False, address: str | None = None) -> dict[str, Any]:
     """profiles/default.json: connection and instance_options copied over without empty strings and nulls; static_options is CPU or GPU OCR, never both.
-    `user_resource`: maa-cli also loads `<config dir>/resource` (the 合成数量 page readings, DESIGN 7.1), for that run only."""
+    `user_resource`: maa-cli also loads `<config dir>/resource` (the 合成数量 page readings, DESIGN 7.1), for that run only.
+    Preset Waydroid (DESIGN 9.5): maa-cli gets a plain adb device, preset ADB with `address` (the one in the settings, or
+    the one the web UI found when that is empty) and the connection config `Waydroid` unless one is set, so maa-cli neither starts nor stops Waydroid."""
     profile: dict[str, Any] = {}
     for section in PROFILE_SECTIONS:
         values = {key: deep_copy(value) for key, value in config[section].items() if value is not None and value != ""}
         if values:
             profile[section] = values
+    if config["connection"]["preset"] == "Waydroid":
+        connection = profile.setdefault("connection", {})
+        connection.update(preset="ADB", config=config["connection"]["config"] or "Waydroid")
+        if address:
+            connection["address"] = address
     gpu = config["static_options"]["gpu_ocr"]
     profile["static_options"] = {"cpu_ocr": True} if gpu is None else {"gpu_ocr": gpu}
     if user_resource:
@@ -114,12 +121,14 @@ def _entries(tasks: list[dict[str, Any]], fields: FieldMap | None, runs: list[st
     return entries
 
 
-def render_queue(config: dict[str, Any], tasks: list[dict[str, Any]], fields: FieldMap | None = None, restart_game: bool = False, runs: list[stock.StockRun] | None = None, notes: list[str] | None = None) -> dict[str, Any]:
+def render_queue(config: dict[str, Any], tasks: list[dict[str, Any]], fields: FieldMap | None = None, restart_game: bool = False, runs: list[stock.StockRun] | None = None, notes: list[str] | None = None, device_stops: bool = False) -> dict[str, Any]:
     """tasks/run.json for a queue run: the enabled ones of `tasks` (the caller passes those scheduled for the game day) in order, plus CloseDown for `post_action: exit_game`. `weekdays` is never sent.
+    `post_action: exit_container` adds no CloseDown when the web UI stops the device after the run (`device_stops`: a container or Waydroid), else it acts as exit_game.
     `restart_game` (a timed start with `timers.force`): CloseDown first, as the GUI does. Only a StartUp task in the list starts the game again; none is ever added.
     A 库存合成 task becomes a Depot and a Custom task (`runs` and `notes` as in _entries)."""
     entries = _entries([task for task in tasks if task.get("enabled")], fields, runs, notes)
-    if config["post_action"] == "exit_game" and not (entries and entries[-1]["type"] == "CloseDown"):
+    close_game = config["post_action"] == "exit_game" or (config["post_action"] == "exit_container" and not device_stops)
+    if close_game and not (entries and entries[-1]["type"] == "CloseDown"):
         entries.append({"type": "CloseDown", "params": {}})
     if restart_game:
         entries.insert(0, {"type": "CloseDown", "params": {}})

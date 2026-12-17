@@ -9,8 +9,10 @@ maa-webui 操作一台已经准备好的安卓设备：明日方舟已安装并�
 | | Docker 中的 Redroid | Waydroid | AVD 或其他模拟器 | 手机 |
 |---|---|---|---|---|
 | 一台电脑多人使用 | 可以，每人一个容器 | 不行，一台电脑只能运行一个 Waydroid | 可以，但占资源 | 每人一部手机 |
-| 网页在运行前启动、运行后停止它 | 可以 | 不可以 | 不可以 | 不可以 |
+| 网页在运行前启动、运行后停止它 | 可以 | 启动；只有选了「退出容器」才停止（见下） | 不可以 | 不可以 |
 | 地址 | `127.0.0.1:<端口>` | `<IP>:5555` | `emulator-5554` | 序列号，或 `<IP>:<端口>` |
+
+一键长草 的「任务完成后」：「退出 明日方舟」只关闭游戏；「退出容器」在任务列表结束后立即停止 Docker 容器或 Waydroid。
 
 怎样创建：Redroid 见 [redroid-doc](https://github.com/remote-android/redroid-doc)，或者从零开始搭建带 libhoudini 的 Redroid 13 容器的现成方案 [redroid-houdini-maa](https://github.com/gypsyzz/redroid-houdini-maa)。Waydroid 见 [waydro.id](https://waydro.id/)。AVD 见 [Android Studio 的设备管理器](https://developer.android.com/studio/run/managing-avds)。
 
@@ -37,7 +39,8 @@ maa-webui 操作一台已经准备好的安卓设备：明日方舟已安装并�
 需要 Wayland 会话和 binder 模块（见 waydro.id）；x86 上还需要 libhoudini（可以用 [waydroid_script](https://github.com/casualsnek/waydroid_script) 或 [Waydroid Helper](https://github.com/waydroid-helper/waydroid-helper) 安装）。
 
 - 一台电脑只能运行一个 Waydroid：多人使用请用 Redroid。
-- 地址：Waydroid 运行时 `waydroid status` 显示的 `IP address`（也可以在安卓的 设置 → 关于 → IP 地址 中看到），加上 `:5555`。安装前先启动 Waydroid，这样安装时能取得这个地址。
+- 地址：`waydroid status` 显示的 `IP address` 加上 `:5555`；也可以在 设置 → 连接设置 里留空，网页会自动获取。安装前先启动 Waydroid，这样安装时能检查它。
+- 启动：运行任务时如果 Waydroid 没有启动，网页会先启动它，结束后让它继续运行。Waydroid 需要桌面（Wayland）会话，所以只有有人登录桌面时，定时任务才能启动它。
 - 分辨率，设置后重启 Waydroid：
 
   ```sh

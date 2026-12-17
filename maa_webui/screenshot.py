@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import asyncio
 import time
-from typing import Any
 
 from .connection import Adb, detail, is_network_address, serial_args
 from .util import ApiError
@@ -29,10 +28,10 @@ class Screenshots:
         self._input_lock = asyncio.Lock()
         self._input_at = 0.0  # when the last input action ended; no picture started before it is shared
 
-    async def capture(self, config: dict[str, Any]) -> bytes:
-        """PNG of the device screen; raises ApiError(503) when it cannot be taken. Requests within one second share a
-        capture, unless an input action has ended since it started."""
-        address = config["connection"]["address"].strip()
+    async def capture(self, address: str) -> bytes:
+        """PNG of the device screen at `address` (the controller's: the stored one, or Waydroid's, DESIGN 9.5); raises
+        ApiError(503) when it cannot be taken. Requests within one second share a capture, unless an input action has
+        ended since it started."""
         adb = self.adb.adb_path()
         if adb is None:
             raise ApiError(503, f"{self.adb.settings.adb_bin} not found")
@@ -52,9 +51,8 @@ class Screenshots:
             self.size = png_size(result.stdout)
             return result.stdout
 
-    async def input(self, config: dict[str, Any], words: list[str]) -> None:
+    async def input(self, address: str, words: list[str]) -> None:
         """`adb [-s address] shell <words>`, one action at a time; `words` come from touch.input_words only."""
-        address = config["connection"]["address"].strip()
         adb = self.adb.adb_path()
         if adb is None:
             raise ApiError(503, f"{self.adb.settings.adb_bin} not found")

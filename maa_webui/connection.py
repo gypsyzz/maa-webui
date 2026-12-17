@@ -37,16 +37,16 @@ class Adb:
     async def run(self, adb: str, *args: str) -> CommandResult:
         return await run_command([adb, *args], self.settings.command_timeout)
 
-    async def test(self, config: dict[str, Any]) -> dict[str, Any]:
-        """adb found -> adb connect (network addresses) -> device state -> sys.boot_completed. Stops at the first failure."""
+    async def test(self, config: dict[str, Any], address: str | None = None) -> dict[str, Any]:
+        """adb found -> adb connect (network addresses) -> device state -> sys.boot_completed. Stops at the first failure.
+        `address`: the one to test instead of the stored one (Waydroid's, DESIGN 9.5)."""
         steps: list[dict[str, Any]] = []
 
         def step(name: str, ok: bool, detail: str) -> bool:
             steps.append({"name": name, "ok": ok, "detail": detail})
             return ok
 
-        conn = config["connection"]
-        address = conn["address"].strip()
+        address = config["connection"]["address"].strip() if address is None else address
         adb = self.adb_path()
         if not step("adb", adb is not None, adb or f"{self.settings.adb_bin} not found"):
             return {"ok": False, "steps": steps}

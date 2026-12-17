@@ -34,7 +34,8 @@ QUEUE_TASK_TYPES: tuple[str, ...] = (*TASK_TYPES, *WEBUI_TASK_TYPES)
 CONNECTION_PRESETS: tuple[str, ...] = ("ADB", "Waydroid")
 TOUCH_MODES: tuple[str, ...] = ("ADB", "MiniTouch", "MaaTouch", "MaaFwAdb")
 CLIENT_TYPES: tuple[str, ...] = ("Official", "Bilibili", "txwy", "YoStarEN", "YoStarJP", "YoStarKR")
-POST_ACTIONS: tuple[str, ...] = ("none", "exit_game")
+# 任务完成后 (DESIGN 3, 5): nothing, close the game, or stop the device (a container or Waydroid) when the list has ended.
+POST_ACTIONS: tuple[str, ...] = ("none", "exit_game", "exit_container")
 UI_LANGS: tuple[str, ...] = ("zh", "en")
 UI_THEMES: tuple[str, ...] = ("system", "light", "dark")
 TIMER_COUNT = 8
@@ -68,5 +69,5 @@ UPDATE_TARGETS: dict[str, tuple[tuple[str, ...], ...]] = {
 }
 UPDATE_INTERVAL_HOURS = (1, 168)
 CONTAINER_STOP_DELAY_MINUTES = (1, 120)
-# Runs that use the device: the container is started before them and stopped after them (DESIGN 9.2).
+# Runs that use the device: the container or Waydroid is started before them, the container stopped after them (DESIGN 9.2, 9.5).
 DEVICE_RUN_KINDS: tuple[str, ...] = ("queue", "task", "niuza")

@@ -212,7 +212,8 @@ TEXTS: dict[str, tuple[str, str]] = {
     "ready.container_unchecked": ("! 容器没有运行，这次没有检查设备", "! The container is off, so the device was not checked now"),
     "ready.no_device": ("! 设备 {address} 没有响应：{detail}", "! Device {address} does not answer: {detail}"),
     "ready.no_address": ("! 还没有设置设备", "! No device is set yet"),
-    "ready.waydroid_off": ("! Waydroid 没有运行", "! Waydroid is not running"),
+    "ready.waydroid_off": ("✓ Waydroid 现在没有运行，运行任务时会自动启动（设备之前已检查过）", "✓ Waydroid is off now; a run starts it (its device was checked before)"),
+    "ready.waydroid_unchecked": ("! Waydroid 没有运行，这次没有检查设备", "! Waydroid is off, so its device was not checked now"),
     "ready.game_ok": ("✓ 已安装明日方舟（{client}）", "✓ Arknights ({client}) is installed"),
     "ready.game_bad": ("! 设备上没有明日方舟（{client}）", "! Arknights ({client}) is not on the device"),
     "ready.gateway": ("✓ 网关在运行：{url}", "✓ The gateway is running: {url}"),
@@ -231,7 +232,6 @@ TEXTS: dict[str, tuple[str, str]] = {
     "step.resource": ("在网页的 设置 → 软件更新 中更新资源，或运行 maa update", "update the resource under Settings → Updates on the page, or run maa update"),
     "step.later": ("在网页的 设置 → 连接设置 中填写设备地址（见 {guide}）", "enter the device's address under Settings → Connection on the page (see {guide})"),
     "step.unauthorized": ("在设备的提示里允许这台电脑调试（勾选「始终允许」）", "accept the USB debugging prompt on the device (tick Always allow)"),
-    "step.waydroid": ("启动 Waydroid，然后运行 scripts/install.sh --setup 取得它的地址", "start Waydroid, then run scripts/install.sh --setup to take its address"),
     "step.waydroid_start": ("启动 Waydroid，然后再检查", "start Waydroid, then check again"),
     "step.container_start": ("启动容器（docker start {name}），然后再检查", "start the container (docker start {name}), then check again"),
     "step.container_auto": ("启动容器（docker start {name}），或在网页的 设置 → 容器 中打开「运行前启动容器」", "start the container (docker start {name}), or switch on starting it before a run under Settings → Container"),
@@ -1100,7 +1100,9 @@ def desired_config(plan: Plan, user: User, config: dict[str, Any]) -> dict[str, 
     device = user.device
     if device.kind in ("container", "waydroid", "adb") and not device.keep:
         connection = {"preset": "Waydroid" if device.kind == "waydroid" else "ADB"}
-        if device.address:
+        if device.kind == "waydroid":
+            connection["address"] = ""  # looked up each time (DESIGN 9.5); the one found now is only shown
+        elif device.address:
             connection["address"] = device.address
         want["connection"] = connection
     if device.kind == "container" and not device.keep:
@@ -1371,6 +1373,9 @@ class Readiness:
             missing.append((line.removeprefix("! "), step))
 
         state = self.answers(base, "/api/state", self.wait)
+        # An empty address with the preset Waydroid is looked up in `waydroid status` (DESIGN 9.5).
+        waydroid = devices.waydroid_status(self.tools) if config["connection"]["preset"] == "Waydroid" else None
+        address = config["connection"]["address"].strip() or (waydroid.address if waydroid else "")
         if state:
             self.io.say(f"  {self.t('ready.answers')} ({base}/)")
             versions = self.get(base, "/api/versions") or {}
@@ -1378,7 +1383,7 @@ class Readiness:
         else:
             bad(self.t("ready.no_answer") + f" ({base}/)", self.t("step.service", unit=instance.unit) if self.service else self.t("step.run", name=f" {instance.folder}" if instance.folder else ""))
             versions = asyncio.run(MaaInfo(settings, ResourceIndex(settings.resource_dirs)).versions())
-            test = asyncio.run(Adb(settings).test(config))
+            test = asyncio.run(Adb(settings).test(config, address)) if waydroid is None or (waydroid.running and address) else {"ok": False, "steps": []}
         resource = (versions.get("resource") or {}).get("last_updated", "") if isinstance(versions.get("resource"), dict) else ""
         if not versions.get("maa_cli"):
             bad(self.t("ready.no_cli"), self.t("step.install"))
@@ -1389,14 +1394,18 @@ class Readiness:
         else:
             self.io.say(f"  {self.t('ready.maa', cli=versions['maa_cli'], core=versions['maa_core'], resource=resource)}")
 
-        address = config["connection"]["address"].strip()
-        waydroid = config["connection"]["preset"] == "Waydroid"
+        # Checked during the questions, or the device has answered this instance before (its first-visit hint is gone).
+        known = (user is not None and user.checked) or (isinstance(state, dict) and state.get("setup_hint") is False)
         if test.get("ok"):
             self.io.say(f"  {self.t('ready.device', address=address)}")
-            self.details(settings, config, address, waydroid, bad)
-        elif settings.container and self.container_off(settings):
-            # Checked during the questions, or the device has answered this instance before (its first-visit hint is gone).
-            known = (user is not None and user.checked) or (isinstance(state, dict) and state.get("setup_hint") is False)
+            self.details(settings, config, address, waydroid is not None, bad)
+        elif waydroid is not None and not waydroid.running:
+            # Off counts like a container that is off: a run starts it.
+            if known:
+                self.io.say(f"  {self.t('ready.waydroid_off')}")
+            else:
+                bad(self.t("ready.waydroid_unchecked"), self.t("step.waydroid_start"))
+        elif waydroid is None and settings.container and self.container_off(settings):
             if config["container"]["start"] and known:
                 self.io.say(f"  {self.t('ready.container_off')}")
             elif config["container"]["start"]:
@@ -1406,8 +1415,6 @@ class Readiness:
         elif user is not None and user.device.kind == "later" and address == DEFAULT_ADDRESS:
             steps = test.get("steps") or [{}]
             bad(self.t("ready.no_address") + f" ({address}: {steps[-1].get('detail', '-')})", self.t("step.later", guide=guide))
-        elif waydroid and not devices.waydroid_status(self.tools).running:
-            bad(self.t("ready.waydroid_off"), self.t("step.waydroid") if address == DEFAULT_ADDRESS else self.t("step.waydroid_start"))
         else:
             steps = test.get("steps") or [{}]
             detail = str(steps[-1].get("detail") or "-")[:200]
