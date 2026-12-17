@@ -24,7 +24,7 @@
 
 安装前请确认：安卓设备已经准备好，明日方舟已安装并登录。怎样连接 Redroid、Waydroid、模拟器或手机，见 [docs/DEVICES.md](docs/DEVICES.md)。
 
-只支持 Linux；其他电脑和手机用浏览器打开页面即可（Windows 和 macOS 有官方客户端）。需要 Python 3.11 以上、`adb`、`curl` 和 `tar`；缺口材料合成的「合成数量」和库存合成另需 C 编译器（如 `gcc`），见下文。
+只支持 Linux；其他电脑和手机用浏览器打开页面即可（Windows 和 macOS 有官方客户端）。需要 Python 3.11 以上、`adb`、`curl` 和 `tar`；缺口材料合成的「合成数量」、库存合成和等待游戏服务器另需 C 编译器（如 `gcc`），见下文。
 
 ```bash
 git clone https://github.com/gypsyzz/maa-webui.git
@@ -51,7 +51,7 @@ scripts/install.sh
 2. 查找 maa-cli：`local.env` 里的 `MAA_WEBUI_MAA_BIN`、`data/bin/maa`、`PATH` 上的 `maa`；都没有时从 GitHub 下载最新发布版，按发布接口给出的 SHA-256 校验后解压到 `data/bin/maa`。
 3. 没有安装 MaaCore 时执行 `maa install`。
 4. 没有 `local.env` 时从 `local.env.example` 复制一份。
-5. 用 `CC`（未设置时为 `cc`）编译「合成数量」用的小程序库到 `data/lib/`。没有编译器不算安装失败：只是该选项不可用，其他功能照常。
+5. 用 `CC`（未设置时为 `cc`）编译「合成数量」、库存合成和等待游戏服务器（[docs/DESIGN.md](docs/DESIGN.md) 7.3）用的小程序库到 `data/lib/`。没有编译器不算安装失败：只是「合成数量」和库存合成不可用、运行时不等待游戏服务器，其他功能照常。
 6. 安装并启动用户级 systemd 服务 `maa-webui.service`。加 `--no-service` 可跳过这一步，之后用 `scripts/run.sh` 在前台启动。
 
 装好后打开 <http://127.0.0.1:3001/>（或就绪检查给出的地址）。没有回答安装问题时，想让服务在未登录时也运行，执行一次 `loginctl enable-linger "$USER"`。在设备第一次应答之前，一键长草页面会显示一条提示，带你到 设置 → 连接设置。
@@ -152,7 +152,7 @@ data/
   cache/activity.json  当期活动列表缓存
   logs/                运行日志，按日期分文件
   bin/maa              maa-cli（仅当由安装脚本下载时）
-  lib/                 「合成数量」和库存合成用的程序库（编译生成）
+  lib/                 「合成数量」、库存合成和等待游戏服务器用的程序库（编译生成）
 ```
 
 同一用户的所有实例另外共用 `~/.cache/maa-webui/`（`MAA_WEBUI_SHARED_CACHE`）：`stage_drops.json` 是从游戏关卡表提取的关卡掉落，`stage_drops_attempt.json` 记录上次下载的时间和结果，`stage_drops.lock` 保证同一时间只有一个实例下载。

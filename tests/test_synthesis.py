@@ -29,7 +29,7 @@ from maa_webui.app import create_app
 from maa_webui.catalog import load_catalog
 from maa_webui.niuza import build_task
 from maa_webui.render import render_profile
-from maa_webui.synthesis import COUNT_ENV, READINGS_ENV, REQUIRED_SYMBOLS, STOCK_SYMBOLS, TASK_FILE, HookUnavailable, SynthesisHook, crafts_in_workshop, is_static_elf, missing_symbols, needs_build, preload_value, synthesis_count
+from maa_webui.synthesis import COUNT_ENV, READINGS_ENV, REQUIRED_SYMBOLS, SERVER_WAIT_SYMBOLS, STOCK_SYMBOLS, TASK_FILE, HookUnavailable, SynthesisHook, crafts_in_workshop, is_static_elf, missing_symbols, needs_build, preload_value, synthesis_count
 from maa_webui.util import ValidationError
 
 BASE = "http://127.0.0.1:3001"
@@ -159,11 +159,11 @@ class FileChecksTest(TempDirMixin, unittest.TestCase):
         library = self.tmp / "libMaaCore.so"
         library.write_bytes(library_bytes(*REQUIRED_SYMBOLS))
         self.assertEqual(missing_symbols(library, REQUIRED_SYMBOLS), [])
-        self.assertEqual(missing_symbols(library), list(STOCK_SYMBOLS), "库存合成's two are looked for as well")
+        self.assertEqual(missing_symbols(library), [*STOCK_SYMBOLS, *SERVER_WAIT_SYMBOLS], "库存合成's two and the server wait's two are looked for as well")
         library.write_bytes(library_bytes("synthesize_material", "run_task", "report_result"))
         self.assertEqual(missing_symbols(library, REQUIRED_SYMBOLS), ["read_number"])
         library.write_bytes(b"")
-        self.assertEqual(missing_symbols(library), [*REQUIRED_SYMBOLS, *STOCK_SYMBOLS])
+        self.assertEqual(missing_symbols(library), [*REQUIRED_SYMBOLS, *STOCK_SYMBOLS, *SERVER_WAIT_SYMBOLS])
 
     def test_needs_build(self) -> None:
         source, target = self.tmp / "hook.c", self.tmp / "hook.so"
@@ -198,7 +198,7 @@ class RunEnvTest(SynthesisFixture, unittest.TestCase):
         self.assertEqual(target.read_bytes(), b"stub")
         self.assertEqual(len(self.compiles()), 1)
         self.assertIn("-shared -fPIC -O2 -Wall -Wextra -o", self.compiles()[0])
-        self.assertRegex(self.compiles()[0], r"-o \S+ \S+/native/synthesis_count\.c \S+/native/stock_craft\.c \S+/native/dual_chip\.c -ldl$", "one shared object from the three sources, one command line")
+        self.assertRegex(self.compiles()[0], r"-o \S+ \S+/native/synthesis_count\.c \S+/native/stock_craft\.c \S+/native/dual_chip\.c \S+/native/server_wait\.c -ldl$", "one shared object from the four sources, one command line")
         self.assertEqual(self.run_env(3, {}), {"LD_PRELOAD": str(target), COUNT_ENV: "3", READINGS_ENV: "1"})
         self.assertEqual(len(self.compiles()), 1, "built only when missing or older than the source")
         os.utime(target, (0, 0))

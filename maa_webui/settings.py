@@ -220,11 +220,12 @@ class Settings:
         return dirs
 
     def child_env(self) -> dict[str, str]:
-        """Environment of maa-cli child processes. The 合成数量 count (DESIGN 7.1) is only ever set for its own run."""
+        """Environment of maa-cli child processes. The hook's variables (DESIGN 7.1 to 7.3) are only ever set for a run of
+        maa, by the backend, never inherited."""
         env = dict(os.environ)
         env.pop("MAA_WEBUI_SYNTHESIS_COUNT", None)
         env.pop("MAA_WEBUI_SYNTHESIS_READINGS", None)
-        for key in ("MAA_WEBUI_STOCK_PLANS", "MAA_WEBUI_STOCK_RUNS", "MAA_WEBUI_STOCK_DRY", "MAA_WEBUI_STOCK_WAITS"):
+        for key in ("MAA_WEBUI_STOCK_PLANS", "MAA_WEBUI_STOCK_RUNS", "MAA_WEBUI_STOCK_DRY", "MAA_WEBUI_STOCK_WAITS", "MAA_WEBUI_SERVER_WAIT", "MAA_WEBUI_SERVER_WAIT_TIMES"):
             env.pop(key, None)
         env.update(self.extra_env)
         env["MAA_CONFIG_DIR"] = str(self.paths.maa_config_dir)

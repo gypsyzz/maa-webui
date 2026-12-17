@@ -24,7 +24,7 @@ Labels and task parameters follow the GUI, but each form maps directly onto MaaC
 
 Before you install: the Android device should be set up, with Arknights installed and logged in. How to connect Redroid, Waydroid, an emulator or a phone: [docs/DEVICES.en.md](docs/DEVICES.en.md).
 
-Linux only; other computers and phones just open the page in a browser (Windows and macOS have the official clients). Needs Python 3.11 or newer, `adb`, `curl` and `tar`; the number to craft of missing material synthesis and stock crafting also need a C compiler (for example `gcc`), see below.
+Linux only; other computers and phones just open the page in a browser (Windows and macOS have the official clients). Needs Python 3.11 or newer, `adb`, `curl` and `tar`; the number to craft of missing material synthesis, stock crafting and the wait for the game's server also need a C compiler (for example `gcc`), see below.
 
 ```bash
 git clone https://github.com/gypsyzz/maa-webui.git
@@ -51,7 +51,7 @@ The script can be run again; every step checks what is already there:
 2. Find maa-cli: `MAA_WEBUI_MAA_BIN` in `local.env`, `data/bin/maa`, or `maa` on `PATH`. If none exists, download the latest release from GitHub, verify it against the SHA-256 the release API reports, and unpack it to `data/bin/maa`.
 3. Run `maa install` when MaaCore is not installed.
 4. Copy `local.env.example` to `local.env` when it is missing.
-5. Build the small library behind the number to craft into `data/lib/` with `CC` (or `cc`). No compiler is not an install error: only that option is unavailable, everything else works.
+5. Build the small library behind the number to craft, stock crafting and the wait for the game's server ([docs/DESIGN.md](docs/DESIGN.md) 7.3) into `data/lib/` with `CC` (or `cc`). No compiler is not an install error: only the number to craft and stock crafting are unavailable and runs do not wait for the game's server; everything else works.
 6. Install and start the user systemd service `maa-webui.service`. `--no-service` skips this; start the app in the foreground with `scripts/run.sh` instead.
 
 Then open <http://127.0.0.1:3001/> (or the address the check names). To keep the service running while you are logged out without the questions, run `loginctl enable-linger "$USER"` once. Until a device has answered, the Farming view shows a hint that leads to Settings → Connection.
@@ -152,7 +152,7 @@ data/
   cache/activity.json  cached current-event list
   logs/                run output, one file per day
   bin/maa              maa-cli, only when the install script downloaded it
-  lib/                 the library of the number to craft and stock crafting (built)
+  lib/                 the library of the number to craft, stock crafting and the wait for the game's server (built)
 ```
 
 All instances of the user also share `~/.cache/maa-webui/` (`MAA_WEBUI_SHARED_CACHE`): `stage_drops.json`, the stage drops taken from the game's stage table, `stage_drops_attempt.json`, when it was last fetched and how that went, and `stage_drops.lock`, so that one instance downloads at a time.

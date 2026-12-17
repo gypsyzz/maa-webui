@@ -1,6 +1,7 @@
-"""合成数量 for 缺口材料合成 (DESIGN 7.1) and 库存合成 (7.2): the preloaded hook (native/synthesis_count.c and
-native/stock_craft.c, one shared object), its build, the check that the installed MaaCore still has the functions it
-replaces, and the environment of the run. Also which other runs get the task file for its longer waits (7.1).
+"""合成数量 for 缺口材料合成 (DESIGN 7.1), 库存合成 (7.2) and the wait for the game's server (7.3): the preloaded hook
+(native/synthesis_count.c, native/stock_craft.c, native/dual_chip.c and native/server_wait.c, one shared object), its
+build, the check that the installed MaaCore still has the functions it replaces, and the environment of the run. Also
+which other runs get the task file for its longer waits (7.1).
 
 `python -m maa_webui.synthesis` builds the hook into the data directory (scripts/install.sh does that).
 """
@@ -9,8 +10,10 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import logging
 import mmap
 import os
+import platform
 import shlex
 import struct
 import sys
@@ -26,10 +29,14 @@ STOCK_PLANS_ENV = "MAA_WEBUI_STOCK_PLANS"
 STOCK_RUNS_ENV = "MAA_WEBUI_STOCK_RUNS"
 # Set with the task file in maa-cli's user resource: the hook may read the page and craft in batches.
 READINGS_ENV = "MAA_WEBUI_SYNTHESIS_READINGS"
+# The wait for the game's server (DESIGN 7.3), set to 1 for every maa run that can have it; the times are for the
+# hook's tests only.
+SERVER_WAIT_ENV = "MAA_WEBUI_SERVER_WAIT"
+SERVER_WAIT_TIMES_ENV = "MAA_WEBUI_SERVER_WAIT_TIMES"
 COUNT_MAX = 999
 HOOK_SOURCE = REPO_DIR / "native" / "synthesis_count.c"
 # Every file of the hook, the first the main one; the shared object is rebuilt when any of them is newer.
-HOOK_SOURCES: tuple[Path, ...] = (HOOK_SOURCE, REPO_DIR / "native" / "stock_craft.c", REPO_DIR / "native" / "dual_chip.c")
+HOOK_SOURCES: tuple[Path, ...] = (HOOK_SOURCE, REPO_DIR / "native" / "stock_craft.c", REPO_DIR / "native" / "dual_chip.c", REPO_DIR / "native" / "server_wait.c")
 HOOK_HEADER = REPO_DIR / "native" / "synthesis_hook.h"
 # The hook's own tasks (page readings, the 最少 button, a marker), loaded by maa-cli as user resource for such runs.
 # It also makes MaaCore wait longer after a tap that needs the game's server, so every run that can craft in the
@@ -52,6 +59,16 @@ STOCK_SYMBOLS: dict[str, bytes] = {
     "verify": b"_ZNK4asst27MaterialSynthesisTaskPlugin6verifyENS_7AsstMsgERKN4json5valueE",
     "recognize_material": b"_ZN4asst27MaterialSynthesisTaskPlugin18recognize_materialEv",
 }
+# The wait for the game's server (DESIGN 7.3) replaces one and calls one; without them the runs go on without the wait,
+# and crafting does not depend on them.
+SERVER_WAIT_SYMBOLS: dict[str, bytes] = {
+    "Controller::get_image": b"_ZN4asst10Controller9get_imageEb",
+    "InstHelper::need_exit": b"_ZNK4asst10InstHelper9need_exitEv",
+}
+# The hook's server wait is written for x86-64 only (native/server_wait.c).
+SERVER_WAIT_MACHINES = ("x86_64", "amd64")
+
+log = logging.getLogger("maa_webui.synthesis")
 
 FileKey = tuple[str, int, int]
 
@@ -117,9 +134,9 @@ async def build_hook(cc: str, target: Path, sources: tuple[Path, ...] = HOOK_SOU
 
 
 def missing_symbols(library: Path, symbols: dict[str, bytes] | None = None) -> list[str]:
-    """Names of the symbols (REQUIRED_SYMBOLS and STOCK_SYMBOLS) that the library file does not contain (a plain scan;
-    the file is not loaded)."""
-    symbols = {**REQUIRED_SYMBOLS, **STOCK_SYMBOLS} if symbols is None else symbols
+    """Names of the symbols (REQUIRED_SYMBOLS, STOCK_SYMBOLS and SERVER_WAIT_SYMBOLS) that the library file does not
+    contain (a plain scan; the file is not loaded)."""
+    symbols = {**REQUIRED_SYMBOLS, **STOCK_SYMBOLS, **SERVER_WAIT_SYMBOLS} if symbols is None else symbols
     with open(library, "rb") as handle:
         size = os.fstat(handle.fileno()).st_size
         if size == 0:
@@ -158,13 +175,16 @@ def preload_value(existing: str | None, hook: Path) -> str:
 
 
 class SynthesisHook:
-    """Prepares runs with 合成数量 above 0: builds the hook when needed and checks maa-cli and MaaCore, with the checks
-    cached by path, mtime and size (MaaCore is updated often)."""
+    """Prepares runs with 合成数量 above 0, 库存合成 or the wait for the game's server: builds the hook when needed and
+    checks maa-cli and MaaCore, with the checks cached by path, mtime and size (MaaCore is updated often)."""
 
     def __init__(self, settings: Settings) -> None:
         self.settings = settings
         self._lock = asyncio.Lock()
         self._library_dirs: dict[FileKey, Path] = {}
+        # `maa dir library` that failed, for the server wait only (so a run without MaaCore does not ask at every run):
+        # the maa-cli it failed for and why. Forgotten after an update run (invalidate).
+        self._library_failed: tuple[FileKey, str] | None = None
         self._symbols: tuple[FileKey, list[str]] | None = None
         self._static: tuple[FileKey, bool] | None = None
         self._user_resource: tuple[FileKey, bool] | None = None
@@ -186,14 +206,23 @@ class SynthesisHook:
             self._library_dirs = {maa_key: directory}
         return directory / CORE_LIBRARY
 
-    def _check_library(self, library: Path, stock: bool = False) -> None:
+    def invalidate(self) -> None:
+        """After an update run: maa-cli or MaaCore may have changed where `maa dir library` failed before."""
+        self._library_dirs = {}
+        self._library_failed = None
+
+    def _missing(self, library: Path) -> list[str]:
+        """Every name of the three tables the library lacks, scanned once per path, mtime and size."""
         key = file_key(library)
         if key is None:
             raise HookUnavailable(f"{library} not found")
         if self._symbols is None or self._symbols[0] != key:
             self._symbols = (key, missing_symbols(library))
+        return self._symbols[1]
+
+    def _check_library(self, library: Path, stock: bool = False) -> None:
         needed = [*REQUIRED_SYMBOLS, *(STOCK_SYMBOLS if stock else ())]
-        missing = [name for name in self._symbols[1] if name in needed]
+        missing = [name for name in self._missing(library) if name in needed]
         if missing:
             raise HookUnavailable(f"the installed MaaCore no longer has {', '.join(missing)} of the material synthesis plugin, which the hook replaces; MaaCore changed, so the option is refused until the hook is updated")
 
@@ -251,6 +280,56 @@ class SynthesisHook:
         Raises HookUnavailable."""
         if not await self._prepare(stock=True):
             raise HookUnavailable("this maa-cli cannot load the web UI's task file (it has no resource.user_resource), which 库存合成 needs")
+
+    async def server_wait_env(self, env: dict[str, str]) -> tuple[dict[str, str], str | None]:
+        """The variables that switch the wait for the game's server on for one run (DESIGN 7.3): SERVER_WAIT_ENV and
+        LD_PRELOAD with the hook (unless the crafting parts put it there already). When it cannot be had: none, and why.
+        Never refuses a run."""
+        try:
+            await self._prepare_wait()
+        except HookUnavailable as exc:
+            return {}, exc.reason
+        except Exception as exc:
+            log.exception("server wait: unexpected error")
+            return {}, f"unexpected error: {exc}"
+        result = {SERVER_WAIT_ENV: "1"}
+        preload = env.get("LD_PRELOAD") or ""
+        if str(self.hook_path) not in preload.split(":"):
+            result["LD_PRELOAD"] = preload_value(preload, self.hook_path)
+        return result, None
+
+    async def _prepare_wait(self) -> None:
+        """The checks of the server wait, MaaCore's names before the build (a MaaCore without them needs none). Raises
+        HookUnavailable with the reason."""
+        if not sys.platform.startswith("linux"):
+            raise HookUnavailable("it needs Linux (LD_PRELOAD)")
+        machine = platform.machine()
+        if machine.lower() not in SERVER_WAIT_MACHINES:
+            raise HookUnavailable(f"it is written for MaaCore on x86-64, this machine is {machine or 'unknown'}")
+        maa = self.settings.resolve_maa()
+        maa_key = file_key(maa) if maa is not None else None
+        if maa is None or maa_key is None:
+            raise HookUnavailable(f"maa-cli not found ({self.settings.maa_bin})")
+        hook = self.hook_path
+        if any(char.isspace() or char == ":" for char in str(hook)):
+            raise HookUnavailable(f"the data directory path ({hook.parent}) has a space or colon, which LD_PRELOAD cannot take")
+        async with self._lock:
+            if self._library_failed is not None and self._library_failed[0] == maa_key:
+                raise HookUnavailable(self._library_failed[1])
+            try:
+                await asyncio.to_thread(self._check_maa, maa, maa_key)
+                try:
+                    library = await self._library(maa, maa_key)
+                except HookUnavailable as exc:
+                    self._library_failed = (maa_key, exc.reason)
+                    raise
+                missing = [name for name in await asyncio.to_thread(self._missing, library) if name in SERVER_WAIT_SYMBOLS]
+                if missing:
+                    raise HookUnavailable(f"the installed MaaCore has no {', '.join(missing)} (MaaCore changed)")
+                if needs_build(hook):
+                    await build_hook(self.settings.cc, hook)
+            except OSError as exc:
+                raise HookUnavailable(f"{exc.filename or 'a file'}: {exc.strerror or exc}") from exc
 
     async def _prepare(self, stock: bool) -> bool:
         """The build and the checks; whether maa-cli can load the hook's task file. Raises HookUnavailable."""

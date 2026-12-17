@@ -13,9 +13,9 @@
 #      systemd user service usually has a shorter PATH than a login shell.
 #   3. run `maa install` when MaaCore is not installed
 #   4. create local.env from local.env.example when missing
-#   5. build the material synthesis hook of 合成数量 and 库存合成 (native/synthesis_count.c, native/stock_craft.c) into
-#      data/lib with `$CC` or `cc`; without a compiler both are refused at run time and everything else works, so this
-#      step never fails the install
+#   5. build the preloaded hook of 合成数量, 库存合成 and the wait for the game's server (native/*.c) into data/lib
+#      with `$CC` or `cc`; without a compiler the first two are refused at run time and runs go without the wait, so
+#      this step never fails the install
 #   6. unless --no-service: install the user systemd unit, reload, enable and (re)start it
 set -euo pipefail
 
@@ -261,21 +261,22 @@ record_maa_path() {
 
 # Step 5 -------------------------------------------------------------------------
 
-# The preloaded hook behind 合成数量 (number to craft) of 缺口材料合成, built by the app's own build function.
-# Not an install error when it cannot be built: the app refuses only that option, and builds it again on demand.
+# The preloaded hook behind 合成数量 (number to craft) of 缺口材料合成, 库存合成 and the wait for the game's server, built by
+# the app's own build function. Not an install error when it cannot be built: the app refuses the crafting options, runs
+# go without the wait, and the app builds it again on demand.
 build_hook() {
     local data cc
     data=$(data_dir)
     cc=${CC:-$(local_env_value CC)}
     cc=${cc:-cc}
     if ! command -v "${cc%% *}" >/dev/null 2>&1; then
-        say "No C compiler ($cc): 合成数量 (number to craft) of 缺口材料合成 stays unavailable until one is installed; everything else works"
+        say "No C compiler ($cc): 合成数量 (number to craft) and 库存合成 stay unavailable, and runs go without the wait for the game's server, until one is installed; everything else works"
         return 0
     fi
     if (cd "$ROOT" && MAA_WEBUI_DATA="$data" CC="$cc" "$PYTHON" -m maa_webui.synthesis); then
         say "Built the 合成数量 hook"
     else
-        say "The 合成数量 hook was not built (see above); only that option is unavailable"
+        say "The 合成数量 hook was not built (see above); 合成数量 and 库存合成 are unavailable and runs go without the wait for the game's server"
     fi
 }
 

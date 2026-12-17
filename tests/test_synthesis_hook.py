@@ -18,7 +18,7 @@ from pathlib import Path
 
 from support import REPO_DIR, TESTS_DIR
 
-HOOK_SOURCES = (REPO_DIR / "native" / "synthesis_count.c", REPO_DIR / "native" / "stock_craft.c", REPO_DIR / "native" / "dual_chip.c")
+HOOK_SOURCES = (REPO_DIR / "native" / "synthesis_count.c", REPO_DIR / "native" / "stock_craft.c", REPO_DIR / "native" / "dual_chip.c", REPO_DIR / "native" / "server_wait.c")
 CC = shlex.split(os.environ.get("CC") or "cc")
 HAVE_CC = shutil.which(CC[0]) is not None
 STRICT = ["-Wall", "-Wextra", "-Werror"]

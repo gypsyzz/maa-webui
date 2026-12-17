@@ -137,6 +137,7 @@ class Controller:
             self._handshake = None
         if kind == "update":
             self.maa.invalidate()
+            self.synthesis.invalidate()
         if kind in DEVICE_RUN_KINDS and exit_code == 0:
             self.end_setup_hint()  # a run that ended well has reached the device
         if kind not in DEVICE_RUN_KINDS:
@@ -214,6 +215,10 @@ class Controller:
         # waits, but not the hook.
         readings = env is not None and env.get(READINGS_ENV) == "1"
         user_resource = readings or (crafts_in_workshop(run_doc["tasks"]) and await self.synthesis.loads_user_resource())
+        # The wait for the game's server (DESIGN 7.3), in every run of maa; when it cannot be had, the run starts without it.
+        env = dict(env) if env else self.settings.child_env()
+        wait_env, wait_off = await self.synthesis.server_wait_env(env)
+        env.update(wait_env)
         self._claim(kind, label, exclusive=False)
         device = self._run_device = self.device(config)
         self._run_exit = kind == "queue" and config["post_action"] == "exit_container" and device is not None
@@ -225,6 +230,8 @@ class Controller:
         except OSError as exc:
             self.runner.release(f"cannot write the maa-cli files: {exc}")
             raise ApiError(500, f"cannot write the maa-cli files: {exc}") from exc
+        if wait_off:
+            self.runner.log(f"the wait for the game's server is off for this run: {wait_off}", "warn")
         for warning in warnings or ():
             self.runner.log(warning, "warn")
         if note:
@@ -234,7 +241,7 @@ class Controller:
             self.runner.on_child_line.append(self._handshake.line)
         names = ", ".join(task_label(task) for task in run_doc["tasks"])
         self.runner.log(f"run ({kind}): {names}")
-        argv, env = render.run_argv(maa), env or self.settings.child_env()
+        argv = render.run_argv(maa)
         if device is not None:
             self.scheduler.cancel_container_stop()
         if device == "waydroid" or (device == "container" and config["container"]["start"]):

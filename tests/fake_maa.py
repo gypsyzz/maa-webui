@@ -6,7 +6,8 @@ Environment:
   FAKE_MAA_SLEEP   seconds between lines (default 0.05)
   FAKE_MAA_HOLD    seconds to keep running after the tasks (default 0)
   FAKE_MAA_MODE    `normal`, `ignore-term` (SIGTERM is ignored, so only SIGKILL ends it) or `fail` (exit code 1)
-  FAKE_MAA_RECORD  file to append one JSON line per call to: argv, the MAA_* environment and the rendered files
+  FAKE_MAA_RECORD  file to append one JSON line per call to: argv, the MAA_* environment and the rendered files; not
+                   for `dir library`, which the backend may ask before any run (DESIGN 7.3)
   FAKE_MAA_CORE_VERSION  MaaCore version printed by `version` (default v0.0.0-fake)
   FAKE_MAA_NO_SELF_UPDATE  when set, `self update` fails with exit code 1, like a maa-cli built without the self-updater
   FAKE_MAA_LIBRARY_DIR  printed by `dir library`; unset, `dir library` fails like a maa-cli without MaaCore
@@ -46,7 +47,7 @@ def read(path: Path) -> object:
 
 def record(args: list[str]) -> None:
     target = os.environ.get("FAKE_MAA_RECORD")
-    if not target:
+    if not target or args[:2] == ["dir", "library"]:
         return
     config_dir = Path(os.environ.get("MAA_CONFIG_DIR", "."))
     entry = {
@@ -56,6 +57,7 @@ def record(args: list[str]) -> None:
         "MAA_LOG": os.environ.get("MAA_LOG"),
         "LD_PRELOAD": os.environ.get("LD_PRELOAD"),
         "MAA_WEBUI_SYNTHESIS_COUNT": os.environ.get("MAA_WEBUI_SYNTHESIS_COUNT"),
+        "MAA_WEBUI_SERVER_WAIT": os.environ.get("MAA_WEBUI_SERVER_WAIT"),
         "pgid_is_own": os.getpgid(0) == os.getpid(),
     }
     if args[:1] == ["run"] and len(args) > 1:

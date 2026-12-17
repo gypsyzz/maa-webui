@@ -53,9 +53,10 @@
  *
  * Written against MaaCore v6.23.4 (clang, libc++). The web UI refuses the option when the installed
  * libMaaCore.so lacks one of the four count-mode names below (库存合成 also when it lacks verify or
- * recognize_material); a changed signature under the same name is not detected.
+ * recognize_material); a changed signature under the same name is not detected. Every run of the web UI preloads
+ * this object for server_wait.c: without COUNT_VARIABLE and 库存合成's variables each hook here only calls its original.
  *
- * Build: cc -shared -fPIC -O2 -Wall -Wextra -o synthesis_count.so synthesis_count.c stock_craft.c -ldl
+ * Build: cc -shared -fPIC -O2 -Wall -Wextra -o synthesis_count.so synthesis_count.c stock_craft.c dual_chip.c server_wait.c -ldl
  */
 
 #define _GNU_SOURCE
@@ -70,6 +71,8 @@
 #include "synthesis_hook.h"
 
 #define COUNT_VARIABLE "MAA_WEBUI_SYNTHESIS_COUNT"
+/* Set for a run with 库存合成 (stock_craft.c). */
+#define STOCK_PLANS_VARIABLE "MAA_WEBUI_STOCK_PLANS"
 /* Set by the web UI when it rendered native/synthesis_tasks.json into maa-cli's user resource for this run. */
 #define READINGS_VARIABLE "MAA_WEBUI_SYNTHESIS_READINGS"
 /* An operator's morale is at most 24; a reading above that is a misreading. */
@@ -246,7 +249,9 @@ static const char *position_name(int ingredient)
 
 const char *say_prefix = "synthesis count";
 
-void say(const char *level, const char *format, ...)
+static void say_line(const char *prefix, const char *level, const char *format, va_list args) __attribute__((format(printf, 3, 0)));
+
+static void say_line(const char *prefix, const char *level, const char *format, va_list args)
 {
     char line[700];
     time_t now = time(NULL);
@@ -258,13 +263,10 @@ void say(const char *level, const char *format, ...)
     if (used == 0) {
         used = (size_t)snprintf(line, sizeof line, "[0000-00-00 00:00:00 ");
     }
-    int written = snprintf(line + used, sizeof line - used, "%-5s] %s: ", level, say_prefix);
+    int written = snprintf(line + used, sizeof line - used, "%-5s] %s: ", level, prefix);
     if (written > 0 && (size_t)written < sizeof line - used) {
         used += (size_t)written;
-        va_list args;
-        va_start(args, format);
         written = vsnprintf(line + used, sizeof line - used, format, args);
-        va_end(args);
         used = written < 0 ? used : used + (size_t)written;
     }
     if (used > sizeof line - 2) {
@@ -275,6 +277,22 @@ void say(const char *level, const char *format, ...)
     if (write(STDERR_FILENO, line, used) < 0) {
         /* stderr is gone; nothing else to do */
     }
+}
+
+void say(const char *level, const char *format, ...)
+{
+    va_list args;
+    va_start(args, format);
+    say_line(say_prefix, level, format, args);
+    va_end(args);
+}
+
+void say_as(const char *prefix, const char *level, const char *format, ...)
+{
+    va_list args;
+    va_start(args, format);
+    say_line(prefix, level, format, args);
+    va_end(args);
 }
 
 static void depth_text(char *buffer, size_t size, int depth)
@@ -323,6 +341,12 @@ bool resolve(void)
     };
     dlclose(library); /* NOLOAD took a reference; maa-cli keeps its own */
     if (found[0] == NULL || found[1] == NULL || found[2] == NULL || found[3] == NULL) {
+        if (getenv(COUNT_VARIABLE) == NULL && getenv(STOCK_PLANS_VARIABLE) == NULL) {
+            /* No crafting in this process (the hook is preloaded for the server wait alone, server_wait.c): every hook
+               here then only calls its own original, which MaaCore has whenever it calls that name. */
+            core.ok = true;
+            return true;
+        }
         say("ERROR", "%s lacks a function this hook replaces (MaaCore changed); the hook stops the synthesis without crafting", CORE_LIBRARY);
         return false;
     }

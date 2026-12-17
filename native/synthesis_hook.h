@@ -1,10 +1,11 @@
 /*
- * Shared by the two parts of the preloaded hook for MaaCore's material synthesis plugin (DESIGN 7.1 and 7.2), built
+ * Shared by the parts of the preloaded hook for MaaCore's material synthesis plugin (DESIGN 7.1 and 7.2), built
  * into one shared object: synthesis_count.c (the originals, the exported replacements and the count logic that
- * crafts a number of units of the opened material) and stock_craft.c (库存合成: a plan of items from the web UI,
- * the navigation to each item's recipe and the stock kept while crafting).
+ * crafts a number of units of the opened material), stock_craft.c (库存合成: a plan of items from the web UI,
+ * the navigation to each item's recipe and the stock kept while crafting) and dual_chip.c. server_wait.c (DESIGN 7.3)
+ * is built into the same object and uses only the log lines from here.
  *
- * Build: cc -shared -fPIC -O2 -Wall -Wextra -o synthesis_count.so synthesis_count.c stock_craft.c -ldl
+ * Build: cc -shared -fPIC -O2 -Wall -Wextra -o synthesis_count.so synthesis_count.c stock_craft.c dual_chip.c server_wait.c -ldl
  */
 
 #ifndef MAA_WEBUI_SYNTHESIS_HOOK_H
@@ -67,6 +68,8 @@ HIDDEN bool optional_id(const struct optional_string *value, char *out, size_t s
 HIDDEN void say(const char *level, const char *format, ...) __attribute__((format(printf, 2, 3)));
 /* "synthesis count" for 合成数量, "stock crafting" while a 库存合成 run is under way. */
 HIDDEN extern const char *say_prefix;
+/* The same with a prefix of its own (server_wait.c, which runs beside the crafting parts). */
+HIDDEN void say_as(const char *prefix, const char *level, const char *format, ...) __attribute__((format(printf, 3, 4)));
 
 /* MaaCore's own functions, looked up in libMaaCore.so. */
 typedef int (*synthesize_fn)(void *self, int depth, void *material_stack, int *operation_budget, void *processing_task, bool *operator_selection_initialized);

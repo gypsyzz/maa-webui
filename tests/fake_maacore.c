@@ -49,7 +49,8 @@
  * InfrastProcessingTask::scan_material_synthesis_page does: stationed_in_production_facility (exported, through the
  * PLT) calls read_facility_number (exported, through the PLT) and skips any reading but '' and a dormitory; the
  * rest are the run's spares. labels=all reads every text of 0 to 5 characters of [BF0-9] instead. Built with
- * -DFAKE_NO_FACILITY_NUMBER it has no read_facility_number, as a MaaCore without the symbol.
+ * -DFAKE_NO_FACILITY_NUMBER it has no read_facility_number, as a MaaCore without the symbol; with
+ * -DFAKE_CHANGED_REPORT_RESULT its report_result has another mangled name, as a MaaCore that changed it.
  * Prints `facility_kept=` (the readings that came back non-empty), `facility_bad=` (that came back changed but not
  * empty) and `facility_reads=`.
  *
@@ -80,7 +81,12 @@
 #define NAME_SYNTHESIZE "_ZN4asst27MaterialSynthesisTaskPlugin19synthesize_materialEiRNSt3__113unordered_setINS1_12basic_stringIcNS1_11char_traitsIcEENS1_9allocatorIcEEEENS1_4hashIS8_EENS1_8equal_toIS8_EENS6_IS8_EEEERiRNS_21InfrastProcessingTaskERb"
 #define NAME_READ_NUMBER "_ZN4asst27MaterialSynthesisTaskPlugin11read_numberERKNSt3__112basic_stringIcNS1_11char_traitsIcEENS1_9allocatorIcEEEE"
 #define NAME_RUN_TASK "_ZN4asst27MaterialSynthesisTaskPlugin8run_taskERKNSt3__112basic_stringIcNS1_11char_traitsIcEENS1_9allocatorIcEEEEi"
+#ifdef FAKE_CHANGED_REPORT_RESULT
+/* A MaaCore whose report_result changed its parameters: the name the hook replaces is not there. */
+#define NAME_REPORT_RESULT "_ZN4asst27MaterialSynthesisTaskPlugin13report_resultENS0_6ResultEb"
+#else
 #define NAME_REPORT_RESULT "_ZN4asst27MaterialSynthesisTaskPlugin13report_resultENS0_6ResultE"
+#endif
 #define NAME_VERIFY "_ZNK4asst27MaterialSynthesisTaskPlugin6verifyENS_7AsstMsgERKN4json5valueE"
 #define NAME_RECOGNIZE "_ZN4asst27MaterialSynthesisTaskPlugin18recognize_materialEv"
 #define NAME_READ_FACILITY "_ZN4asst19InfrastAbstractTask20read_facility_numberERKNS_7infrast4OperE"
