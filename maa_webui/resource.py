@@ -1,5 +1,5 @@
-"""Read-only views of the installed MAA resource: task names, version.json, item names, the stages' main drops and the
-operators of battle_data.json.
+"""Read-only views of the installed MAA resource: task names, version.json, item names, the stages' main drops, the
+operators of battle_data.json and the longer waits generated from its tasks.
 
 Scans are cached and redone only when a file or directory under the scanned trees changes (mtime/size signature).
 """
@@ -14,6 +14,7 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
+from . import waits
 from .operators import operator_options
 from .util import read_json
 
@@ -92,6 +93,7 @@ class ResourceIndex:
         self._items: dict[str, _Cached] = {}
         self._stages = _Cached()
         self._operators = _Cached()
+        self._waits: dict[str, _Cached] = {}
 
     # Task names ------------------------------------------------------------
 
@@ -230,3 +232,14 @@ class ResourceIndex:
 
     async def operators(self) -> dict[str, Any]:
         return await asyncio.to_thread(self.operators_sync)
+
+    # Longer waits ------------------------------------------------------------------------------------------------
+
+    def waits_sync(self, client_type: str) -> bytes | None:
+        """The task file of the longer waits for the game's server (DESIGN 5) for the client type, None without one;
+        generated again when a task file of the resource changes."""
+        dirs = self._dirs()
+        layers = [*dirs, *waits.client_layers(dirs, client_type)]
+        folders = [layer / "tasks" for layer in layers]
+        files = [layer / "tasks.json" for layer in layers]
+        return self._waits.setdefault(client_type, _Cached()).get(lambda: _tree_signature(folders) + _file_signature(files), lambda: waits.task_file(dirs, client_type))

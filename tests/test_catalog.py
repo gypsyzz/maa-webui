@@ -4,6 +4,7 @@ import asyncio
 import os
 import time
 import unittest
+from pathlib import Path
 from typing import Any
 
 from support import TempDirMixin, make_catalog, make_fake_maa, make_resource, write_json
@@ -209,6 +210,20 @@ class ResourceTest(TempDirMixin, unittest.TestCase):
         self.assertEqual(index.version_sync()["activity"], "Newer")
         self.assertIn("Hotfix@Task", index.task_names_sync())
         self.assertIn("SS@Store@Begin", index.task_names_sync())
+
+    def test_tasks_changed_between_releases_come_last(self) -> None:
+        self.make_tmp()
+        base = make_resource(self.tmp / "maa" / "resource")
+        quick = self.tmp / "cache" / "resource"
+        settings = Settings(resource_dir=base, quick_resource_dir=quick)
+        self.assertEqual(settings.resource_dirs(), [base], "nothing fetched yet")
+        overlay = self.tmp / "maa" / "MaaResource" / "resource"
+        write_json(overlay / "version.json", {})
+        write_json(quick / "tasks" / "tasks.json", {"Quick@Task": {}})
+        self.assertEqual(settings.resource_dirs(), [base, overlay, quick])
+        self.assertIn("Quick@Task", ResourceIndex(settings.resource_dirs).task_names_sync())
+        for env, expected in (({"MAA_CACHE_DIR": "/c"}, "/c/resource"), ({"XDG_CACHE_HOME": "/x", "HOME": "/h"}, "/x/maa/resource"), ({"HOME": "/h"}, "/h/.cache/maa/resource")):
+            self.assertEqual(Settings.from_env(env).quick_resource_dir, Path(expected))
 
 
 if __name__ == "__main__":

@@ -18,7 +18,7 @@ FieldMap = Mapping[str, list[dict[str, Any]]]
 
 def render_profile(config: dict[str, Any], user_resource: bool = False, address: str | None = None) -> dict[str, Any]:
     """profiles/default.json: connection and instance_options copied over without empty strings and nulls; static_options is CPU or GPU OCR, never both.
-    `user_resource`: maa-cli also loads `<config dir>/resource` (the web UI's task file, DESIGN 7.1), for that run only.
+    `user_resource`: maa-cli also loads `<config dir>/resource` (the web UI's task files, DESIGN 5), for that run only.
     Preset Waydroid (DESIGN 9.5): maa-cli gets a plain adb device, preset ADB with `address` (the one in the settings, or
     the one the web UI found when that is empty) and the connection config `Waydroid` unless one is set, so maa-cli neither starts nor stops Waydroid."""
     profile: dict[str, Any] = {}
@@ -140,19 +140,21 @@ def render_single(config: dict[str, Any], entry: dict[str, Any], fields: FieldMa
     return {"client_type": config["client_type"], "tasks": _entries([entry], fields, runs, notes)}
 
 
-def write_run_files(paths: Paths, profile: dict[str, Any], run: dict[str, Any], synthesis_tasks: bytes | None = None) -> None:
-    """The profile and task file of a run; `synthesis_tasks` (DESIGN 7.1, 7.2) is written into maa-cli's user resource
-    for that run and removed for every other one. The plans of 库存合成 (7.2) of an earlier run are removed."""
+def write_run_files(paths: Paths, profile: dict[str, Any], run: dict[str, Any], synthesis_tasks: bytes | None = None, waits: bytes | None = None) -> None:
+    """The profile and task file of a run; `synthesis_tasks` (DESIGN 7.1, 7.2) and `waits` (5) are written into maa-cli's
+    user resource for that run, and a file a run does not get is removed. The plans of 库存合成 (7.2) of an earlier run
+    are removed."""
     paths.maa_state_dir.mkdir(parents=True, exist_ok=True)
     stock.clear_plans(paths.stock_plans_dir)
-    if synthesis_tasks is not None:
-        atomic_write_bytes(paths.synthesis_task_file, synthesis_tasks)
-    else:
-        with contextlib.suppress(FileNotFoundError):
-            paths.synthesis_task_file.unlink()
-        for directory in (paths.synthesis_task_file.parent, paths.user_resource_dir):
-            with contextlib.suppress(OSError):
-                directory.rmdir()  # only when empty
+    for target, content in ((paths.synthesis_task_file, synthesis_tasks), (paths.waits_task_file, waits)):
+        if content is not None:
+            atomic_write_bytes(target, content)
+        else:
+            with contextlib.suppress(FileNotFoundError):
+                target.unlink()
+    for directory in (paths.synthesis_task_file.parent, paths.user_resource_dir):
+        with contextlib.suppress(OSError):
+            directory.rmdir()  # only when empty
     atomic_write_json(paths.profile_json, profile)
     atomic_write_json(paths.run_json, run)
 

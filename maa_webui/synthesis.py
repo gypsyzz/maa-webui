@@ -1,6 +1,6 @@
 """合成数量 for 缺口材料合成 (DESIGN 7.1) and 库存合成 (7.2): the preloaded hook (native/synthesis_count.c and
 native/stock_craft.c, one shared object), its build, the check that the installed MaaCore still has the functions it
-replaces, and the environment of the run. Also which other runs get the task file for its longer waits (7.1).
+replaces, and the environment of the run.
 
 `python -m maa_webui.synthesis` builds the hook into the data directory (scripts/install.sh does that).
 """
@@ -31,12 +31,9 @@ HOOK_SOURCE = REPO_DIR / "native" / "synthesis_count.c"
 # Every file of the hook, the first the main one; the shared object is rebuilt when any of them is newer.
 HOOK_SOURCES: tuple[Path, ...] = (HOOK_SOURCE, REPO_DIR / "native" / "stock_craft.c", REPO_DIR / "native" / "dual_chip.c")
 HOOK_HEADER = REPO_DIR / "native" / "synthesis_hook.h"
-# The hook's own tasks (page readings, the 最少 button, a marker), loaded by maa-cli as user resource for such runs.
-# It also makes MaaCore wait longer after a tap that needs the game's server, so every run that can craft in the
-# workshop gets it, without the hook (crafts_in_workshop).
+# The hook's own tasks (page readings, the 最少 button, a marker, 库存合成's navigation), loaded by maa-cli as user
+# resource for such runs.
 TASK_FILE = REPO_DIR / "native" / "synthesis_tasks.json"
-# MaaCore's material synthesis tasks: a Custom task with one of them can craft (its entry task runs the plugin).
-SYNTHESIS_TASK_PREFIX = "MiniGame@MaterialSynthesis@"
 CORE_LIBRARY = "libMaaCore.so"
 BUILD_FLAGS = ("-shared", "-fPIC", "-O2", "-Wall", "-Wextra")
 BUILD_TIMEOUT = 120.0
@@ -216,8 +213,8 @@ class SynthesisHook:
         return self._user_resource[1]
 
     async def loads_user_resource(self) -> bool:
-        """Whether maa-cli loads a user resource, for a run that gets the task file without the hook (crafts_in_workshop).
-        False when maa-cli is not found: the run itself reports that."""
+        """Whether maa-cli loads a user resource, for the longer waits of every run (DESIGN 5). False when maa-cli is not
+        found: the run itself reports that."""
         maa = self.settings.resolve_maa()
         maa_key = file_key(maa) if maa is not None else None
         if maa is None or maa_key is None:
@@ -278,20 +275,6 @@ class SynthesisHook:
 def task_file() -> bytes:
     """The hook's task file as maa-cli's user resource gets it (DESIGN 7.1)."""
     return TASK_FILE.read_bytes()
-
-
-def crafts_in_workshop(entries: list[dict[str, Any]]) -> bool:
-    """Whether a rendered run can craft in the workshop, so that the task file's longer waits are worth loading (DESIGN
-    7.1): 干员培养 (OperProgress) or a Custom task with a material synthesis task (缺口材料合成 of 牛杂, a user's own,
-    库存合成's)."""
-    for entry in entries:
-        params = entry.get("params")
-        names = params.get("task_names") if isinstance(params, dict) else None
-        if entry.get("type") == "OperProgress":
-            return True
-        if entry.get("type") == "Custom" and isinstance(names, list) and any(isinstance(name, str) and name.startswith(SYNTHESIS_TASK_PREFIX) for name in names):
-            return True
-    return False
 
 
 def main() -> int:

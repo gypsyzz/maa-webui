@@ -54,6 +54,15 @@ def maa_cli_data_dir(env: Mapping[str, str]) -> Path:
     return home / ".local" / "share" / "maa"
 
 
+def maa_cli_cache_dir(env: Mapping[str, str]) -> Path:
+    """maa-cli's cache directory, the same way (MAA_CACHE_DIR, XDG_CACHE_HOME/maa, ~/.cache/maa)."""
+    if env.get("MAA_CACHE_DIR"):
+        return Path(env["MAA_CACHE_DIR"])
+    if env.get("XDG_CACHE_HOME"):
+        return Path(env["XDG_CACHE_HOME"]) / "maa"
+    return Path(env.get("HOME") or Path.home()) / ".cache" / "maa"
+
+
 @dataclass(frozen=True)
 class Paths:
     """Files and directories under the data directory."""
@@ -122,6 +131,11 @@ class Paths:
         return self.user_resource_dir / "tasks" / "maa_webui_synthesis.json"
 
     @property
+    def waits_task_file(self) -> Path:
+        """The longer waits for the game's server (DESIGN 5), generated for every run."""
+        return self.user_resource_dir / "tasks" / "maa_webui_waits.json"
+
+    @property
     def stock_plans_dir(self) -> Path:
         """The plans the backend writes for 库存合成 (DESIGN 7.2), cleared before every run."""
         return self.maa_config_dir / "stock-plans"
@@ -136,6 +150,9 @@ class Settings:
     adb_bin: str = "adb"
     allowed_hosts: tuple[str, ...] = ()
     resource_dir: Path = Path("resource")
+    # The tasks MAA's server changes between releases, which maa-cli fetches into its cache before a run and loads after
+    # the hot update. From from_env only; built in code (the tests) there are none.
+    quick_resource_dir: Path | None = None
     activity_url: str = DEFAULT_ACTIVITY_URL
     # The stage table's sources and the folder shared by the instances, for stage drops (DESIGN 6.4). from_env gives the
     # defaults; built in code (the tests) there are none, so nothing is fetched and nothing outside the data folder is used.
@@ -197,6 +214,7 @@ class Settings:
             adb_bin=env.get("MAA_WEBUI_ADB_BIN") or "adb",
             allowed_hosts=allowed,
             resource_dir=Path(resource).expanduser(),
+            quick_resource_dir=maa_cli_cache_dir(env) / "resource",
             activity_url=env.get("MAA_WEBUI_ACTIVITY_URL") or DEFAULT_ACTIVITY_URL,
             stage_table_urls=stage_table_urls_from(env.get("MAA_WEBUI_STAGE_TABLE_URLS")),
             shared_cache=shared_cache_from(env),
@@ -212,11 +230,14 @@ class Settings:
         return resolve_executable(self.maa_bin)
 
     def resource_dirs(self) -> list[Path]:
-        """The installed resource plus maa-cli's hot-update overlay (`<data>/MaaResource/resource`) when present."""
+        """The resource folders in the order maa-cli loads them: the installed one, its hot-update overlay
+        (`<data>/MaaResource/resource`) and the tasks changed between releases (quick_resource_dir), when present."""
         dirs = [self.resource_dir]
         overlay = self.resource_dir.parent / "MaaResource" / "resource"
         if overlay.is_dir() and overlay.resolve() != self.resource_dir.resolve():
             dirs.append(overlay)
+        if self.quick_resource_dir is not None and self.quick_resource_dir.is_dir():
+            dirs.append(self.quick_resource_dir)
         return dirs
 
     def child_env(self) -> dict[str, str]:

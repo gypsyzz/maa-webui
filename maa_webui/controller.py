@@ -26,7 +26,7 @@ from .settings import Settings
 from .stagedrops import StageDrops
 from .stages import StageSource
 from .store import Store
-from .synthesis import READINGS_ENV, HookUnavailable, SynthesisHook, crafts_in_workshop, synthesis_count, task_file
+from .synthesis import READINGS_ENV, HookUnavailable, SynthesisHook, synthesis_count, task_file
 from .touch import input_words
 from .updates import MaaInfo, update_argvs
 from .util import ApiError, ValidationError, atomic_write_json, iso
@@ -209,17 +209,19 @@ class Controller:
 
     async def _start_maa_run(self, kind: str, label: str, config: dict[str, Any], run_doc: dict[str, Any], note: str | None = None, env: dict[str, str] | None = None, warnings: list[str] | None = None, prepared: StockPrepared | None = None) -> dict[str, Any]:
         maa = self._maa()
-        # The 合成数量 page readings (DESIGN 7.1) and the tasks of 库存合成 (7.2): maa-cli's user resource and its
-        # profile key, for that run only. Any other run that can craft in the workshop gets the file too, for its longer
-        # waits, but not the hook.
+        # maa-cli's user resource and its profile key, for that run only: the longer waits for the game's server (DESIGN
+        # 5) in every run, and the hook's tasks, the 合成数量 page readings (7.1) and 库存合成's (7.2), in a run with the hook.
         readings = env is not None and env.get(READINGS_ENV) == "1"
-        user_resource = readings or (crafts_in_workshop(run_doc["tasks"]) and await self.synthesis.loads_user_resource())
+        loads = readings or await self.synthesis.loads_user_resource()
         self._claim(kind, label, exclusive=False)
         device = self._run_device = self.device(config)
         self._run_exit = kind == "queue" and config["post_action"] == "exit_container" and device is not None
+        # Read while the installation lock is held, so no update changes the resource meanwhile.
+        waits = await self._waits(config["client_type"]) if loads else None
+        user_resource = readings or waits is not None
         try:
-            synthesis_tasks = (prepared.task_file if prepared is not None else await asyncio.to_thread(task_file)) if user_resource else None
-            await asyncio.to_thread(render.write_run_files, self.paths, render.render_profile(config, user_resource=user_resource), run_doc, synthesis_tasks)
+            synthesis_tasks = (prepared.task_file if prepared is not None else await asyncio.to_thread(task_file)) if readings else None
+            await asyncio.to_thread(render.write_run_files, self.paths, render.render_profile(config, user_resource=user_resource), run_doc, synthesis_tasks, waits)
             if prepared is not None:
                 self.paths.stock_plans_dir.mkdir(parents=True, exist_ok=True)
         except OSError as exc:
@@ -244,6 +246,14 @@ class Controller:
             return self.runner.run_obj()
         await self.runner.launch(argv, env=env, cwd=self.paths.data)
         return self.runner.run_obj()
+
+    async def _waits(self, client_type: str) -> bytes | None:
+        """The longer waits' task file (DESIGN 5); None on any problem, and the run starts without it."""
+        try:
+            return await asyncio.to_thread(self.resource.waits_sync, client_type)
+        except Exception:
+            log.exception("cannot generate the longer waits for the game's server; the run starts without them")
+            return None
 
     async def _prepare_and_launch(self, device: str, config: dict[str, Any], argv: list[str], env: dict[str, str], user_resource: bool) -> None:
         """Start the device's container (DESIGN 9.2) or Waydroid (9.5) and wait for Android, then maa. The installation
