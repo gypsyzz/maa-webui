@@ -88,6 +88,7 @@ const ICONS = {
   grip: ["M9 6h.01", "M15 6h.01", "M9 12h.01", "M15 12h.01", "M9 18h.01", "M15 18h.01"],
   refresh: ["M21 12a9 9 0 1 1-2.6-6.4", "M21 3v6h-6"],
   play: ["M7 4l13 8-13 8z"],
+  back: ["M17 4L4 12l13 8z"], // Android's back key
   stop: ["M6 6h12v12H6z"],
   check: ["M5 12l5 5 9-10"],
   x: ["M6 6l12 12", "M18 6L6 18"],

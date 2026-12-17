@@ -55,7 +55,7 @@ export class ShotPanel {
       this.renderTouch();
     });
     this.viewOnlyLabel = h("label", {class: "check check-small", htmlFor: viewOnlyId, hidden: true}, this.viewOnlyBox, h("span", {i18n: "shot.view_only"}));
-    this.backButton = h("button", {type: "button", class: "btn btn-small shot-back", hidden: true, i18nTitle: "shot.back_title", on: {click: () => this.back()}}, h("span", {i18n: "shot.back"}));
+    this.backButton = h("button", {type: "button", class: "btn btn-small shot-back", hidden: true, i18nTitle: "shot.back_title", on: {click: () => this.back()}}, icon("back", 12), h("span", {i18n: "shot.back"}));
     this.image = h("img", {class: "shot-image", alt: "", hidden: true, draggable: false});
     this.mark = h("span", {class: "shot-mark", hidden: true});
     // Shown in the picture's place while the device's container is off: a black screen of the same size.

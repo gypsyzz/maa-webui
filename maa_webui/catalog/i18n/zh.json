@@ -198,7 +198,7 @@
   "settings.ui.theme.light": "浅色",
   "settings.ui.theme.dark": "深色",
   "shot.view_only": "仅查看",
-  "shot.back": "返回",
+  "shot.back": "返回键",
   "shot.back_title": "向设备发送返回键",
   "shot.hint_running": "任务运行中，点击截图不会发送到设备。",
   "shot.hint_stale": "截图已过期，已重新截图；请在新截图上再点一次。",

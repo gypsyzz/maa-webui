@@ -198,7 +198,7 @@
   "settings.ui.theme.light": "Light",
   "settings.ui.theme.dark": "Dark",
   "shot.view_only": "View only",
-  "shot.back": "Back",
+  "shot.back": "Back key",
   "shot.back_title": "Send the back key to the device",
   "shot.hint_running": "A task is running; clicks on the picture are not sent to the device.",
   "shot.hint_stale": "The picture was old and has been refreshed; tap again on the new one.",
