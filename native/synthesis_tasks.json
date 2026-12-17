@@ -145,6 +145,27 @@
     "postDelay": 2500,
     "next": []
   },
+  "MaaWebuiStockNoOperator": {
+    "doc": "库存合成: the empty operator slot of a recipe page (the template and roi of MiniGame@MaterialSynthesis@NoOperator, without its tap): about 0.95 on an empty slot, 0.16 with an operator",
+    "template": "ProcessingNoOperator.png",
+    "roi": [7, 233, 231, 248]
+  },
+  "MaaWebuiStockStationedInfo": {
+    "doc": "库存合成: 进驻信息 at the left of the workshop's facility view; it opens the panel of the stationed operators on the right, and closes it when it is open",
+    "algorithm": "JustReturn",
+    "action": "ClickRect",
+    "specificRect": [48, 270, 40, 40],
+    "postDelay": 1500,
+    "next": []
+  },
+  "MaaWebuiStockClearRoom": {
+    "doc": "库存合成: 清空 at the top of the open panel: no confirmation, then a short server request (1 to 3 s). With the panel closed the top bar's 龙门币 count is there, so it is tapped only right after 进驻信息 in the workshop's view",
+    "algorithm": "JustReturn",
+    "action": "ClickRect",
+    "specificRect": [1178, 21, 40, 20],
+    "postDelay": 3500,
+    "next": []
+  },
   "MaaWebuiStockOpenList": {
     "doc": "库存合成: the centre hexagon of a recipe page opens the list of recipes, always on 基建材料",
     "algorithm": "JustReturn",

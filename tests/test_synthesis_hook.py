@@ -136,6 +136,11 @@ class SynthesisHookTest(unittest.TestCase):
 
     # The user's case and the game's own markers ------------------------------------------------------------------
 
+    def test_the_operator_stays_in_count_mode(self) -> None:
+        # Only 库存合成 takes the workshop's operator out at its end (DESIGN 7.2).
+        outcome = self.play(*USER_PAGE, count="7", readings=True)
+        self.assertEqual((outcome.values["stationed"], [name for name in outcome.calls if name.startswith("MaaWebuiStock")]), ("1", []))
+
     def test_user_page_crafts_seven_with_two_units_of_the_top_ingredient(self) -> None:
         outcome = self.play(*USER_PAGE, count="7")
         self.assertEqual(outcome.reported, 0)

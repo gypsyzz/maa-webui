@@ -19,6 +19,9 @@
  *   - every craft seen through at any depth changes the stock: the item + n, each ingredient - n * its amount;
  *   - an item that completes, or whose ingredients run short, is followed by the next; no workshop operator with full
  *     morale ends the plan as planned; a page that is not recognised (twice in a row) ends it as failed; Stop ends it;
+ *   - after the workshop's items (any end but Stop; not when none was below its target, not in dry mode) the operator
+ *     is taken out of the workshop, whatever their morale (vacate_workshop): the game's 干员休整, which the base shift
+ *     presses, moves only operators who are not in a work facility. It never changes the plan's result;
  *   - then the dual chips (kind dualchip) in a factory (dual_chip.c), also after the planned end for lack of workshop
  *     operators, never after a failed end or Stop.
  * After Stop every original run_task answers true without acting; each loop here asks a task that can never match
@@ -70,6 +73,10 @@
 #define SWIPES_MAX 16
 /* Items in a row whose page was not recognised before the plan ends as failed. */
 #define NAVIGATION_FAILURES_MAX 2
+/* Tries of 清空 when the workshop's operator is taken out at the end (a tap can be lost), and taps of the bottom left
+   button to get from the facility view back to a recipe page (the first one only closes the panel). */
+#define CLEAR_TRIES 3
+#define RETURN_TAPS 3
 #define CATALYST_ID "32001"
 #define CHIP_CLASSES_MAX 8
 
@@ -85,6 +92,9 @@
 #define TASK_BASE_SWIPE "MaaWebuiStockBaseSwipe"
 #define TASK_PROCESSING_TILE "MaaWebuiStockProcessingTile"
 #define TASK_PROCESS_BUTTON "MaaWebuiStockProcessButton"
+#define TASK_NO_OPERATOR "MaaWebuiStockNoOperator"
+#define TASK_STATIONED_INFO "MaaWebuiStockStationedInfo"
+#define TASK_CLEAR_ROOM "MaaWebuiStockClearRoom"
 #define TASK_OPEN_LIST "MaaWebuiStockOpenList"
 #define TASK_CATEGORY_TOP "MaaWebuiStockCategoryBase"
 #define TASK_CATEGORY_ELITE "MaaWebuiStockCategoryElite"
@@ -768,6 +778,68 @@ static enum open_outcome open_item(void *self, const struct item *item, bool fro
     return OPEN_DONE;
 }
 
+enum vacate_outcome {
+    VACATE_EMPTY,     /* the slot was empty already: no 清空 */
+    VACATE_TAKEN_OUT,
+    VACATE_FAILED,
+    VACATE_STOPPED,
+};
+
+/* One try of 清空 from a recipe page: the back arrow to the facility view, 进驻信息 opens the panel on the right, 清空
+   empties the room, then the bottom left button until a recipe page shows: with the panel open its first tap only
+   closes the panel. True when it ends on a recipe page, which also means the panel is closed. */
+static bool clear_room(void *self)
+{
+    core_task(self, TASK_BACK, 0);
+    if (stopped(self) || !facility_view(self)) {
+        return false;
+    }
+    core_task(self, TASK_STATIONED_INFO, 0);
+    /* With the panel closed, 清空's place is the top bar's 龙门币 count: tapped only in the workshop's view (its title
+       still matches with the panel open) right after 进驻信息. */
+    if (stopped(self) || !facility_view(self)) {
+        return false;
+    }
+    core_task(self, TASK_CLEAR_ROOM, 0);
+    for (int tap = 0; tap < RETURN_TAPS && !stopped(self) && facility_view(self); ++tap) {
+        core_task(self, TASK_PROCESS_BUTTON, 0);
+        if (core_task(self, TASK_RECIPE_PAGE, 2)) {
+            return true;
+        }
+    }
+    return false;
+}
+
+/* Takes the operator out of the workshop when its crafting is over, whatever their morale: the game's 干员休整, which
+   the base shift presses, moves only operators who are not in a work facility, so a tired one would stay there for
+   good once every item is at its target. The recipe page's operator slot tells (MaaCore's template for an empty slot,
+   no text). Each try starts from a recipe page, which also proves the panel closed: the game remembers it open when
+   the room is left, and enter_workshop's one tap on the bottom left button would then only close it. `why` says what
+   failed. */
+static enum vacate_outcome vacate_workshop(void *self, bool from_scratch, char *why, size_t why_size)
+{
+    for (int tries = 0;; ++tries) {
+        if (stopped(self)) {
+            return VACATE_STOPPED;
+        }
+        if (!enter_workshop(self, from_scratch)) {
+            snprintf(why, why_size, "the workshop's recipe page was not reached");
+            return stopped(self) ? VACATE_STOPPED : VACATE_FAILED;
+        }
+        if (core_task(self, TASK_NO_OPERATOR, 1)) {
+            if (stopped(self)) {
+                return VACATE_STOPPED;
+            }
+            return tries == 0 ? VACATE_EMPTY : VACATE_TAKEN_OUT;
+        }
+        if (tries == CLEAR_TRIES) {
+            snprintf(why, why_size, "the operator slot was not empty after %d tries of 清空", CLEAR_TRIES);
+            return stopped(self) ? VACATE_STOPPED : VACATE_FAILED;
+        }
+        from_scratch = !clear_room(self);
+    }
+}
+
 /* The plan's steps ------------------------------------------------------------------------------------------------- */
 
 enum plan_end {
@@ -820,7 +892,8 @@ static enum plan_end dry_workshop(void *self)
     return END_DONE;
 }
 
-static enum plan_end run_workshop(void *self, const struct workshop_args *args, int *reached, int *below)
+/* `from_scratch` tells at the end whether the next step must start from the base view (the last item failed). */
+static enum plan_end run_workshop(void *self, const struct workshop_args *args, int *reached, int *below, bool *from_scratch_out)
 {
     int budget_full = *args->operation_budget;
     int failures = 0;
@@ -889,6 +962,7 @@ static enum plan_end run_workshop(void *self, const struct workshop_args *args, 
             break;
         }
     }
+    *from_scratch_out = from_scratch;
     return END_DONE;
 }
 
@@ -986,7 +1060,8 @@ static int run_plan(void *self, const struct workshop_args *args)
     if (pending > 0) {
         int reached = 0;
         int below = 0;
-        enum plan_end end = run_workshop(self, args, &reached, &below);
+        bool from_scratch = false;
+        enum plan_end end = run_workshop(self, args, &reached, &below, &from_scratch);
         switch (end) {
         case END_DONE:
             say("INFO", "done: %d of %d items below their target reached it", reached, below);
@@ -996,10 +1071,29 @@ static int run_plan(void *self, const struct workshop_args *args)
             break;
         case END_FAILED:
             say("WARN", "stopped: %d of %d items below their target reached it; the workshop's pages were not recognised twice in a row", reached, below);
-            return RESULT_NAVIGATION_FAILED;
+            from_scratch = true;
+            break;
         case END_CANCELLED:
             say("WARN", "cancelled: %d of %d items below their target reached it", reached, below);
             return RESULT_CANCELLED;
+        }
+        /* Whatever the end (but Stop), the operator leaves the workshop, so the base shift can send them to rest; this
+           never changes the run's result. Before the dual chips, which start from the base view. */
+        char why[160] = "";
+        switch (vacate_workshop(self, from_scratch, why, sizeof why)) {
+        case VACATE_EMPTY:
+            break;
+        case VACATE_TAKEN_OUT:
+            say("INFO", "the operator was taken out of the workshop, so the next base shift can send them to a dormitory");
+            break;
+        case VACATE_FAILED:
+            say("WARN", "could not make sure that no operator is left in the workshop (%s); one left there is not sent to a dormitory by the base shift", why);
+            break;
+        case VACATE_STOPPED:
+            return RESULT_CANCELLED;
+        }
+        if (end == END_FAILED) {
+            return RESULT_NAVIGATION_FAILED;
         }
     } else if (workshop_wants > 0) {
         say("INFO", "nothing to craft in the workshop: all %d items are at or above their target", workshop_wants);

@@ -39,6 +39,11 @@
  * late_reward (N: the Nth craft's 获得物资 screen comes after MaaCore stopped looking and stays open),
  * misread_<M> (M's recipe page is recognised as the next material), stop_at (<task>:<n>: Stop while that task is asked
  * for the n-th time; it answers true like everything after Stop).
+ * The workshop's facility view has the panel of 进驻信息 (its tap opens it, or closes it when open; the game remembers it
+ * open when the room is left): 清空 there takes the operator out, whatever their morale; with the panel open the bottom
+ * left button's first tap only closes it. panel (1: open at the start), info_lost, clear_lost and button_lost (that
+ * many taps of 进驻信息, 清空 or the bottom left button in that view the game does not take); taps at 进驻信息's or 清空's
+ * place anywhere else are counted (`stray=`).
  *
  * Arguments, `key=value`: required (default 3, -1 for none shown); sub (shortage or badge); arrow (0: no return
  * arrow on entered recipes); T, A, B, C, A1, A2, X (stock: default 0 for T, 1000 for the rest); need_<M> (units of
@@ -211,6 +216,13 @@ static struct {
     int label_hidden;          /* looks for the 产品 label that miss after each 收取 */
     int label_misses;
     int changes;
+    bool panel_open;           /* the workshop's 进驻信息 panel, remembered when the room is left */
+    int info_lost;
+    int clear_lost;
+    int button_lost;
+    int cleared;
+    int stray_info;            /* taps at 进驻信息's place outside the workshop's facility view */
+    int stray_clear;           /* taps at 清空's place without the panel open there (the top bar's 龙门币 count) */
     char stop_name[64];
     int stop_count;
     char visits[8192];
@@ -385,7 +397,7 @@ static void account(const char *name, bool hit, int looks)
 
 static bool just_return(const char *name)
 {
-    static const char *const names[] = {"MaaWebuiSynthesisLoaded", "MaaWebuiSynthesisFewest", "MaaWebuiStock@InfrastBegin", "MaaWebuiStockBaseSwipe", "MaaWebuiStockProcessButton", "MaaWebuiStockOpenList", "MaaWebuiStockCategoryBase", "MaaWebuiStockCategoryElite", "MaaWebuiStockCategorySkill", "MaaWebuiStockListSwipe", "MaaWebuiStockBaseSwipeLeft", "MaaWebuiStockChipCancel", "MaaWebuiStockMfgCollect"};
+    static const char *const names[] = {"MaaWebuiSynthesisLoaded", "MaaWebuiSynthesisFewest", "MaaWebuiStock@InfrastBegin", "MaaWebuiStockBaseSwipe", "MaaWebuiStockProcessButton", "MaaWebuiStockOpenList", "MaaWebuiStockCategoryBase", "MaaWebuiStockCategoryElite", "MaaWebuiStockCategorySkill", "MaaWebuiStockListSwipe", "MaaWebuiStockBaseSwipeLeft", "MaaWebuiStockChipCancel", "MaaWebuiStockMfgCollect", "MaaWebuiStockStationedInfo", "MaaWebuiStockClearRoom"};
     for (size_t index = 0; index < sizeof names / sizeof names[0]; ++index) {
         if (strcmp(name, names[index]) == 0) {
             return true;
@@ -603,10 +615,38 @@ static int navigation_task(const char *name)
             visit(SCREEN_MFG_PAGE);
             page.popup = PRODUCT_NONE;
         }
-        if (page.screen == SCREEN_FACILITY) {
+        if (page.screen == SCREEN_FACILITY && page.button_lost > 0) {
+            --page.button_lost;
+        } else if (page.screen == SCREEN_FACILITY && page.panel_open) {
+            page.panel_open = false; /* the first tap only closes the panel */
+        } else if (page.screen == SCREEN_FACILITY) {
             visit(SCREEN_RECIPE);
             page.depth = 0;
             page.pages[0] = -1;
+        }
+        return true;
+    }
+    if (strcmp(name, "MaaWebuiStockNoOperator") == 0) {
+        return page.screen == SCREEN_RECIPE && !page.stationed;
+    }
+    if (strcmp(name, "MaaWebuiStockStationedInfo") == 0) {
+        if (page.screen != SCREEN_FACILITY) {
+            ++page.stray_info;
+        } else if (page.info_lost > 0) {
+            --page.info_lost;
+        } else {
+            page.panel_open = !page.panel_open;
+        }
+        return true;
+    }
+    if (strcmp(name, "MaaWebuiStockClearRoom") == 0) {
+        if (page.screen != SCREEN_FACILITY || !page.panel_open) {
+            ++page.stray_clear;
+        } else if (page.clear_lost > 0) {
+            --page.clear_lost;
+        } else {
+            page.stationed = false; /* whatever the morale; no confirmation */
+            ++page.cleared;
         }
         return true;
     }
@@ -1148,6 +1188,14 @@ static void configure(int argc, char **argv)
                     known = true;
                 }
             }
+        } else if (strcmp(key, "panel") == 0) {
+            page.panel_open = number != 0;
+        } else if (strcmp(key, "info_lost") == 0) {
+            page.info_lost = number;
+        } else if (strcmp(key, "clear_lost") == 0) {
+            page.clear_lost = number;
+        } else if (strcmp(key, "button_lost") == 0) {
+            page.button_lost = number;
         } else if (strcmp(key, "tile_hidden") == 0) {
             page.tile_hidden = number;
         } else if (strcmp(key, "goods") == 0) {
@@ -1313,6 +1361,10 @@ int fake_run(int argc, char **argv)
     printf("product=%s\n", product_keys[page.product]);
     printf("changes=%d\n", page.changes);
     printf("collected=%d\n", page.collected);
+    printf("panel=%s\n", page.panel_open ? "open" : "closed");
+    printf("stationed=%d\n", page.stationed ? 1 : 0);
+    printf("cleared=%d\n", page.cleared);
+    printf("stray=%d,%d\n", page.stray_info, page.stray_clear);
     printf("made=");
     for (int role = 0; role < ROLES; ++role) {
         if (page.made[role] > 0) {

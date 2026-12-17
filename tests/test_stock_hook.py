@@ -24,6 +24,8 @@ NAMES = {"T": "金色T", "A": "紫色A", "B": "材料B", "C": "材料C", "A1": "
 KINDS = {"T": "gold", "A": "purple"}
 RECIPES = {"T": ("A", "B", "C"), "A": ("A1", "A2"), "A1": ("X",)}
 PREFIX = "stock crafting: "
+TAKEN_OUT = "the operator was taken out of the workshop, so the next base shift can send them to a dormitory"
+NOT_SURE = "could not make sure that no operator is left in the workshop ({}); one left there is not sent to a dormitory by the base shift"
 
 
 # 双芯片: the classes as the fake's chip list has them (MaaCore's role names), each dual chip and its 芯片组.
@@ -118,7 +120,7 @@ class StockHookTest(unittest.TestCase):
         self.assertEqual(lines[0], "asking for plan 1")
         self.assertIn("金色T [90001]: 0 of 3, crafting 3", lines)
         self.assertIn("金色T [90001]: reached 3 (crafted 3)", lines)
-        self.assertEqual(lines[-1], "done: 1 of 1 items below their target reached it")
+        self.assertEqual(lines[-2:], ["done: 1 of 1 items below their target reached it", TAKEN_OUT])
         self.assertEqual(outcome.material("T"), (3, 0, 3))
         self.assertEqual((outcome.reported, self.results(outcome)), (0, [0]))
         self.assertEqual(self.visits(outcome)[:4], ["base", "facility", "recipe", "list"], "from the main menu: the base view, the workshop, a recipe page, the list")
@@ -130,7 +132,7 @@ class StockHookTest(unittest.TestCase):
         lines = self.stock_lines(outcome)
         self.assertIn("紫色A [90002]: 997 of 1000, crafting 3", lines)
         self.assertEqual(outcome.material("A"), (1000, 3, 3))
-        self.assertEqual(lines[-1], "done: 2 of 2 items below their target reached it")
+        self.assertEqual(lines[-2:], ["done: 2 of 2 items below their target reached it", TAKEN_OUT])
 
     def test_stock_follows_crafts_at_depth_1(self) -> None:
         # T needs one A a unit and A is at 0: each unit of T crafts one A on the way, which T then uses.
@@ -203,7 +205,7 @@ class StockHookTest(unittest.TestCase):
         lines = self.stock_lines(outcome)
         self.assertIn("金色T [90001]: crafted 0 of 3; an ingredient is short and the game does not offer to craft it; on to the next item", lines)
         self.assertIn("紫色A [90002]: reached 1001 (crafted 1)", lines)
-        self.assertEqual((outcome.reported, lines[-1]), (0, "done: 1 of 2 items below their target reached it"))
+        self.assertEqual((outcome.reported, lines[-2:]), (0, ["done: 1 of 2 items below their target reached it", TAKEN_OUT]))
 
     def test_item_not_in_the_list(self) -> None:
         outcome = self.play("queue=c", "list_T=0", plans={1: plan_text({"T": 0, "A": 1000}, [("T", 3), ("A", 1001)])})
@@ -233,7 +235,7 @@ class StockHookTest(unittest.TestCase):
 
     def test_base_view_never_reached(self) -> None:
         outcome = self.play("queue=c", "screen=home", "base_fails=1", plans={1: plan_text({"T": 0, "A": 0}, [("T", 1), ("A", 1)])})
-        self.assertEqual(self.stock_lines(outcome)[-1], "stopped: 0 of 2 items below their target reached it; the workshop's pages were not recognised twice in a row")
+        self.assertEqual(self.stock_lines(outcome)[-2:], ["stopped: 0 of 2 items below their target reached it; the workshop's pages were not recognised twice in a row", NOT_SURE.format("the workshop's recipe page was not reached")])
         self.assertEqual((outcome.reported, outcome.units), (4, []))
 
     def test_a_reward_screen_left_open_is_closed(self) -> None:
@@ -243,7 +245,7 @@ class StockHookTest(unittest.TestCase):
         self.assertEqual(after[:6], ["reward", "recipe", "facility", "base", "facility", "recipe"], "closed, then out to the base and in again")
         lines = self.stock_lines(outcome)
         self.assertTrue(any("T [" in line and "the next item starts from the base" in line for line in lines), lines)
-        self.assertEqual(lines[-1], "done: 1 of 2 items below their target reached it")
+        self.assertEqual(lines[-2:], ["done: 1 of 2 items below their target reached it", TAKEN_OUT])
 
     def test_stop_at_each_stage(self) -> None:
         stages = [
@@ -279,6 +281,107 @@ class StockHookTest(unittest.TestCase):
         outcome = self.play("queue=c", "stop_at=MaaWebuiStockNever:2", waits="0,5000")
         self.assertEqual((outcome.result, outcome.reported, self.visits(outcome)), (5, None, []))
 
+    # The operator taken out at the end -----------------------------------------------------------------------------
+
+    def assert_panel_left_closed(self, outcome: Outcome) -> None:
+        self.assertEqual((outcome.values["panel"], outcome.values["stray"]), ("closed", "0,0"), "the panel closed again; no tap at 清空's or 进驻信息's place elsewhere")
+
+    def test_operator_taken_out_after_the_items(self) -> None:
+        outcome = self.play("queue=c", plans={1: plan_text({"T": 0}, [("T", 3)])})
+        self.assertEqual(self.stock_lines(outcome)[-2:], ["done: 1 of 1 items below their target reached it", TAKEN_OUT])
+        self.assertEqual((outcome.values["stationed"], outcome.number("cleared"), outcome.reported, self.results(outcome)), ("0", 1, 0, [0]))
+        self.assertEqual(self.visits(outcome)[-2:], ["facility", "recipe"], "out to the facility view and back to a recipe page")
+        self.assertEqual((outcome.calls["MaaWebuiStockStationedInfo"][0], outcome.calls["MaaWebuiStockClearRoom"][0]), (1, 1))
+        self.assert_panel_left_closed(outcome)
+
+    def test_operator_taken_out_when_no_rested_one_is_left(self) -> None:
+        # One spare with 2 morale crafts 2 of 5; it stays in the workshop at 0 morale.
+        outcome = self.play("queue=c", "spares=1", "per=2", plans={1: plan_text({"T": 0}, [("T", 5)])})
+        lines = self.stock_lines(outcome)
+        self.assertEqual(lines[-2:], ["stopped: 0 of 1 items below their target reached it; no workshop operator with full morale is left", TAKEN_OUT])
+        self.assertEqual((outcome.material("T"), outcome.values["stationed"], outcome.reported), ((2, 0, 2), "0", 0))
+        self.assert_panel_left_closed(outcome)
+
+    def test_an_empty_slot_is_left_alone(self) -> None:
+        outcome = self.play("queue=c", "spares=0", plans={1: plan_text({"T": 0}, [("T", 3)])})
+        self.assertEqual(self.stock_lines(outcome)[-1], "stopped: 0 of 1 items below their target reached it; no workshop operator with full morale is left")
+        self.assertEqual(outcome.calls["MaaWebuiStockNoOperator"], (1, 1, 1), "one look at the slot")
+        self.assertNotIn("MaaWebuiStockStationedInfo", outcome.calls)
+        self.assertNotIn("MaaWebuiStockClearRoom", outcome.calls)
+
+    def test_a_lost_tap_is_tried_again(self) -> None:
+        lost = self.play("queue=c", "clear_lost=1", plans={1: plan_text({"T": 0}, [("T", 1)])})
+        self.assertEqual(self.stock_lines(lost)[-1], TAKEN_OUT)
+        self.assertEqual((lost.calls["MaaWebuiStockClearRoom"][0], lost.number("cleared"), lost.values["stationed"]), (2, 1, "0"))
+        self.assert_panel_left_closed(lost)
+        # 进驻信息 not taken: the panel stays closed, so that one 清空 hits the top bar's 龙门币 count, then the next try works.
+        info = self.play("queue=c", "info_lost=1", plans={1: plan_text({"T": 0}, [("T", 1)])})
+        self.assertEqual((self.stock_lines(info)[-1], info.values["stationed"], info.values["panel"], info.values["stray"]), (TAKEN_OUT, "0", "closed", "0,1"))
+
+    def test_never_taken_out(self) -> None:
+        outcome = self.play("queue=c", "clear_lost=9", plans={1: plan_text({"T": 0}, [("T", 1)])})
+        lines = self.stock_lines(outcome)
+        self.assertEqual(lines[-2:], ["done: 1 of 1 items below their target reached it", NOT_SURE.format("the operator slot was not empty after 3 tries of 清空")])
+        self.assertEqual((outcome.reported, self.results(outcome)), (0, [0]), "the run's result does not change")
+        self.assertEqual((outcome.calls["MaaWebuiStockClearRoom"][0], outcome.values["stationed"], outcome.values["screen"]), (3, "1", "recipe"))
+        self.assert_panel_left_closed(outcome)
+
+    def test_the_panel_left_open_is_closed(self) -> None:
+        # 清空 works, but the bottom left button's taps are not taken while the server answers: the panel stays open and
+        # the facility view shows. The next try comes in from the base view, where that button's first tap closes it.
+        outcome = self.play("queue=c", "button_lost=3", plans={1: plan_text({"T": 0}, [("T", 1)])})
+        self.assertEqual((self.stock_lines(outcome)[-1], outcome.number("cleared"), outcome.values["stationed"]), (TAKEN_OUT, 1, "0"))
+        self.assertEqual(outcome.calls["MaaWebuiStockClearRoom"][0], 1)
+        self.assertEqual(self.visits(outcome)[-6:], ["facility", "base", "facility", "base", "facility", "recipe"], "in from the base view: one way in only closes the panel")
+        self.assert_panel_left_closed(outcome)
+
+    def test_after_a_failed_end(self) -> None:
+        outcome = self.play("queue=c", "operator=5", "list_T=0", "misread_A=1", plans={1: plan_text({"T": 0, "A": 0}, [("T", 3), ("A", 1)])})
+        lines = self.stock_lines(outcome)
+        self.assertEqual(lines[-2:], ["stopped: 0 of 2 items below their target reached it; the workshop's pages were not recognised twice in a row", TAKEN_OUT])
+        self.assertEqual((outcome.reported, outcome.values["stationed"]), (4, "0"), "still NavigationFailed")
+        after = self.visits(outcome)[-5:]
+        self.assertEqual(after, ["base", "facility", "recipe", "facility", "recipe"], "from the base view, not from the page the failure left")
+
+    def test_stop_while_taking_out(self) -> None:
+        # Stop at 清空 leaves the panel open: nothing acts after Stop (the next way in costs a tap that closes it).
+        for stage, cleared, panel in (("MaaWebuiStockNoOperator:1", 0, "closed"), ("MaaWebuiStockStationedInfo:1", 0, "closed"), ("MaaWebuiStockClearRoom:1", 0, "open"), ("MaaWebuiStockProcessButton:2", 1, "closed")):
+            with self.subTest(stage=stage):
+                started = time.monotonic()
+                outcome = self.chips(f"stop_at={stage}", wants=[("T", 1)], stock={"T": 0}, chips=[("Pioneer", 1)], chip_stock={"3212": 2, CATALYST: 1})
+                self.assertGreater(outcome.calls[stage.split(":")[0]][0], 0, "the stage was reached")
+                self.assertEqual((outcome.result, outcome.reported, self.made(outcome)), (5, None, {}), "cancelled, no dual chips after it")
+                self.assertNotIn(TAKEN_OUT, self.stock_lines(outcome))
+                self.assertEqual((outcome.number("cleared"), outcome.values["panel"]), (cleared, panel))
+                self.assertNotIn("mfg_facility", self.visits(outcome))
+                self.assertLess(time.monotonic() - started, 20)
+
+    def test_before_the_dual_chips(self) -> None:
+        outcome = self.chips(wants=[("T", 1)], stock={"T": 0}, chips=[("Pioneer", 1)], chip_stock={"3212": 2, CATALYST: 1})
+        lines = self.stock_lines(outcome)
+        self.assertLess(lines.index(TAKEN_OUT), lines.index("先锋双芯片 [3213]: 0 of 1, making 1"))
+        visits = self.visits(outcome)
+        self.assertEqual(visits[visits.index("mfg_facility") - 4 : visits.index("mfg_facility") + 1], ["facility", "recipe", "facility", "base", "mfg_facility"])
+        self.assertEqual((self.made(outcome), outcome.values["stationed"], outcome.reported), ({"Pioneer": 1}, "0", 0))
+
+    def test_not_without_workshop_crafting(self) -> None:
+        dry = self.play("queue=c", dry=True, plans={1: plan_text({"T": 0}, [("T", 3)])})
+        nothing = self.play("queue=c", "operator=5", plans={1: plan_text({"T": 5}, [("T", 3)])})
+        chips_only = self.chips("operator=5", wants=[("T", 3)], stock={"T": 5}, chips=[("Pioneer", 1)], chip_stock={"3212": 2, CATALYST: 1})
+        for name, outcome in (("dry", dry), ("nothing to craft", nothing), ("only dual chips", chips_only)):
+            with self.subTest(case=name):
+                self.assertNotIn("MaaWebuiStockNoOperator", outcome.calls)
+                self.assertNotIn("MaaWebuiStockClearRoom", outcome.calls)
+                self.assertNotIn(TAKEN_OUT, self.stock_lines(outcome))
+        self.assertEqual(nothing.values["stationed"], "1", "a stationed operator stays when nothing was crafted")
+
+    def test_the_next_run_stations_an_operator_again(self) -> None:
+        # The plugin's operator_selection_initialized flag and its operator cache are a plugin run's own (MaaCore's
+        # _run), so a later run in the process starts without them; it finds the slot empty and chooses again.
+        outcome = self.play("queue=cc", runs="1,2", plans={1: plan_text({"T": 0}, [("T", 1)]), 2: plan_text({"T": 1}, [("T", 2)])})
+        self.assertEqual([line for line in self.stock_lines(outcome) if line == TAKEN_OUT], [TAKEN_OUT, TAKEN_OUT])
+        self.assertEqual((outcome.material("T"), outcome.number("operator_changes"), self.results(outcome)), ((2, 0, 2), 2, [0, 0]))
+
     # Which plugin runs are ours -----------------------------------------------------------------------------------
 
     def test_other_plugin_runs_stay_maacores(self) -> None:
@@ -289,6 +392,7 @@ class StockHookTest(unittest.TestCase):
         self.assertEqual((plain.units, self.results(plain)), (["0:Tx3"], [0, 0]), "MaaCore's own: the game's 3, then 已满足")
         self.assertEqual(hooked.units, ["0:Tx3", "0:T"])
         self.assertEqual(self.results(hooked), [0, 0, 0])
+        self.assertEqual((plain.values["stationed"], hooked.calls["MaaWebuiStockNoOperator"][0], hooked.number("cleared")), ("1", 2, 1), "the operator is taken out in our run only")
         self.assertEqual(self.stock_lines(hooked)[0], "asking for plan 2")
         self.assertEqual(len([line for line in hooked.lines if "asking for plan" in line]), 1)
 
