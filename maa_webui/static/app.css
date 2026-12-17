@@ -378,13 +378,6 @@ a.instance-name:hover {
   background: var(--warn);
 }
 
-.badge-label {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  color: var(--text-2);
-  min-width: 0;
-}
-
 .badge-time {
   font-variant-numeric: tabular-nums;
   color: var(--text-2);

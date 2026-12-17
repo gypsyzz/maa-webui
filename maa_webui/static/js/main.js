@@ -74,7 +74,7 @@ async function boot() {
   const views = {farm, niuza, settings};
 
   app.replaceChildren(farm.el, niuza.el, settings.el, side);
-  initBadge(document.getElementById("run-badge"), () => niuza.entries);
+  initBadge(document.getElementById("run-badge"));
   initTimerSwitch(document.getElementById("timer-switch"));
 
   const router = new Router(document.getElementById("tabs"), (view, previous) => {
