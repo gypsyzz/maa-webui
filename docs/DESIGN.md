@@ -13,7 +13,7 @@ data/                         MAA_WEBUI_DATA, git-ignored
   maa/                        MAA_CONFIG_DIR of the child process
     profiles/default.json     rendered from config.json before every run
     tasks/run.json            rendered per run
-    resource/tasks/maa_webui_synthesis.json   the hook's tasks: 合成数量 page readings (7.1), 库存合成 navigation (7.2), only during such a run
+    resource/tasks/maa_webui_synthesis.json   the web UI's tasks: 合成数量 page readings and the longer wait for 获得物资 (7.1), 库存合成 navigation (7.2), only during a run that can craft
     stock-plans/<K>.plan      库存合成 plans the backend writes when the hook asks (7.2), cleared before every run
   state/                      MAA_STATE_DIR of the child process (MaaCore debug logs)
   cache/activity.json         cached StageActivityV2.json (牛杂 list and Fight stage suggestions)
@@ -104,7 +104,7 @@ Read by the app; `scripts/run.sh` loads them from `local.env`. The gateway's own
 
 ## 5. Rendering (config + queue → maa-cli files)
 
-`profiles/default.json`: `connection` and `instance_options` copied over; empty strings and `null` values are left out. With the preset Waydroid, `connection.preset` is `ADB`, `address` the stored one, or Waydroid's own when that is empty, and `config` the stored one or `Waydroid` (9.5). `static_options` is derived from `gpu_ocr`: `null` gives `{"cpu_ocr": true}`, an index gives `{"gpu_ocr": <index>}` without `cpu_ocr`, so maa-cli never sees both. `resource` is `{"user_resource": true}` for a 合成数量 run with page readings (7.1) and absent otherwise; every other run also removes `maa/resource/tasks/maa_webui_synthesis.json`.
+`profiles/default.json`: `connection` and `instance_options` copied over; empty strings and `null` values are left out. With the preset Waydroid, `connection.preset` is `ADB`, `address` the stored one, or Waydroid's own when that is empty, and `config` the stored one or `Waydroid` (9.5). `static_options` is derived from `gpu_ocr`: `null` gives `{"cpu_ocr": true}`, an index gives `{"gpu_ocr": <index>}` without `cpu_ocr`, so maa-cli never sees both. `resource` is `{"user_resource": true}` for a run that loads the web UI's task file (a run that can craft in the workshop, 7.1) and absent otherwise; every other run also removes `maa/resource/tasks/maa_webui_synthesis.json`.
 
 `tasks/run.json`:
 
@@ -301,7 +301,9 @@ What the run does with N:
 
 Page readings: `native/synthesis_tasks.json`, copied to `<data>/maa/resource/tasks/maa_webui_synthesis.json` with `resource.user_resource: true` in the profile, for that run only (maa-cli then loads `$MAA_CONFIG_DIR/resource` after the installed resource). It holds `NumberOcrReplace` regions at 1280x720 for the selected number, its morale cost, its 龙门币 cost and the operator's morale (`16/24` reads 16), a JustReturn marker, and a click on 最少. The task names have no `@`, so nothing inherits from MaaCore's own tasks. MaaCore's `read_number` with a task it does not know dereferences a null task and crashes, so the hook asks the marker first (an unknown task makes `run_task` answer false, also after Stop); without it, it crafts one unit per press. The backend renders all this only when the installed maa-cli knows the profile key (the name `user_resource` occurs in its binary; a maa-cli without it ignores the key, and a script wrapper around maa-cli reads as one without it).
 
-Environment of that run: `LD_PRELOAD` (an existing value plus `:` and the hook), `MAA_WEBUI_SYNTHESIS_COUNT=N` and, with page readings, `MAA_WEBUI_SYNTHESIS_READINGS=1`. The hook is active only when that variable is an integer from 1 to 999 (digits only); any other value leaves every function as MaaCore's, with one warning line when it is set but not such a number. When it cannot find MaaCore's own functions, it prints one error line and makes the plugin stop without crafting.
+Longer waits: MaaCore's plugin taps 开始加工 (`MiniGame@MaterialSynthesis@Start`) and looks for the 获得物资 screen 4 times, about 6 to 7 s after the tap, then ends with navigation_failed. Twice on a device in 干员培养 the screen came later than that and stayed open, and every following task failed (the rest of 干员培养, then Recruit, Mall and Award). So the task file overrides that task: after MaaCore's own look, `MaaWebuiSynthesisObtainWait` looks up to 40 more times (about 30 s in all) and ends as soon as the screen shows; the override copies MaaCore v6.23.4's other fields, which a test holds as recorded. Every run that can craft gets the file for this, with the same `user_resource` condition: 干员培养 (`OperProgress`) and a `Custom` task with one of MaaCore's `MiniGame@MaterialSynthesis@` tasks (缺口材料合成 with 合成数量 0, a user's own), without the hook and without any `MAA_WEBUI_*` variable. The hook only comes with 合成数量 above 0 and 库存合成 (7.2). Every other run is rendered as before.
+
+Environment of a run with N above 0: `LD_PRELOAD` (an existing value plus `:` and the hook), `MAA_WEBUI_SYNTHESIS_COUNT=N` and, with page readings, `MAA_WEBUI_SYNTHESIS_READINGS=1`. The hook is active only when that variable is an integer from 1 to 999 (digits only); any other value leaves every function as MaaCore's, with one warning line when it is set but not such a number. When it cannot find MaaCore's own functions, it prints one error line and makes the plugin stop without crafting.
 
 Build: `<CC or cc> -shared -fPIC -O2 -Wall -Wextra -o <data>/lib/synthesis_count.so native/synthesis_count.c native/stock_craft.c -ldl` (one shared object; `native/synthesis_hook.h` is shared by both), by the install script (12) and by the backend before a run when the file is missing or older than one of the three files (into a temporary name, then renamed). No compiler is not an install error.
 

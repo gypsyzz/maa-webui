@@ -18,7 +18,7 @@ FieldMap = Mapping[str, list[dict[str, Any]]]
 
 def render_profile(config: dict[str, Any], user_resource: bool = False, address: str | None = None) -> dict[str, Any]:
     """profiles/default.json: connection and instance_options copied over without empty strings and nulls; static_options is CPU or GPU OCR, never both.
-    `user_resource`: maa-cli also loads `<config dir>/resource` (the 合成数量 page readings, DESIGN 7.1), for that run only.
+    `user_resource`: maa-cli also loads `<config dir>/resource` (the web UI's task file, DESIGN 7.1), for that run only.
     Preset Waydroid (DESIGN 9.5): maa-cli gets a plain adb device, preset ADB with `address` (the one in the settings, or
     the one the web UI found when that is empty) and the connection config `Waydroid` unless one is set, so maa-cli neither starts nor stops Waydroid."""
     profile: dict[str, Any] = {}

@@ -64,6 +64,8 @@ def record(args: list[str]) -> None:
         user_resource = config_dir / "resource"
         entry["user_resource"] = sorted(str(path.relative_to(user_resource)) for path in user_resource.rglob("*") if path.is_file()) if user_resource.is_dir() else None
         entry["MAA_WEBUI_SYNTHESIS_READINGS"] = os.environ.get("MAA_WEBUI_SYNTHESIS_READINGS")
+        # Every variable meant for the hook (DESIGN 7.1, 7.2), so a test can show that a run without the hook has none.
+        entry["hook_env"] = sorted(key for key in os.environ if key.startswith(("MAA_WEBUI_SYNTHESIS_", "MAA_WEBUI_STOCK_")))
     with open(target, "a", encoding="utf-8") as handle:
         handle.write(json.dumps(entry) + "\n")
 

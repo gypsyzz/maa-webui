@@ -28,12 +28,22 @@ from maa_webui import synthesis
 from maa_webui.app import create_app
 from maa_webui.catalog import load_catalog
 from maa_webui.niuza import build_task
-from maa_webui.synthesis import COUNT_ENV, READINGS_ENV, REQUIRED_SYMBOLS, STOCK_SYMBOLS, TASK_FILE, HookUnavailable, SynthesisHook, is_static_elf, missing_symbols, needs_build, preload_value, synthesis_count
+from maa_webui.render import render_profile
+from maa_webui.synthesis import COUNT_ENV, READINGS_ENV, REQUIRED_SYMBOLS, STOCK_SYMBOLS, TASK_FILE, HookUnavailable, SynthesisHook, crafts_in_workshop, is_static_elf, missing_symbols, needs_build, preload_value, synthesis_count
 from maa_webui.util import ValidationError
 
 BASE = "http://127.0.0.1:3001"
 WRITE = {"X-MAA-WebUI": "1"}
 ENTRY = "MiniGame@MaterialSynthesis@Begin"
+# MaaCore's own tasks that native/synthesis_tasks.json overrides, as MaaCore v6.23.4 has them
+# (resource/tasks/MiniGame/MaterialSynthesis.json; the global clients change none of them). A later resource keeps
+# the fields it leaves out, so every field the override names replaces MaaCore's: a copied one must stay MaaCore's.
+# When MaaCore changes one of these tasks, record its new values here and check the override again.
+MAACORE_OVERRIDDEN: dict[str, dict[str, Any]] = {
+    "MiniGame@MaterialSynthesis@Start": {"template": "ProcessingStart.png", "roi": [934, 549, 346, 171], "action": "ClickSelf", "postDelay": 3500, "next": ["MiniGame@MaterialSynthesis@Obtain"]},
+}
+# The fields each override changes, for the reason in its doc.
+OVERRIDE_CHANGES: dict[str, set[str]] = {"MiniGame@MaterialSynthesis@Start": {"next"}}
 
 
 def elf(interpreter: bool) -> bytes:
@@ -107,6 +117,23 @@ class CountTest(TempDirMixin, unittest.TestCase):
             self.assertEqual(build_task(entry, options, "Official", catalog), plain)
         with self.assertRaises(ValidationError):
             build_task(entry, {"count": 1000}, "Official", catalog)
+
+    def test_which_runs_can_craft(self) -> None:
+        custom = {"type": "Custom", "params": {"task_names": [ENTRY]}}
+        operprogress = {"type": "OperProgress", "params": {"plans": [{"name": "能天使", "elite": 2}]}}
+        for entries in ([custom], [{"type": "Award", "params": {}}, operprogress], [{"type": "OperProgress", "params": {}}], [{"type": "Custom", "params": {"task_names": ["GreenTicket@Store@Begin", "MiniGame@MaterialSynthesis@Start"]}}]):
+            with self.subTest(entries=entries):
+                self.assertTrue(crafts_in_workshop(entries))
+        for entries in (
+            [],
+            [{"type": "Infrast", "params": {}}, {"type": "Mall", "params": {}}],
+            [{"type": "Custom", "params": {"task_names": ["GreenTicket@Store@Begin"]}}],
+            [{"type": "Custom", "params": {"task_names": ENTRY}}],
+            [{"type": "Custom", "params": None}],
+            [{"type": "SingleStep", "params": {"task_names": [ENTRY]}}],
+        ):
+            with self.subTest(entries=entries):
+                self.assertFalse(crafts_in_workshop(entries))
 
     def test_preload_value(self) -> None:
         hook = Path("/data/lib/synthesis_count.so")
@@ -288,6 +315,22 @@ class TaskFileTest(unittest.TestCase):
         self.assertEqual((tasks[wait]["next"], tasks[wait]["exceededNext"]), ([obtain, wait], [obtain]), "a screen that never comes fails, it does not count as crafted")
         self.assertEqual((tasks[wait]["algorithm"], tasks[wait]["action"]), ("JustReturn", "DoNothing"))
 
+    def test_overrides_keep_maacore_fields(self) -> None:
+        tasks = json.loads(TASK_FILE.read_text(encoding="utf-8"))
+        self.assertEqual({name for name in tasks if not name.startswith("MaaWebui")}, set(MAACORE_OVERRIDDEN), "every override of a MaaCore task has MaaCore's values recorded here")
+        self.assertEqual(set(OVERRIDE_CHANGES), set(MAACORE_OVERRIDDEN))
+        for name, recorded in MAACORE_OVERRIDDEN.items():
+            with self.subTest(task=name):
+                ours, changed = tasks[name], OVERRIDE_CHANGES[name]
+                self.assertTrue(ours.get("doc"), "an override says why it changes MaaCore's task")
+                self.assertEqual(set(ours) - {"doc"}, set(recorded) | changed, "MaaCore's fields, and others only where the override changes them")
+                for key in set(recorded) - changed:
+                    self.assertEqual(ours[key], recorded[key], key)
+                for key in changed:
+                    self.assertNotEqual(ours.get(key), recorded.get(key), f"{key} is listed as changed")
+                if "next" in changed:
+                    self.assertEqual(ours["next"][: len(recorded["next"])], recorded["next"], "MaaCore's own next tasks first, so a screen that is there at once is taken as before")
+
 
 class ApiTest(SynthesisFixture, unittest.TestCase):
     def setUp(self) -> None:
@@ -300,12 +343,96 @@ class ApiTest(SynthesisFixture, unittest.TestCase):
     def run_niuza(self, value: str, options: dict[str, Any]) -> Any:
         return self.client.post("/api/run", json={"kind": "niuza", "value": value, "options": options}, headers=WRITE)
 
-    def wait_idle(self) -> None:
+    def wait_idle(self, client: TestClient | None = None) -> None:
+        client = client or self.client
         deadline = time.monotonic() + 10
-        while self.client.get("/api/state").json()["run"]["state"] != "idle":
+        while client.get("/api/state").json()["run"]["state"] != "idle":
             if time.monotonic() > deadline:
                 self.fail("run did not finish")
             time.sleep(0.05)
+
+    def each_cli(self, start: Any) -> list[dict[str, Any]]:
+        """`start(client)` with a maa-cli that loads a user resource, then on the same data with one that does not:
+        the record of each run."""
+        bin_dir = self.tmp / "old-cli"
+        bin_dir.mkdir()
+        older = TestClient(create_app(self.fixture_settings(maa_bin=str(make_fake_maa(bin_dir, user_resource=False)))), base_url=BASE)
+        records = []
+        with older:
+            for client in (self.client, older):
+                response = start(client)
+                self.assertEqual(response.status_code, 200, response.text)
+                self.wait_idle(client)
+                records.append(self.last_record())
+        return records
+
+    def set_queue(self, client: TestClient, tasks: list[dict[str, Any]]) -> list[dict[str, Any]]:
+        rev = client.get("/api/queue").json()["rev"]
+        response = client.put("/api/queue", json={"tasks": tasks, "rev": rev}, headers=WRITE)
+        self.assertEqual(response.status_code, 200, response.text)
+        return response.json()["tasks"]
+
+    def assert_waits_without_hook(self, records: list[dict[str, Any]]) -> None:
+        """A run that can craft: the task file for its longer waits (DESIGN 7.1) when maa-cli loads a user resource,
+        else nothing; never the hook, its variables or a build."""
+        for record, loaded in zip(records, (True, False), strict=True):
+            with self.subTest(user_resource=loaded):
+                if loaded:
+                    self.assertEqual(record["profile"]["resource"], {"user_resource": True})
+                    self.assertEqual(record["user_resource"], ["tasks/maa_webui_synthesis.json"])
+                else:
+                    self.assertNotIn("resource", record["profile"])
+                    self.assertIsNone(record["user_resource"])
+                self.assertNotIn("synthesis_count.so", record["LD_PRELOAD"] or "")
+                self.assertEqual(record["hook_env"], [])
+        self.assertEqual(self.compiles(), [])
+
+    def test_missing_material_synthesis_with_count_0_waits_longer(self) -> None:
+        records = self.each_cli(lambda client: client.post("/api/run", json={"kind": "niuza", "value": ENTRY, "options": {"count": 0}}, headers=WRITE))
+        self.assertEqual([record["run"]["tasks"] for record in records], [[{"type": "Custom", "params": {"task_names": [ENTRY]}}]] * 2)
+        self.assert_waits_without_hook(records)
+
+    def test_queue_with_operator_progress_waits_longer(self) -> None:
+        tasks = [{"type": "Award", "params": {}, "enabled": True}, {"type": "OperProgress", "params": {"plans": [{"name": "能天使", "elite": 2}]}, "enabled": True}]
+
+        def start(client: TestClient) -> Any:
+            self.set_queue(client, tasks)
+            return client.post("/api/run", json={"kind": "queue"}, headers=WRITE)
+
+        records = self.each_cli(start)
+        self.assertEqual([[task["type"] for task in record["run"]["tasks"]] for record in records], [["Award", "OperProgress"]] * 2)
+        self.assert_waits_without_hook(records)
+
+    def test_single_run_of_a_custom_synthesis_task_waits_longer(self) -> None:
+        tasks = [{"type": "Award", "params": {}, "enabled": True}, {"type": "Custom", "name": "合成", "params": {"task_names": [ENTRY]}, "enabled": False}]
+
+        def start(client: TestClient) -> Any:
+            task_id = self.set_queue(client, tasks)[1]["id"]
+            return client.post("/api/run", json={"kind": "task", "id": task_id}, headers=WRITE)
+
+        records = self.each_cli(start)
+        self.assertEqual([record["run"]["tasks"] for record in records], [[{"type": "Custom", "name": "合成", "params": {"task_names": [ENTRY]}}]] * 2)
+        self.assert_waits_without_hook(records)
+
+    def test_a_run_that_cannot_craft_is_rendered_as_before(self) -> None:
+        tasks = [{"type": "Infrast", "params": {}, "enabled": True}, {"type": "Award", "params": {}, "enabled": True}, {"type": "Custom", "params": {"task_names": ["GreenTicket@Store@Begin"]}, "enabled": True}]
+
+        def start(client: TestClient) -> Any:
+            # A run that can craft first, so the second shows that its file is removed again.
+            self.assertEqual(client.post("/api/run", json={"kind": "niuza", "value": ENTRY, "options": {"count": 0}}, headers=WRITE).status_code, 200)
+            self.wait_idle(client)
+            self.set_queue(client, tasks)
+            return client.post("/api/run", json={"kind": "queue"}, headers=WRITE)
+
+        records = self.each_cli(start)
+        config = self.client.get("/api/config").json()["config"]
+        for record in records:
+            self.assertEqual([task["type"] for task in record["run"]["tasks"]], ["Infrast", "Award", "Custom"])
+            self.assertEqual(record["profile"], render_profile(config), "the profile of every run before: no resource key")
+            self.assertIsNone(record["user_resource"], "the user resource folder is gone")
+            self.assertNotIn("synthesis_count.so", record["LD_PRELOAD"] or "")
+            self.assertEqual(record["hook_env"], [])
+        self.assertEqual(self.compiles(), [])
 
     def last_record(self) -> dict[str, Any]:
         return [entry for entry in self.records() if entry["argv"][:1] == ["run"]][-1]
@@ -322,6 +449,9 @@ class ApiTest(SynthesisFixture, unittest.TestCase):
             self.assertEqual(record["run"]["tasks"], [plain])
             self.assertIsNone(record["MAA_WEBUI_SYNTHESIS_COUNT"], "0 loads no hook")
             self.assertEqual(self.compiles(), [])
+            # It can craft, so it gets the task file for its longer waits (DESIGN 7.1), without the page readings.
+            self.assertEqual((record["profile"]["resource"], record["user_resource"]), ({"user_resource": True}, ["tasks/maa_webui_synthesis.json"]))
+            self.assertEqual(record["hook_env"], [])
 
             self.assertEqual(self.run_niuza(ENTRY, {"count": 12}).status_code, 200)
             self.wait_idle()

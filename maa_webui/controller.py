@@ -26,7 +26,7 @@ from .settings import Settings
 from .stagedrops import StageDrops
 from .stages import StageSource
 from .store import Store
-from .synthesis import READINGS_ENV, HookUnavailable, SynthesisHook, synthesis_count, task_file
+from .synthesis import READINGS_ENV, HookUnavailable, SynthesisHook, crafts_in_workshop, synthesis_count, task_file
 from .touch import input_words
 from .updates import MaaInfo, update_argvs
 from .util import ApiError, ValidationError, atomic_write_json, iso
@@ -209,15 +209,17 @@ class Controller:
 
     async def _start_maa_run(self, kind: str, label: str, config: dict[str, Any], run_doc: dict[str, Any], note: str | None = None, env: dict[str, str] | None = None, warnings: list[str] | None = None, prepared: StockPrepared | None = None) -> dict[str, Any]:
         maa = self._maa()
+        # The 合成数量 page readings (DESIGN 7.1) and the tasks of 库存合成 (7.2): maa-cli's user resource and its
+        # profile key, for that run only. Any other run that can craft in the workshop gets the file too, for its longer
+        # waits, but not the hook.
+        readings = env is not None and env.get(READINGS_ENV) == "1"
+        user_resource = readings or (crafts_in_workshop(run_doc["tasks"]) and await self.synthesis.loads_user_resource())
         self._claim(kind, label, exclusive=False)
         device = self._run_device = self.device(config)
         self._run_exit = kind == "queue" and config["post_action"] == "exit_container" and device is not None
-        # The 合成数量 page readings (DESIGN 7.1) and the tasks of 库存合成 (7.2): maa-cli's user resource and its
-        # profile key, for that run only.
-        readings = env is not None and env.get(READINGS_ENV) == "1"
         try:
-            synthesis_tasks = (prepared.task_file if prepared is not None else await asyncio.to_thread(task_file)) if readings else None
-            await asyncio.to_thread(render.write_run_files, self.paths, render.render_profile(config, user_resource=readings), run_doc, synthesis_tasks)
+            synthesis_tasks = (prepared.task_file if prepared is not None else await asyncio.to_thread(task_file)) if user_resource else None
+            await asyncio.to_thread(render.write_run_files, self.paths, render.render_profile(config, user_resource=user_resource), run_doc, synthesis_tasks)
             if prepared is not None:
                 self.paths.stock_plans_dir.mkdir(parents=True, exist_ok=True)
         except OSError as exc:
@@ -238,12 +240,12 @@ class Controller:
         if device == "waydroid" or (device == "container" and config["container"]["start"]):
             # Started and waited for in the background: the request (or the timer's tick) returns at once, the run
             # shows as starting, and a stop or a forced timer cancels the wait.
-            self._prepare_task = asyncio.create_task(self._prepare_and_launch(device, config, argv, env, readings))
+            self._prepare_task = asyncio.create_task(self._prepare_and_launch(device, config, argv, env, user_resource))
             return self.runner.run_obj()
         await self.runner.launch(argv, env=env, cwd=self.paths.data)
         return self.runner.run_obj()
 
-    async def _prepare_and_launch(self, device: str, config: dict[str, Any], argv: list[str], env: dict[str, str], readings: bool) -> None:
+    async def _prepare_and_launch(self, device: str, config: dict[str, Any], argv: list[str], env: dict[str, str], user_resource: bool) -> None:
         """Start the device's container (DESIGN 9.2) or Waydroid (9.5) and wait for Android, then maa. The installation
         lock is already held, so another instance's update has been refused or deferred before the device was touched.
         Waydroid's address is known only now: the profile is written again with it."""
@@ -252,7 +254,7 @@ class Controller:
         try:
             if device == "waydroid":
                 address = await self.waydroid.prepare(adb, config["connection"]["address"].strip(), self.runner.log, cancel=self.runner.stop_event)
-                await asyncio.to_thread(atomic_write_json, self.paths.profile_json, render.render_profile(config, user_resource=readings, address=address))
+                await asyncio.to_thread(atomic_write_json, self.paths.profile_json, render.render_profile(config, user_resource=user_resource, address=address))
             else:
                 await self.container.prepare(adb, config["connection"]["address"].strip(), self.runner.log, cancel=self.runner.stop_event)
         except Cancelled:
