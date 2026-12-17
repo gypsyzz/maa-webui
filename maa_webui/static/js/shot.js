@@ -1,6 +1,6 @@
-// Collapsible screenshot panel (GET /api/screenshot.png) in the side column of 一键长草 and 牛杂. Auto-refresh runs
-// only while the panel is open, a view with the side column is shown and the browser tab is visible; one request at
-// a time. When that becomes true again, a picture older than the interval is replaced at once.
+// Collapsible screenshot panel (GET /api/screenshot.png) in the side column of 一键长草 and 牛杂. The picture refreshes
+// every 3 s while the panel is open, a view with the side column is shown and the browser tab is visible; one request
+// at a time. When that becomes true again, a picture older than the interval is replaced at once.
 //
 // With MAA_WEBUI_TOUCH=1 on the server and 仅查看 unticked, the picture also taps, swipes and long-presses the device
 // and a Back button sends the back key (DESIGN 9.3, rules in touch.js). 仅查看 is ticked by default; then the picture
@@ -32,7 +32,6 @@ export class ShotPanel {
   constructor() {
     const prefs = loadPrefs();
     this.open = prefs.open === true;
-    this.auto = prefs.auto === true;
     this.viewOnly = prefs.view_only !== false;
     this.active = false;
     this.busy = false;
@@ -48,13 +47,6 @@ export class ShotPanel {
     const bodyId = nextId("shot");
     this.toggle = h("button", {type: "button", class: "shot-toggle", attrs: {"aria-expanded": String(this.open), "aria-controls": bodyId}, on: {click: () => this.setOpen(!this.open)}}, icon("right", 14), h("span", {class: "panel-title", i18n: "shot.title"}));
     this.refreshButton = iconButton("refresh", "btn.refresh", () => this.capture());
-    const autoId = nextId("shot-auto");
-    this.autoBox = h("input", {type: "checkbox", id: autoId, checked: this.auto});
-    this.autoBox.addEventListener("change", () => {
-      this.auto = this.autoBox.checked;
-      this.save();
-      this.schedule(true);
-    });
     const viewOnlyId = nextId("shot-view-only");
     this.viewOnlyBox = h("input", {type: "checkbox", id: viewOnlyId, checked: this.viewOnly});
     this.viewOnlyBox.addEventListener("change", () => {
@@ -77,7 +69,7 @@ export class ShotPanel {
     this.el = h(
       "section",
       {class: ["panel", "shot-panel", this.open && "open"]},
-      h("div", {class: "panel-head"}, this.toggle, h("span", {class: "spacer"}), this.time, this.backButton, this.viewOnlyLabel, h("label", {class: "check check-small", htmlFor: autoId}, this.autoBox, h("span", {i18n: "shot.auto"})), this.refreshButton),
+      h("div", {class: "panel-head"}, this.toggle, h("span", {class: "spacer"}), this.time, this.backButton, this.viewOnlyLabel, this.refreshButton),
       this.body,
     );
     bindText(this.message, "shot.empty");
@@ -93,7 +85,7 @@ export class ShotPanel {
 
   save() {
     try {
-      localStorage.setItem(STORAGE_KEY, JSON.stringify({open: this.open, auto: this.auto, view_only: this.viewOnly}));
+      localStorage.setItem(STORAGE_KEY, JSON.stringify({open: this.open, view_only: this.viewOnly}));
     } catch {
       // storage may be unavailable; the panel still works
     }
@@ -105,8 +97,7 @@ export class ShotPanel {
     this.el.classList.toggle("open", open);
     this.body.hidden = !open;
     this.save();
-    if (open && !this.url) this.capture();
-    this.schedule(true);
+    this.resume();
   }
 
   setActive(active) {
@@ -114,7 +105,7 @@ export class ShotPanel {
     this.resume();
   }
 
-  // Back on a view with the panel, or in a visible tab: take a new picture now if the one shown is old.
+  // The panel opened, back on a view with it, or in a visible tab: take a new picture now if the one shown is old.
   resume() {
     if (this.running() && Date.now() - this.shotAt >= INTERVAL_MS) {
       clearTimeout(this.timer);
@@ -126,7 +117,7 @@ export class ShotPanel {
   }
 
   running() {
-    return this.open && this.auto && this.active && !document.hidden;
+    return this.open && this.active && !document.hidden;
   }
 
   schedule(reset = false) {
