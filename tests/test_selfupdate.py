@@ -25,6 +25,7 @@ with warnings.catch_warnings():
     warnings.simplefilter("ignore")
     from starlette.testclient import TestClient
 
+from maa_webui import __version__
 from maa_webui.app import create_app
 from maa_webui.controller import Controller
 from maa_webui.gateway import GatewaySettings, create_gateway
@@ -120,7 +121,7 @@ class SelfUpdateTestBase(TempDirMixin, unittest.IsolatedAsyncioTestCase):
         self.addAsyncCleanup(controller.shutdown)
         return controller
 
-    async def offer(self, version: str = "0.3.0", **kwargs: Any) -> None:
+    async def offer(self, version: str = "99.3.0", **kwargs: Any) -> None:
         self.project.release(version, **kwargs)
         self.github.release(version)
         await self.controller.check_release(None)
@@ -135,7 +136,7 @@ class EligibilityTest(SelfUpdateTestBase):
         self.assertIsNone(await self.eligible())  # nothing newer: nothing to say
         await self.offer()
         info = await self.controller.webui_info()
-        self.assertEqual((info["version"], info["newer"], info["release"]["tag"], info["eligible"]), ("0.2.0", "0.3.0", "v0.3.0", {"ok": True, "reason": "", "commands": [], "tag_known": False}))
+        self.assertEqual((info["version"], info["newer"], info["release"]["tag"], info["eligible"]), (__version__, "99.3.0", "v99.3.0", {"ok": True, "reason": "", "commands": [], "tag_known": False}))
         self.assertEqual(info["release"]["notes"], "- one\n- two")
 
     async def test_why_not(self) -> None:
@@ -144,7 +145,7 @@ class EligibilityTest(SelfUpdateTestBase):
         plain = await self.make_controller(service_unit="")
         blocked = (await plain.webui_info())["eligible"]
         self.assertEqual(blocked["reason"], "not_service")
-        self.assertEqual(blocked["commands"], ["git fetch --no-tags origin tag v0.3.0", "git merge --ff-only v0.3.0", ".venv/bin/python -m pip install -r requirements.txt"])
+        self.assertEqual(blocked["commands"], ["git fetch --no-tags origin tag v99.3.0", "git merge --ff-only v99.3.0", ".venv/bin/python -m pip install -r requirements.txt"])
         # A unit of the web UI, but of another checkout.
         write_json(self.units_state, {"units": {"maa-webui.service": {"active": True, "workdir": str(self.tmp / "elsewhere"), "port": 9, "kind": "instance", "pid": None}}})
         self.assertEqual((await self.eligible())["reason"], "not_service")
@@ -166,15 +167,15 @@ class EligibilityTest(SelfUpdateTestBase):
         git(self.root, "add", "mine.txt")
         git(self.root, "commit", "--quiet", "-m", "mine")
         self.assertTrue((await self.eligible())["ok"])  # the tag is not here yet: the update itself checks
-        git(self.root, "fetch", "--quiet", "--no-tags", "origin", "+refs/tags/v0.3.0:refs/tags/v0.3.0")
-        self.assertEqual(await self.eligible(), {"ok": False, "reason": "unreleased", "commands": ["git log --oneline v0.3.0..HEAD"], "tag": "v0.3.0"})
+        git(self.root, "fetch", "--quiet", "--no-tags", "origin", "+refs/tags/v99.3.0:refs/tags/v99.3.0")
+        self.assertEqual(await self.eligible(), {"ok": False, "reason": "unreleased", "commands": ["git log --oneline v99.3.0..HEAD"], "tag": "v99.3.0"})
         git(self.root, "reset", "--quiet", "--hard", "HEAD~1")
         self.assertEqual(await self.eligible(), {"ok": True, "reason": "", "commands": [], "tag_known": True})
 
     async def test_a_tag_of_another_version_and_folders_that_are_no_checkout(self) -> None:
         await self.offer(says="0.2.9")
-        git(self.root, "fetch", "--quiet", "--no-tags", "origin", "+refs/tags/v0.3.0:refs/tags/v0.3.0")
-        self.assertEqual(await self.eligible(), {"ok": False, "reason": "mismatch", "commands": [], "tag": "v0.3.0", "found": "0.2.9"})
+        git(self.root, "fetch", "--quiet", "--no-tags", "origin", "+refs/tags/v99.3.0:refs/tags/v99.3.0")
+        self.assertEqual(await self.eligible(), {"ok": False, "reason": "mismatch", "commands": [], "tag": "v99.3.0", "found": "0.2.9"})
         plain = self.tmp / "plain"
         plain.mkdir()
         other = await self.make_controller(repo_dir=plain)
@@ -184,13 +185,13 @@ class EligibilityTest(SelfUpdateTestBase):
 
 
 class StartTest(SelfUpdateTestBase):
-    async def start(self, version: str = "0.3.0") -> dict[str, Any]:
+    async def start(self, version: str = "99.3.0") -> dict[str, Any]:
         return await self.controller.webui_update(version)
 
     def started(self) -> int:
         return len([call for call in calls(self.units_log) if call["role"] == "systemd-run"])
 
-    async def assert_refused(self, text: str, version: str = "0.3.0", status: int = 409) -> None:
+    async def assert_refused(self, text: str, version: str = "99.3.0", status: int = 409) -> None:
         before = self.started()
         with self.assertRaises(ApiError) as caught:
             await self.start(version)
@@ -206,16 +207,16 @@ class StartTest(SelfUpdateTestBase):
         (run,) = [call["argv"] for call in calls(self.units_log) if call["role"] == "systemd-run"]
         lock = str(InstallLock(self.controller.settings.resource_dir).path())
         # An argument list (no shell), the program of this service's own environment, nothing but these options.
-        self.assertEqual(run[:5], ["--user", "--collect", "--unit=maa-webui-update", "--description=maa-webui update to 0.3.0", f"--working-directory={self.root}"])
+        self.assertEqual(run[:5], ["--user", "--collect", "--unit=maa-webui-update", "--description=maa-webui update to 99.3.0", f"--working-directory={self.root}"])
         self.assertEqual(run[5:8], [sys.executable, "-m", "maa_webui.upgrade"])
         options = dict(zip(run[8::2], run[9::2], strict=True))
         self.assertEqual(sorted(options), ["--from-version", "--git", "--lock", "--python", "--root", "--shared", "--systemctl", "--tag", "--version"])
         self.assertEqual(
             {key: options[key] for key in ("--root", "--tag", "--version", "--from-version", "--shared", "--lock")},
-            {"--root": str(self.root), "--tag": "v0.3.0", "--version": "0.3.0", "--from-version": "0.2.0", "--shared": str(self.tmp / "shared"), "--lock": lock},
+            {"--root": str(self.root), "--tag": "v99.3.0", "--version": "99.3.0", "--from-version": __version__, "--shared": str(self.tmp / "shared"), "--lock": lock},
         )
         self.assertTrue(options["--systemctl"].endswith("/unitbin/systemctl"))
-        self.assertIn("web UI: updating to 0.3.0 (maa-webui-update)", [line.text.split(";")[0] for line in self.controller.runner.lines_after(0)])
+        self.assertIn("web UI: updating to 99.3.0 (maa-webui-update)", [line.text.split(";")[0] for line in self.controller.runner.lines_after(0)])
         self.assertIn("asked for on the page", (self.tmp / "shared" / UPDATE_LOG_NAME).read_text(encoding="utf-8"))
         await self.assert_refused("the web UI is being updated already")
         # While it runs (and holds the lock), a run is refused with the reason.
@@ -231,7 +232,7 @@ class StartTest(SelfUpdateTestBase):
         await self.assert_refused("version must be", version="latest", status=400)
         await self.assert_refused("there is no newer release")
         await self.offer()
-        await self.assert_refused("the latest release is 0.3.0 now, not 0.4.0", version="0.4.0")
+        await self.assert_refused("the latest release is 99.3.0 now, not 99.4.0", version="99.4.0")
         # A run here.
         self.controller.runner.reserve("task", "x")
         await self.assert_refused("a run is active in this instance")
@@ -282,34 +283,34 @@ class ApiTest(TempDirMixin, unittest.TestCase):
         self.make_tmp()
         self.github = FakeGitHub()
         self.addCleanup(self.github.close)
-        self.github.release("0.3.0", notes="## New\n- a label")
+        self.github.release("99.3.0", notes="## New\n- a label")
         self.client = TestClient(create_app(self.make_settings(release_url=self.github.url)), base_url="http://127.0.0.1:3001")
         self.client.__enter__()
         self.addCleanup(self.client.__exit__, None, None, None)
 
     def test_routes(self) -> None:
         state = self.client.get("/api/state").json()
-        self.assertEqual((state["version"], state["webui_latest"], state["maa_update_failed"], state["last_auto_update"]), ("0.2.0", None, False, None))
+        self.assertEqual((state["version"], state["webui_latest"], state["maa_update_failed"], state["last_auto_update"]), (__version__, None, False, None))
         info = self.client.get("/api/webui").json()
-        self.assertEqual((info["version"], info["release"], info["checked_at"], info["update"]), ("0.2.0", None, None, None))
+        self.assertEqual((info["version"], info["release"], info["checked_at"], info["update"]), (__version__, None, None, None))
         self.assertEqual(self.client.post("/api/webui/check").status_code, 403)  # the guards as for every change
         info = self.client.post("/api/webui/check", headers=WRITE).json()
-        self.assertEqual((info["newer"], info["release"]["notes"], info["error"]), ("0.3.0", "## New\n- a label", None))
+        self.assertEqual((info["newer"], info["release"]["notes"], info["error"]), ("99.3.0", "## New\n- a label", None))
         self.assertEqual(info["eligible"]["reason"], "not_service")  # the tests run in no unit
-        self.assertEqual(self.client.get("/api/state").json()["webui_latest"], "0.3.0")
-        response = self.client.post("/api/webui/update", json={"version": "0.3.0", "force": True}, headers=WRITE)
+        self.assertEqual(self.client.get("/api/state").json()["webui_latest"], "99.3.0")
+        response = self.client.post("/api/webui/update", json={"version": "99.3.0", "force": True}, headers=WRITE)
         self.assertEqual((response.status_code, response.json()["field"]), (400, "force"))
-        response = self.client.post("/api/webui/update", json={"version": "0.3.0"}, headers=WRITE)
+        response = self.client.post("/api/webui/update", json={"version": "99.3.0"}, headers=WRITE)
         self.assertEqual((response.status_code, response.json()["code"]), (409, "not_service"))
         self.assertEqual(self.client.get("/api/webui/log").json(), {"text": ""})
         page = self.client.get("/settings")
-        self.assertEqual(page.context["version"], "0.2.0")
-        self.assertIn('data-version="0.2.0"', page.text)
+        self.assertEqual(page.context["version"], __version__)
+        self.assertIn(f'data-version="{__version__}"', page.text)
 
     def test_the_gateway_says_its_version(self) -> None:
         gateway = create_gateway(GatewaySettings(host="127.0.0.1", port=3000, root=self.tmp))
         with TestClient(gateway, base_url="http://127.0.0.1:3000") as client:
-            self.assertEqual(client.get("/api/version").json(), {"version": "0.2.0"})
+            self.assertEqual(client.get("/api/version").json(), {"version": __version__})
             self.assertEqual(client.post("/api/version", headers=WRITE).status_code, 405)
 
 

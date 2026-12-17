@@ -14,6 +14,7 @@ from typing import Any
 from release_support import REPO, FakeGitHub, release_doc
 from support import TempDirMixin, make_catalog
 
+from maa_webui import __version__
 from maa_webui.catalog import load_catalog
 from maa_webui.controller import Controller
 from maa_webui.release import RESULT_NAME, ReleaseCheck, is_newer, parse_version, release_from
@@ -314,7 +315,7 @@ class ControllerTest(TempDirMixin, unittest.IsolatedAsyncioTestCase):
         await other.startup()
         try:
             state = controller.state()
-            self.assertEqual((state["version"], state["webui_latest"], state["maa_update_failed"], state["last_auto_update"]), ("0.2.0", None, False, None))
+            self.assertEqual((state["version"], state["webui_latest"], state["maa_update_failed"], state["last_auto_update"]), (__version__, None, False, None))
             self.github.release("9.9.9")
             # Another instance checks; this one notices at its next tick and tells its pages.
             seen = await self.events(controller, lambda: self.both(other.check_release(None), controller.scheduler.tick()), "webui")
