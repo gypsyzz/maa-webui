@@ -18,7 +18,7 @@ One instance manages one device.
 - **Mini-games (牛杂):** event shop, green and yellow certificate shops, Reclamation Algorithm shop, auto raise potential, missing material synthesis, Phantom crown reroll, Hidden Front, Reclamation Algorithm, Stronghold Protocol, plus the current event's mini-games fetched from the MAA API.
 - **Settings:** connection, game (client type), timers (8 slots), performance, updates (maa-cli, MaaCore, resources; optionally automatic at a set interval, off by default), UI language (中文 / English) and theme (follow the system / light / dark).
 
-What differs from MAA or goes beyond it is listed in [CHANGELOG.en.md](CHANGELOG.en.md).
+What differs from MAA or goes beyond it is listed in [FEATURES.en.md](FEATURES.en.md).
 
 Labels and task parameters follow the GUI, but each form maps directly onto MaaCore's task parameters. The GUI's own logic on top of that is not reproduced: stage fallback by open day, infrastructure plan rotation by time, account switching, the Copilot page, depot and operator recognition result pages, remote control, external notifications, pixel paint.
 
