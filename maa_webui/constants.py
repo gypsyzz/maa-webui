@@ -31,8 +31,8 @@ WEBUI_TASK_TYPES: dict[str, tuple[str, ...]] = {"StockCraft": ("Depot", "Custom"
 # What a queue may hold: maa-cli's types and the web UI's own.
 QUEUE_TASK_TYPES: tuple[str, ...] = (*TASK_TYPES, *WEBUI_TASK_TYPES)
 
-CONNECTION_PRESETS: tuple[str, ...] = ("ADB", "PlayCover", "MuMuPro", "Waydroid")
-TOUCH_MODES: tuple[str, ...] = ("ADB", "MiniTouch", "MaaTouch", "MacPlayTools", "MaaFwAdb")
+CONNECTION_PRESETS: tuple[str, ...] = ("ADB", "Waydroid")
+TOUCH_MODES: tuple[str, ...] = ("ADB", "MiniTouch", "MaaTouch", "MaaFwAdb")
 CLIENT_TYPES: tuple[str, ...] = ("Official", "Bilibili", "txwy", "YoStarEN", "YoStarJP", "YoStarKR")
 POST_ACTIONS: tuple[str, ...] = ("none", "exit_game")
 UI_LANGS: tuple[str, ...] = ("zh", "en")

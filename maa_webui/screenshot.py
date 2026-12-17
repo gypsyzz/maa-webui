@@ -32,10 +32,7 @@ class Screenshots:
     async def capture(self, config: dict[str, Any]) -> bytes:
         """PNG of the device screen; raises ApiError(503) when it cannot be taken. Requests within one second share a
         capture, unless an input action has ended since it started."""
-        conn = config["connection"]
-        address = conn["address"].strip()
-        if conn["preset"] == "PlayCover":
-            raise ApiError(503, "screenshots use adb; not available for PlayCover")
+        address = config["connection"]["address"].strip()
         adb = self.adb.adb_path()
         if adb is None:
             raise ApiError(503, f"{self.adb.settings.adb_bin} not found")
@@ -57,10 +54,7 @@ class Screenshots:
 
     async def input(self, config: dict[str, Any], words: list[str]) -> None:
         """`adb [-s address] shell <words>`, one action at a time; `words` come from touch.input_words only."""
-        conn = config["connection"]
-        address = conn["address"].strip()
-        if conn["preset"] == "PlayCover":
-            raise ApiError(503, "touch input uses adb; not available for PlayCover")
+        address = config["connection"]["address"].strip()
         adb = self.adb.adb_path()
         if adb is None:
             raise ApiError(503, f"{self.adb.settings.adb_bin} not found")

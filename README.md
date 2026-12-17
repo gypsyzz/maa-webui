@@ -24,7 +24,7 @@
 
 安装前请确认：安卓设备已经准备好，明日方舟已安装并登录。怎样连接 Redroid、Waydroid、模拟器或手机，见 [docs/DEVICES.md](docs/DEVICES.md)。
 
-需要 Linux（或 macOS）、Python 3.11 以上、`adb`、`curl` 和 `tar`。缺口材料合成的「合成数量」和库存合成另需 Linux 上的 C 编译器（如 `gcc`），见下文。
+只支持 Linux；其他电脑和手机用浏览器打开页面即可（Windows 和 macOS 有官方客户端）。需要 Python 3.11 以上、`adb`、`curl` 和 `tar`；缺口材料合成的「合成数量」和库存合成另需 C 编译器（如 `gcc`），见下文。
 
 ```bash
 git clone https://github.com/gypsyzz/maa-webui.git

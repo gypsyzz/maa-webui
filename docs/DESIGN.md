@@ -74,8 +74,8 @@ Read by the app; `scripts/run.sh` loads them from `local.env`. The gateway's own
 }
 ```
 
-- `connection.preset`: `ADB`, `PlayCover`, `MuMuPro`, `Waydroid`. `connection.config` empty means "let maa-cli pick".
-- `instance_options.touch_mode`: `ADB`, `MiniTouch`, `MaaTouch`, `MacPlayTools`, `MaaFwAdb`.
+- `connection.preset`: `ADB`, `Waydroid`. maa-cli's macOS presets (`PlayCover`, `MuMuPro`) and touch mode (`MacPlayTools`) are not offered, because the web UI is for Linux only; a stored config that has one gets the default on load. `connection.config` empty means "let maa-cli pick".
+- `instance_options.touch_mode`: `ADB`, `MiniTouch`, `MaaTouch`, `MaaFwAdb`.
 - `static_options.gpu_ocr`: `null` (OCR on the CPU) or a GPU index (integer >= 0, OCR on that GPU). There is no separate CPU switch: maa-cli treats `cpu_ocr` and `gpu_ocr` as alternatives. A stored config from an older version that still has `static_options.cpu_ocr` loses that key on load and is written back; the API rejects it like any unknown key.
 - `client_type`: `Official`, `Bilibili`, `txwy`, `YoStarEN`, `YoStarJP`, `YoStarKR`.
 - `post_action`: `none` or `exit_game`.
@@ -493,7 +493,7 @@ The stock numbers of the stage field (6.4) come from this instance's own runs, a
 
 ## 12. Install script
 
-`scripts/install.sh [--setup | --yes | --check] [--no-service]`. On a terminal (stdin and stdout), a new installation (no `local.env`, no main `config.json`, no extra instance) asks the questions of 12.6 after step 1, writes the answers after step 5 and ends with the readiness check; without a terminal, or with `--yes`, it asks nothing and does exactly the steps below. An existing installation is never asked and never changed: the steps run as below, with one line saying that `--setup` asks the questions. `--setup` asks on an existing installation too (it needs a terminal); `--check` runs only the readiness check of 12.6. Nothing runs `sudo`; what needs it is printed for the user.
+`scripts/install.sh [--setup | --yes | --check] [--no-service]`. On a terminal (stdin and stdout), a new installation (no `local.env`, no main `config.json`, no extra instance) asks the questions of 12.6 after step 1, writes the answers after step 5 and ends with the readiness check; without a terminal, or with `--yes`, it asks nothing and does exactly the steps below. An existing installation is never asked and never changed: the steps run as below, with one line saying that `--setup` asks the questions. `--setup` asks on an existing installation too (it needs a terminal); `--check` runs only the readiness check of 12.6. Nothing runs `sudo`; what needs it is printed for the user. On anything but Linux the script ends at once with an error that says so (only `--help` works).
 
 1. Create `.venv` and install `requirements.txt`.
 2. Find maa-cli: `MAA_WEBUI_MAA_BIN` from `local.env`, else `data/bin/maa`, else `maa` on `PATH` (its absolute path is then written to `local.env`, because a systemd user service often has a shorter `PATH` than a login shell), else download the latest release archive for this CPU from `github.com/MaaAssistantArknights/maa-cli`, check its SHA-256 against the digest GitHub's release API reports, and unpack `maa` to `data/bin/maa`.

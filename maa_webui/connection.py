@@ -47,9 +47,6 @@ class Adb:
 
         conn = config["connection"]
         address = conn["address"].strip()
-        if conn["preset"] == "PlayCover":
-            step("preset", False, "the connection test uses adb; PlayCover connects through MaaTools instead")
-            return {"ok": False, "steps": steps}
         adb = self.adb_path()
         if not step("adb", adb is not None, adb or f"{self.settings.adb_bin} not found"):
             return {"ok": False, "steps": steps}

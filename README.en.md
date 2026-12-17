@@ -24,7 +24,7 @@ Labels and task parameters follow the GUI, but each form maps directly onto MaaC
 
 Before you install: the Android device should be set up, with Arknights installed and logged in. How to connect Redroid, Waydroid, an emulator or a phone: [docs/DEVICES.en.md](docs/DEVICES.en.md).
 
-Needs Linux (or macOS), Python 3.11 or newer, `adb`, `curl` and `tar`. The number to craft of missing material synthesis and stock crafting also need a C compiler on Linux (for example `gcc`); see below.
+Linux only; other computers and phones just open the page in a browser (Windows and macOS have the official clients). Needs Python 3.11 or newer, `adb`, `curl` and `tar`; the number to craft of missing material synthesis and stock crafting also need a C compiler (for example `gcc`), see below.
 
 ```bash
 git clone https://github.com/gypsyzz/maa-webui.git

@@ -45,6 +45,21 @@ class InstallScriptTest(TempDirMixin, unittest.TestCase):
     def setting_lines(self) -> list[str]:
         return [line for line in self.local_env().splitlines() if line.startswith("MAA_WEBUI_MAA_BIN=")]
 
+    def test_only_on_linux(self) -> None:
+        uname = self.path_bin / "uname"
+        uname.write_text("#!/bin/sh\necho Darwin\n", encoding="utf-8")
+        uname.chmod(0o755)
+        root = self.tmp / "other"
+        (root / "scripts").mkdir(parents=True)
+        for name in ("install.sh", "common.sh"):
+            shutil.copy(REPO_DIR / "scripts" / name, root / "scripts" / name)
+        for args in ((), ("--yes", "--no-service"), ("--setup",), ("--check",)):
+            with self.subTest(args=args):
+                result = subprocess.run(["bash", str(root / "scripts" / "install.sh"), *args], env={"PATH": f"{self.path_bin}:/usr/bin:/bin", "HOME": str(self.tmp)}, stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=30)
+                self.assertEqual(result.returncode, 1)
+                self.assertIn("error: maa-webui runs on Linux only, and this is Darwin.", result.stderr)
+                self.assertEqual(sorted(path.name for path in root.iterdir()), ["scripts"])  # nothing was made
+
     def test_maa_on_path_is_pinned_once(self) -> None:
         output = self.steps()
         self.assertIn("Using maa-cli on PATH", output)

@@ -10,8 +10,8 @@ import {configPatch} from "../schema.js";
 import {catalog, config, runState} from "../store.js";
 import {toast} from "../ui.js";
 
-const PRESETS = ["ADB", "PlayCover", "MuMuPro", "Waydroid"];
-const TOUCH_MODES = ["ADB", "MiniTouch", "MaaTouch", "MacPlayTools", "MaaFwAdb"];
+const PRESETS = ["ADB", "Waydroid"];
+const TOUCH_MODES = ["ADB", "MiniTouch", "MaaTouch", "MaaFwAdb"];
 const CLIENT_TYPES = ["Official", "Bilibili", "txwy", "YoStarEN", "YoStarJP", "YoStarKR"];
 const UPDATE_TARGETS = ["hot-update", "core", "cli"];
 const SECTIONS = ["connection", "container", "game", "schedule", "performance", "update", "ui"];

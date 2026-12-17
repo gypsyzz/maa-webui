@@ -46,7 +46,7 @@ usage() {
     cat <<EOF
 Usage: scripts/install.sh [--setup | --yes | --check] [--no-service]
 
-Sets up maa-webui in $ROOT: .venv, maa-cli, MaaCore, local.env, the 合成数量 hook (needs a C
+Sets up maa-webui (Linux only) in $ROOT: .venv, maa-cli, MaaCore, local.env, the 合成数量 hook (needs a C
 compiler, \$CC or cc; optional) and a user systemd service.
 
 On a terminal, a new installation first asks a few questions (language, one user or several,
@@ -122,18 +122,13 @@ setup_venv() {
 # Step 2 -------------------------------------------------------------------------
 
 release_target() {
-    local os arch
-    case "$(uname -s)" in
-        Linux) os="unknown-linux-gnu" ;;
-        Darwin) os="apple-darwin" ;;
-        *) die "no maa-cli release for $(uname -s)" ;;
-    esac
+    local arch
     case "$(uname -m)" in
         x86_64 | amd64) arch="x86_64" ;;
         aarch64 | arm64) arch="aarch64" ;;
         *) die "no maa-cli release for CPU $(uname -m)" ;;
     esac
-    printf '%s-%s' "$arch" "$os"
+    printf '%s-unknown-linux-gnu' "$arch"
 }
 
 sha256_of() {
@@ -332,6 +327,8 @@ main() {
         esac
         shift
     done
+
+    [[ "$(uname -s)" == Linux ]] || die "maa-webui runs on Linux only, and this is $(uname -s). Other computers can open its page in a browser; Windows and macOS have the official MAA clients."
 
     [[ $service -eq 1 ]] || setup_args+=(--no-service)
     if [[ $check -eq 1 ]]; then

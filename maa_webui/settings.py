@@ -5,7 +5,6 @@ from __future__ import annotations
 import os
 import re
 import shutil
-import sys
 from collections.abc import Mapping
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -46,14 +45,12 @@ def stage_table_urls_from(text: str | None) -> tuple[str, ...]:
 
 
 def maa_cli_data_dir(env: Mapping[str, str]) -> Path:
-    """maa-cli's data directory, resolved the way maa-cli does it (MAA_DATA_DIR, XDG_DATA_HOME/maa, platform default)."""
+    """maa-cli's data directory, resolved the way maa-cli does it (MAA_DATA_DIR, XDG_DATA_HOME/maa, ~/.local/share/maa)."""
     if env.get("MAA_DATA_DIR"):
         return Path(env["MAA_DATA_DIR"])
     if env.get("XDG_DATA_HOME"):
         return Path(env["XDG_DATA_HOME"]) / "maa"
     home = Path(env.get("HOME") or Path.home())
-    if sys.platform == "darwin":
-        return home / "Library" / "Application Support" / "com.loong.maa"
     return home / ".local" / "share" / "maa"
 
 

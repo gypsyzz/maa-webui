@@ -8,7 +8,7 @@ from support import TempDirMixin, make_catalog, write_json
 
 from maa_webui.catalog import load_catalog
 from maa_webui.settings import Paths
-from maa_webui.store import Store, default_config, merge_config, parse_task_file, validate_config, validate_tasks
+from maa_webui.store import Store, default_config, fill_config, merge_config, parse_task_file, validate_config, validate_tasks
 from maa_webui.util import ApiError, ValidationError, content_rev
 
 
@@ -209,6 +209,18 @@ class StoreTest(TempDirMixin, unittest.TestCase):
         self.assertEqual(self.store.load(), [])
         self.assertEqual(self.store.config["ui"], {"lang": "en", "hide_closed_stages": True})
         self.assertEqual(json.loads(self.paths.config_json.read_text())["ui"], {"lang": "en", "hide_closed_stages": True})
+
+    def test_macos_values_get_the_default_on_load(self) -> None:
+        for preset, touch in (("PlayCover", "MacPlayTools"), ("MuMuPro", "MiniTouch")):
+            with self.subTest(preset=preset):
+                stored = default_config()
+                stored["connection"].update(preset=preset, address="127.0.0.1:5999")
+                stored["instance_options"]["touch_mode"] = touch
+                with self.assertRaises(ValidationError):  # as the API sees it
+                    validate_config(stored)
+                loaded = validate_config(fill_config(stored))
+                self.assertEqual((loaded["connection"]["preset"], loaded["connection"]["address"]), ("ADB", "127.0.0.1:5999"))
+                self.assertEqual(loaded["instance_options"]["touch_mode"], "MaaTouch" if touch == "MacPlayTools" else touch)
 
     def test_legacy_startup_first_dropped_on_load(self) -> None:
         # The removed 先启动游戏 of 牛杂: such a config must load with every other setting kept, not be set aside.
