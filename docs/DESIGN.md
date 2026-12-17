@@ -70,7 +70,7 @@ Read by the app; `scripts/run.sh` loads them from `local.env`. The gateway's own
   "niuza": {"selected": "SS@Store@Begin", "options": {}},
   "updates": {"auto": false, "interval_hours": 4},
   "container": {"start": false, "stop": false, "stop_delay_minutes": 6},
-  "ui": {"lang": "zh", "hide_closed_stages": true}
+  "ui": {"lang": "zh", "theme": "system", "hide_closed_stages": true}
 }
 ```
 
@@ -83,6 +83,7 @@ Read by the app; `scripts/run.sh` loads them from `local.env`. The gateway's own
 - `niuza.options`: last-used options per entry, keyed by entry `value`.
 - `updates.auto`: automatic updates (section 10), off by default. `updates.interval_hours`: whole hours from 1 to 168, default 4.
 - `container`: the device's container (9.2), only in effect with `MAA_WEBUI_CONTAINER`. `start` and `stop` off by default; `stop_delay_minutes`: whole minutes from 1 to 120, default 6. The container name is not part of the config and cannot be set through the API.
+- `ui.theme`: `system` (follow `prefers-color-scheme`), `light` or `dark`; 设置 → 界面设置 → 主题. The server writes it as `data-theme` on the page's `<html>`, so the page never flashes in the other colours.
 - `ui.hide_closed_stages`: the GUI's 下拉框中隐藏当日不开放关卡, shown under the Fight stage field (6.4). A UI setting, never a task param.
 - A stored config that lacks a key of this version gets the default (and is written back).
 - Validation is strict: unknown top-level keys are rejected, wrong types are rejected with the field path in the error.
@@ -489,7 +490,7 @@ The stock numbers of the stage field (6.4) come from this instance's own runs, a
 - 牛杂: entry list by category on the left, tip + options + start button in the middle, log on the right. Entries that spend currency ask for confirmation; for 缺口材料合成 with a 合成数量 above 0 the confirmation also names that number (7.1).
 - 设置: sections 连接设置, 容器 (only when `/api/state` says a container is configured: 运行前启动容器, 运行结束后停止容器, the delay in minutes, the planned stop, and a help line saying the container is set in `local.env`), 游戏设置, 定时执行, 性能设置, 软件更新, 界面设置.
 - The form renderer is generic over the field format of 6.1. It edits only the keys named by fields and never drops unknown keys.
-- No external assets, no build step. Light and dark through `prefers-color-scheme`.
+- No external assets, no build step. Light and dark through `prefers-color-scheme`, or as `ui.theme` says; the gateway's own pages always follow the system.
 
 ## 12. Install script
 

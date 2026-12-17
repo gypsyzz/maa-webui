@@ -14,7 +14,14 @@ const PRESETS = ["ADB", "Waydroid"];
 const TOUCH_MODES = ["ADB", "MiniTouch", "MaaTouch", "MaaFwAdb"];
 const CLIENT_TYPES = ["Official", "Bilibili", "txwy", "YoStarEN", "YoStarJP", "YoStarKR"];
 const UPDATE_TARGETS = ["hot-update", "core", "cli"];
+const THEMES = ["system", "light", "dark"];
 const SECTIONS = ["connection", "container", "game", "schedule", "performance", "update", "ui"];
+
+// As the server writes it into the page (templates/index.html): app.css reads data-theme, the browser's own controls the meta.
+function applyTheme(theme) {
+  document.documentElement.dataset.theme = theme;
+  document.querySelector('meta[name="color-scheme"]').content = theme === "system" ? "light dark" : theme;
+}
 
 export class SettingsView {
   constructor(logStore) {
@@ -470,6 +477,8 @@ export class SettingsView {
       setLang(lang);
       this.content.querySelector("#settings-ui select")?.focus();
     });
-    return this.section("ui", this.row("ui.lang", "settings.ui.lang", select));
+    const theme = this.select("ui.theme", THEMES.map((value) => ({value, key: `settings.ui.theme.${value}`})));
+    theme.addEventListener("change", () => applyTheme(theme.value));
+    return this.section("ui", this.row("ui.lang", "settings.ui.lang", select), this.row("ui.theme", "settings.ui.theme", theme));
   }
 }

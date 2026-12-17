@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import time
 import unittest
 import warnings
@@ -121,6 +122,22 @@ class PagesTest(ApiTestCase):
         self.assertEqual(self.client.get("/?lang=fr").context["lang"], "zh")
         self.assertEqual(self.client.get(static_url()).status_code, 200)
         self.assertEqual(self.client.get("/nope").status_code, 404)
+
+
+    def test_theme(self) -> None:
+        self.assertIn('data-theme="system"', self.client.get("/farm").text)
+        for theme, scheme in (("dark", "dark"), ("light", "light"), ("system", "light dark")):
+            with self.subTest(theme=theme):
+                self.assertEqual(self.put("/api/config", {"config": {"ui": {"theme": theme}}, "rev": self.client.get("/api/config").json()["rev"]}).status_code, 200)
+                page = self.client.get("/settings").text
+                self.assertIn(f'data-theme="{theme}"', page)
+                self.assertIn(f'<meta name="color-scheme" content="{scheme}">', page)
+
+    def test_both_dark_palettes_are_the_same(self) -> None:
+        css = (PACKAGE_DIR / "static" / "app.css").read_text(encoding="utf-8")
+        chosen, system = (dict(re.findall(r"(--[a-z0-9-]+): ([^;]+);", css.split(start, 1)[1].split("}", 1)[0])) for start in (':root[data-theme="dark"] {', ':root:not([data-theme="light"]) {'))
+        self.assertGreater(len(chosen), 20)
+        self.assertEqual(chosen, system)
 
 
 class HeadersTest(ApiTestCase):

@@ -64,7 +64,7 @@ def create_app(settings: Settings | None = None) -> Starlette:
         prefix = path_prefix(request.headers.get(PREFIX_HEADER))
         badge = (settings.name or strings.get("selector.main", "")) if prefix else settings.name
         # `/?list`: the selector even when this is the gateway's only instance, whose `/` would lead straight back here.
-        context = {"lang": lang, "initial_view": PAGES[request.url.path], "name": settings.name, "badge": badge, "prefix": prefix, "selector_url": "/?list" if prefix else None, "selector_tip": strings.get("selector.back", "")}
+        context = {"lang": lang, "theme": controller.store.config["ui"]["theme"], "initial_view": PAGES[request.url.path], "name": settings.name, "badge": badge, "prefix": prefix, "selector_url": "/?list" if prefix else None, "selector_tip": strings.get("selector.back", "")}
         return templates.TemplateResponse(request, "index.html", context, headers={"Content-Security-Policy": PAGE_CSP})
 
     # State and log -----------------------------------------------------------

@@ -1,4 +1,4 @@
-/* maa-webui: laid out like the MAA desktop GUI. Light and dark follow prefers-color-scheme. System fonts only. */
+/* maa-webui: laid out like the MAA desktop GUI. Light and dark follow the system or 界面设置. System fonts only. */
 
 :root {
   color-scheme: light dark;
@@ -37,8 +37,45 @@
   --backdrop: rgba(0, 0, 0, 0.32);
 }
 
+/* 界面设置 → 主题: <html data-theme> is system, light or dark (the gateway's pages have none: they follow the system).
+   The dark colours stand here twice, for the system's choice and for the user's; a test keeps the two the same. */
+:root[data-theme="light"] {
+  color-scheme: light;
+}
+
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --bg: #1e1e1e;
+  --bg-sunken: #171717;
+  --region: #232323;
+  --band: #2b2b2b;
+  --input-bg: #262626;
+  --border: #3a3a3a;
+  --border-strong: #4a4a4a;
+  --text: #e4e4e4;
+  --text-2: #b3b3b3;
+  --text-3: #7d7d7d;
+  --primary: #4a82f6;
+  --primary-hover: #6797f8;
+  --primary-soft: #1f2b44;
+  --primary-line: #34508a;
+  --success: #4cc27b;
+  --success-soft: #1c3326;
+  --warn: #f0a443;
+  --warn-soft: #3a2c14;
+  --warn-line: #6b5124;
+  --danger: #ff6b76;
+  --danger-soft: #3d1f23;
+  --log-time: #7d7d7d;
+  --log-debug: #8a8a8a;
+  --log-warn: #f0a443;
+  --log-error: #ff6b76;
+  --shadow: 0 8px 28px rgba(0, 0, 0, 0.5);
+  --backdrop: rgba(0, 0, 0, 0.55);
+}
+
 @media (prefers-color-scheme: dark) {
-  :root {
+  :root:not([data-theme="light"]) {
     --bg: #1e1e1e;
     --bg-sunken: #171717;
     --region: #232323;

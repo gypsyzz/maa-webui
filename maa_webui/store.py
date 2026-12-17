@@ -11,7 +11,7 @@ from collections.abc import Awaitable, Callable
 from pathlib import Path
 from typing import Any
 
-from .constants import CLIENT_TYPES, CONNECTION_PRESETS, CONTAINER_STOP_DELAY_MINUTES, DEFAULT_QUEUE, POST_ACTIONS, QUEUE_TASK_TYPES, TASK_TYPES, TIMER_COUNT, TOUCH_MODES, UI_LANGS, UPDATE_INTERVAL_HOURS, WEEKDAYS
+from .constants import CLIENT_TYPES, CONNECTION_PRESETS, CONTAINER_STOP_DELAY_MINUTES, DEFAULT_QUEUE, POST_ACTIONS, QUEUE_TASK_TYPES, TASK_TYPES, TIMER_COUNT, TOUCH_MODES, UI_LANGS, UI_THEMES, UPDATE_INTERVAL_HOURS, WEEKDAYS
 from .settings import Paths
 from .util import ApiError, ValidationError, atomic_write_json, content_rev, deep_copy, is_int, now_local, read_json
 
@@ -35,7 +35,7 @@ def default_config() -> dict[str, Any]:
         "niuza": {"selected": "SS@Store@Begin", "options": {}},
         "updates": {"auto": False, "interval_hours": 4},
         "container": {"start": False, "stop": False, "stop_delay_minutes": 6},
-        "ui": {"lang": "zh", "hide_closed_stages": True},
+        "ui": {"lang": "zh", "theme": "system", "hide_closed_stages": True},
     }
 
 
@@ -79,7 +79,7 @@ _SECTIONS: dict[str, tuple[str, ...]] = {
     "niuza": ("selected", "options"),
     "updates": ("auto", "interval_hours"),
     "container": ("start", "stop", "stop_delay_minutes"),
-    "ui": ("lang", "hide_closed_stages"),
+    "ui": ("lang", "theme", "hide_closed_stages"),
 }
 _TOP_KEYS: tuple[str, ...] = ("version", "connection", "instance_options", "static_options", "client_type", "post_action", "timers", "niuza", "updates", "container", "ui")
 # Keys that older versions stored. A stored config loses them on load instead of failing validation; the API still rejects them.
@@ -145,6 +145,7 @@ def validate_config(config: Any) -> dict[str, Any]:
         raise ValidationError(f"container.stop_delay_minutes must be a whole number of minutes from {low} to {high}", "container.stop_delay_minutes")
 
     _enum(config["ui"]["lang"], "ui.lang", UI_LANGS)
+    _enum(config["ui"]["theme"], "ui.theme", UI_THEMES)
     _bool(config["ui"]["hide_closed_stages"], "ui.hide_closed_stages")
     return config
 

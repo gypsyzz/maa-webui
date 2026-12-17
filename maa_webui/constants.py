@@ -36,6 +36,7 @@ TOUCH_MODES: tuple[str, ...] = ("ADB", "MiniTouch", "MaaTouch", "MaaFwAdb")
 CLIENT_TYPES: tuple[str, ...] = ("Official", "Bilibili", "txwy", "YoStarEN", "YoStarJP", "YoStarKR")
 POST_ACTIONS: tuple[str, ...] = ("none", "exit_game")
 UI_LANGS: tuple[str, ...] = ("zh", "en")
+UI_THEMES: tuple[str, ...] = ("system", "light", "dark")
 TIMER_COUNT = 8
 
 # A task's `weekdays` (DESIGN section 4): ISO weekday numbers, 1 = Monday … 7 = Sunday. New tasks get all seven.

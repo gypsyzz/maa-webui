@@ -18,7 +18,7 @@ class ConfigValidationTest(unittest.TestCase):
         self.assertEqual(len(config["timers"]["items"]), 8)
         self.assertEqual(config["connection"]["preset"], "ADB")
         self.assertEqual(config["static_options"], {"gpu_ocr": None})
-        self.assertEqual(config["ui"], {"lang": "zh", "hide_closed_stages": True})
+        self.assertEqual(config["ui"], {"lang": "zh", "theme": "system", "hide_closed_stages": True})
         self.assertEqual(config["updates"], {"auto": False, "interval_hours": 4})
         for hours in (1, 168):
             self.assertEqual(merge_config(config, {"updates": {"interval_hours": hours}})["updates"]["interval_hours"], hours)
@@ -42,6 +42,7 @@ class ConfigValidationTest(unittest.TestCase):
             ({"timers": {"items": [{"enabled": "no", "time": "07:00"}] * 8}}, "timers.items.0.enabled"),
             ({"niuza": {"options": {"x": []}}}, "niuza.options.x"),
             ({"ui": {"lang": "fr"}}, "ui.lang"),
+            ({"ui": {"theme": "blue"}}, "ui.theme"),
             ({"ui": {"hide_closed_stages": "yes"}}, "ui.hide_closed_stages"),
             ({"updates": {"auto": "yes"}}, "updates.auto"),
             ({"updates": {"interval_hours": 0}}, "updates.interval_hours"),
@@ -207,8 +208,8 @@ class StoreTest(TempDirMixin, unittest.TestCase):
         stored["ui"] = {"lang": "en"}  # written before the stage option existed
         write_json(self.paths.config_json, stored)
         self.assertEqual(self.store.load(), [])
-        self.assertEqual(self.store.config["ui"], {"lang": "en", "hide_closed_stages": True})
-        self.assertEqual(json.loads(self.paths.config_json.read_text())["ui"], {"lang": "en", "hide_closed_stages": True})
+        self.assertEqual(self.store.config["ui"], {"lang": "en", "theme": "system", "hide_closed_stages": True})
+        self.assertEqual(json.loads(self.paths.config_json.read_text())["ui"], {"lang": "en", "theme": "system", "hide_closed_stages": True})
 
     def test_macos_values_get_the_default_on_load(self) -> None:
         for preset, touch in (("PlayCover", "MacPlayTools"), ("MuMuPro", "MiniTouch")):

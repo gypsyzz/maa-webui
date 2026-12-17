@@ -1,9 +1,9 @@
 <!DOCTYPE html>
-<html lang="{{ 'zh-CN' if lang == 'zh' else 'en' }}">
+<html lang="{{ 'zh-CN' if lang == 'zh' else 'en' }}" data-theme="{{ theme }}">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="color-scheme" content="light dark">
+<meta name="color-scheme" content="{{ 'light dark' if theme == 'system' else theme }}">
 <meta name="referrer" content="no-referrer">
 <title>{% if name %}{{ name }} · {% endif %}MAA WebUI</title>
 <link rel="icon" href="{{ prefix }}/static/icon.svg" type="image/svg+xml">
