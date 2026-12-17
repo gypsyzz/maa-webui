@@ -30,6 +30,7 @@ from starlette.routing import Mount, Route
 from starlette.templating import Jinja2Templates
 from starlette.types import ASGIApp, Receive, Scope, Send
 
+from . import __version__
 from .constants import UI_LANGS
 from .guards import MAX_BODY, PAGE_CSP, PREFIX_HEADER, SECURITY_HEADERS, Guard, PageFiles, accepted_hosts, request_headers, send_json, with_security_headers
 from .instances import Instance, InstanceList, StatusBoard, instance_url
@@ -267,7 +268,7 @@ class Gateway:
 
     async def api(self, request: Request) -> Response:
         """`GET /api/instances`, `POST /api/instances/enabled`; any other `/api/` path is not the gateway's."""
-        routes = {"instances": (SAFE, self.api_instances), "instances/enabled": (("POST",), self.api_enabled)}
+        routes = {"instances": (SAFE, self.api_instances), "instances/enabled": (("POST",), self.api_enabled), "version": (SAFE, self.api_version)}
         route = routes.get(request.path_params["rest"])
         if route is None:
             raise ApiError(404, "not found: an instance's API is under /<slug>/api/")
@@ -280,6 +281,10 @@ class Gateway:
         instances = await self.instances()
         states = await self.board.statuses(self.http(), instances)
         return JSONResponse([{"slug": item.slug, "name": item.name, "main": item.main, **state} for item, state in zip(instances, states, strict=True)])
+
+    async def api_version(self, request: Request) -> Response:
+        """The gateway's version: the web UI's update waits until a restarted gateway answers with the new one (DESIGN 13)."""
+        return JSONResponse({"version": __version__})
 
     async def api_enabled(self, request: Request) -> Response:
         """The timer switch of any instance in the list (DESIGN 12.4)."""

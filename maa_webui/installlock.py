@@ -57,6 +57,17 @@ class InstallLock:
         fallback = self.fallback_dir or (Path(runtime) if runtime and Path(runtime).is_dir() else Path(tempfile.gettempdir()))
         return [installation / LOCK_NAME, fallback / f"maa-webui-{os.getuid()}-{digest}.lock"]
 
+    def path(self) -> Path:
+        """The lock file the instances meet on: the first candidate that opens. For the web UI's update (DESIGN 13),
+        whose own process takes the lock, because it outlives the service that starts it."""
+        for path in self.candidates():
+            try:
+                os.close(os.open(path, os.O_RDWR | os.O_CREAT | os.O_CLOEXEC | os.O_NOFOLLOW, 0o600))
+            except OSError:
+                continue
+            return path
+        raise ApiError(500, "cannot open the MAA installation lock")
+
     def _open(self) -> int:
         error: OSError | None = None
         for path in self.candidates():

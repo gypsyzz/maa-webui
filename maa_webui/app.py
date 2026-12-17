@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import logging
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
@@ -14,9 +15,11 @@ from starlette.responses import JSONResponse, Response, StreamingResponse
 from starlette.routing import Mount, Route
 from starlette.templating import Jinja2Templates
 
+from . import __version__
 from .constants import UI_LANGS
 from .controller import Controller
 from .guards import MAX_BODY, PAGE_CSP, PREFIX_HEADER, SECURITY_HEADERS, GuardMiddleware, PageFiles, path_prefix
+from .links import about
 from .options import get_options
 from .runner import event_stream
 from .settings import PACKAGE_DIR, Settings
@@ -63,7 +66,7 @@ def create_app(settings: Settings | None = None) -> Starlette:
         prefix = path_prefix(request.headers.get(PREFIX_HEADER))
         badge = (settings.name or strings.get("selector.main", "")) if prefix else settings.name
         # `/?list`: the selector even when this is the gateway's only instance, whose `/` would lead straight back here.
-        context = {"lang": lang, "theme": controller.store.config["ui"]["theme"], "initial_view": PAGES[request.url.path], "name": settings.name, "badge": badge, "prefix": prefix, "selector_url": "/?list" if prefix else None, "selector_tip": strings.get("selector.back", "")}
+        context = {"lang": lang, "theme": controller.store.config["ui"]["theme"], "initial_view": PAGES[request.url.path], "name": settings.name, "badge": badge, "prefix": prefix, "selector_url": "/?list" if prefix else None, "selector_tip": strings.get("selector.back", ""), "version": __version__}
         return templates.TemplateResponse(request, "index.html", context, headers={"Content-Security-Policy": PAGE_CSP})
 
     # State and log -----------------------------------------------------------
@@ -149,6 +152,28 @@ def create_app(settings: Settings | None = None) -> Starlette:
         body = await read_json_body(request)
         return JSONResponse(await controller.start_update(body.get("target")))
 
+    # The web UI's own updates (DESIGN 13) ----------------------------------
+
+    async def api_webui(request: Request) -> Response:
+        return JSONResponse(await controller.webui_info())
+
+    async def api_webui_check(request: Request) -> Response:
+        return JSONResponse(await controller.webui_check())
+
+    async def api_webui_update(request: Request) -> Response:
+        body = await read_json_body(request)
+        for name in body:
+            if name != "version":
+                raise ValidationError(f"unknown field {name}", name)
+        return JSONResponse(await controller.webui_update(body.get("version")), status_code=202)
+
+    async def api_about(request: Request) -> Response:
+        """The links of 设置 → 关于 and of 软件更新 (DESIGN 11): this project's from the release check's repository."""
+        return JSONResponse(about(settings.release_repo))
+
+    async def api_webui_log(request: Request) -> Response:
+        return JSONResponse({"text": await asyncio.to_thread(controller.selfupdate.log_text)})
+
     # 牛杂 --------------------------------------------------------------------
 
     async def api_niuza(request: Request) -> Response:
@@ -226,6 +251,11 @@ def create_app(settings: Settings | None = None) -> Starlette:
         Route("/api/touch", api_touch, methods=["POST"]),
         Route("/api/versions", api_versions, methods=["GET"]),
         Route("/api/update", api_update, methods=["POST"]),
+        Route("/api/webui", api_webui, methods=["GET"]),
+        Route("/api/webui/check", api_webui_check, methods=["POST"]),
+        Route("/api/webui/update", api_webui_update, methods=["POST"]),
+        Route("/api/webui/log", api_webui_log, methods=["GET"]),
+        Route("/api/about", api_about, methods=["GET"]),
         Mount("/static", app=PageFiles(directory=str(PACKAGE_DIR / "static")), name="static"),
     ]
     app = Starlette(

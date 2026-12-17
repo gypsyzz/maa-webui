@@ -291,7 +291,7 @@ class UpdatesApiTest(ApiTestCase):
     def test_automatic_update_settings_and_next_update(self) -> None:
         self.assertIsNone(self.client.get("/api/state").json()["next_update"])
         config = self.client.get("/api/config").json()
-        self.assertEqual(config["config"]["updates"], {"auto": False, "interval_hours": 4})
+        self.assertEqual(config["config"]["updates"], {"auto": False, "interval_hours": 24})
         response = self.put("/api/config", {"config": {"updates": {"auto": True, "interval_hours": 6}}, "rev": config["rev"]})
         self.assertEqual(response.status_code, 200)
         self.assertEqual(self.client.get("/api/config").json()["config"]["updates"], {"auto": True, "interval_hours": 6})

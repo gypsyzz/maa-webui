@@ -50,6 +50,10 @@ export class LogStore {
     source.addEventListener("queue", () => this.onQueue && this.onQueue());
     // The first-visit hint has ended: a device has answered, or it was dismissed on another page (DESIGN 11).
     source.addEventListener("setup_hint", () => this.onSetupHint && this.onSetupHint());
+    // The label of the top row may have changed: a new web UI release, a failed automatic MAA update (DESIGN 13, 10).
+    source.addEventListener("webui", () => this.onWebui && this.onWebui());
+    // The MAA installation has changed (an update here or in another instance): versions to load again (DESIGN 10).
+    source.addEventListener("versions", () => this.onVersions && this.onVersions());
     source.addEventListener("open", () => this.setConnected(true));
     source.addEventListener("error", () => {
       // Reconnect ourselves (with backoff and `after`) instead of relying on the browser's fixed retry.

@@ -34,6 +34,7 @@ class MaaInfo:
         self._versions_key: tuple[str, int, int] | None = None
         self._versions_time = 0.0
         self._lock = asyncio.Lock()
+        self._installation: tuple[Any, ...] | None = None
 
     def _binary_key(self) -> tuple[Path, tuple[str, int, int]] | None:
         path = self.settings.resolve_maa()
@@ -61,6 +62,32 @@ class MaaInfo:
 
     def invalidate(self) -> None:
         self._versions = None
+
+    def _installation_signature(self) -> tuple[Any, ...]:
+        """What an update changes, whichever instance ran it (they share one installation): the maa-cli binary, MaaCore
+        (`lib/libMaaCore.so` beside the resource) and every version.json of the resource."""
+        files: list[Path] = [self.settings.resource_dir.parent / "lib" / "libMaaCore.so", *(directory / "version.json" for directory in self.settings.resource_dirs())]
+        maa = self.settings.resolve_maa()
+        if maa is not None:
+            files.insert(0, maa)
+        stamps: list[Any] = []
+        for path in files:
+            try:
+                stat = path.stat()
+                stamps.append((str(path), stat.st_mtime_ns, stat.st_size))
+            except OSError:
+                stamps.append((str(path), None))
+        return tuple(stamps)
+
+    def installation_changed(self) -> bool:
+        """For the scheduler's tick (DESIGN 10): whether the installation has changed since the last look, in which case
+        the cached versions are dropped. The first look only remembers."""
+        signature = self._installation_signature()
+        changed = self._installation is not None and signature != self._installation
+        self._installation = signature
+        if changed:
+            self.invalidate()
+        return changed
 
     async def _probe(self) -> dict[str, Any]:
         found = self._binary_key()

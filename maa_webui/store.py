@@ -33,7 +33,7 @@ def default_config() -> dict[str, Any]:
         "post_action": "none",
         "timers": {"force": False, "items": [{"enabled": False, "time": f"{index * 3:02d}:00"} for index in range(TIMER_COUNT)]},
         "niuza": {"selected": "SS@Store@Begin", "options": {}},
-        "updates": {"auto": False, "interval_hours": 4},
+        "updates": {"auto": False, "interval_hours": 24},
         "container": {"start": False, "stop": False, "stop_delay_minutes": 6},
         "ui": {"lang": "zh", "theme": "system", "hide_closed_stages": True},
     }

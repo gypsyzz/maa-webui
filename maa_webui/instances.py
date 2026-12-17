@@ -115,6 +115,14 @@ class InstanceList:
         self._last = (keys, result)
         return result
 
+    def address(self, name: str) -> tuple[str, int] | None:
+        """(host, port) of the main instance (empty name) or of an extra one, read as for the list; None when it does not load.
+        For the web UI's update, which waits until each restarted instance answers (DESIGN 13)."""
+        if name and not NAME_RE.fullmatch(name):
+            return None
+        read = self._read(name)
+        return (read.host or DEFAULT_HOST, read.port) if read else None
+
     def _read(self, name: str) -> _Read | None:
         who = f"instance {name}" if name else "the main instance"
         # The environment a service would start with: nothing of the caller's own MAA_WEBUI_* settings.

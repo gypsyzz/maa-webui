@@ -9,6 +9,8 @@ from collections.abc import Mapping
 from dataclasses import dataclass, field
 from pathlib import Path
 
+from .links import RELEASE_REPO
+
 PACKAGE_DIR = Path(__file__).resolve().parent
 REPO_DIR = PACKAGE_DIR.parent
 
@@ -22,6 +24,12 @@ DEFAULT_STAGE_TABLE_URLS = (
 )
 # Docker's own pattern for container names (a container ID matches it too).
 CONTAINER_NAME_RE = re.compile(r"^[a-zA-Z0-9][a-zA-Z0-9_.-]+$")
+# The web UI's own releases (DESIGN 13): GitHub's answer for the latest release of this repository. Only forks and the
+# tests name another one (MAA_WEBUI_RELEASE_URL), always of this shape, which also names the repository `origin` must be.
+DEFAULT_RELEASE_URL = f"https://api.github.com/repos/{RELEASE_REPO}/releases/latest"
+RELEASE_URL_RE = re.compile(r"https?://[^/?#\s]+/repos/([A-Za-z0-9_.-]{1,100})/([A-Za-z0-9_.-]{1,100})/releases/latest")
+# The systemd user units of the web UI itself (DESIGN 12, 12.1): the main instance and the extra ones.
+SERVICE_UNIT_RE = re.compile(r"maa-webui(?:@[A-Za-z0-9][A-Za-z0-9_-]{0,31})?\.service")
 
 
 def shared_cache_from(env: Mapping[str, str]) -> Path:
@@ -42,6 +50,31 @@ def stage_table_urls_from(text: str | None) -> tuple[str, ...]:
         if not url.startswith(("https://", "http://")):
             raise SystemExit(f"MAA_WEBUI_STAGE_TABLE_URLS: not an http(s) URL: {url!r}")
     return urls
+
+
+def release_url_from(text: str | None) -> str:
+    """MAA_WEBUI_RELEASE_URL: unset or empty, this repository's; else an http(s) URL `…/repos/<owner>/<name>/releases/latest`."""
+    if not text:
+        return DEFAULT_RELEASE_URL
+    if not RELEASE_URL_RE.fullmatch(text.strip()):
+        raise SystemExit("MAA_WEBUI_RELEASE_URL: not an http(s) URL ending in /repos/<owner>/<name>/releases/latest")
+    return text.strip()
+
+
+def service_unit_from(cgroup: str) -> str:
+    """The web UI's own user unit this process runs in, from /proc/self/cgroup (`0::/…/app.slice/maa-webui.service`); empty otherwise."""
+    for line in cgroup.splitlines():
+        last = line.rsplit("/", 1)[-1].strip()
+        if SERVICE_UNIT_RE.fullmatch(last):
+            return last
+    return ""
+
+
+def own_service_unit() -> str:
+    try:
+        return service_unit_from(Path("/proc/self/cgroup").read_text(encoding="utf-8", errors="replace"))
+    except OSError:
+        return ""
 
 
 def maa_cli_data_dir(env: Mapping[str, str]) -> Path:
@@ -168,6 +201,13 @@ class Settings:
     # from the same folder). Not part of the environment: the programs on PATH; tests give fakes.
     waydroid_bin: str = "waydroid"
     systemd_run_bin: str = "systemd-run"
+    # The web UI's own updates (DESIGN 13): where to ask for the latest release (from_env: this repository's; built in
+    # code, the tests', none, so nothing is asked), the checkout to update, git, and the user unit this process runs in
+    # (from /proc/self/cgroup; empty when it is not one of the web UI's units, and then the page cannot update).
+    release_url: str = ""
+    repo_dir: Path = REPO_DIR
+    git_bin: str = "git"
+    service_unit: str = ""
     # Taps and swipes from the screenshot panel (DESIGN 9.3); off unless MAA_WEBUI_TOUCH=1, because the page has no login.
     touch: bool = False
     catalog_dir: Path = PACKAGE_DIR / "catalog"
@@ -223,7 +263,15 @@ class Settings:
             container=container,
             docker_bin=env.get("MAA_WEBUI_DOCKER_BIN") or "docker",
             touch=(env.get("MAA_WEBUI_TOUCH") or "").strip() == "1",
+            release_url=release_url_from(env.get("MAA_WEBUI_RELEASE_URL")),
+            service_unit=own_service_unit(),
         )
+
+    @property
+    def release_repo(self) -> str:
+        """`owner/name` of the repository whose releases are offered; empty without a release URL."""
+        match = RELEASE_URL_RE.fullmatch(self.release_url)
+        return f"{match.group(1)}/{match.group(2)}" if match else ""
 
     def resolve_maa(self) -> Path | None:
         """The maa-cli binary as an existing path, or None."""

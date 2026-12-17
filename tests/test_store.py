@@ -19,7 +19,7 @@ class ConfigValidationTest(unittest.TestCase):
         self.assertEqual(config["connection"]["preset"], "ADB")
         self.assertEqual(config["static_options"], {"gpu_ocr": None})
         self.assertEqual(config["ui"], {"lang": "zh", "theme": "system", "hide_closed_stages": True})
-        self.assertEqual(config["updates"], {"auto": False, "interval_hours": 4})
+        self.assertEqual(config["updates"], {"auto": False, "interval_hours": 24})
         for hours in (1, 168):
             self.assertEqual(merge_config(config, {"updates": {"interval_hours": hours}})["updates"]["interval_hours"], hours)
 
@@ -187,9 +187,9 @@ class StoreTest(TempDirMixin, unittest.TestCase):
         stored["connection"]["address"] = "192.0.2.10:5555"
         write_json(self.paths.config_json, stored)
         self.assertEqual(self.store.load(), [])
-        self.assertEqual(self.store.config["updates"], {"auto": False, "interval_hours": 4})
+        self.assertEqual(self.store.config["updates"], {"auto": False, "interval_hours": 24})
         self.assertEqual(self.store.config["connection"]["address"], "192.0.2.10:5555")
-        self.assertEqual(json.loads(self.paths.config_json.read_text())["updates"], {"auto": False, "interval_hours": 4})
+        self.assertEqual(json.loads(self.paths.config_json.read_text())["updates"], {"auto": False, "interval_hours": 24})
 
     def test_config_change_hook_gets_old_and_new(self) -> None:
         self.store.load()

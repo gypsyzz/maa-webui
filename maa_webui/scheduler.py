@@ -1,6 +1,6 @@
 """Timers and automatic updates (DESIGN section 10): wake every 20 s and when a run ends, fire each enabled HH:MM slot
-once per day, start the automatic update when its interval has passed, and keep fired slots and the update anchor in
-state.json."""
+once per day, start the automatic update when its interval has passed (and with it the check for a new web UI release,
+DESIGN 13), and keep fired slots, the update anchor and the last automatic update in state.json."""
 
 from __future__ import annotations
 
@@ -40,6 +40,15 @@ def _parse_iso(value: Any) -> datetime | None:
     return parsed if parsed.tzinfo is not None else parsed.astimezone()
 
 
+def _last_auto(value: Any) -> dict[str, Any] | None:
+    """`last_auto_update` of state.json as written; anything else counts as none."""
+    if not isinstance(value, dict) or not isinstance(value.get("ok"), bool) or _parse_iso(value.get("at")) is None:
+        return None
+    seq = value.get("seq")
+    boot = value.get("boot")
+    return {"at": value["at"], "ok": value["ok"], "boot": boot if isinstance(boot, str) else "", "seq": seq if isinstance(seq, int) and not isinstance(seq, bool) and seq >= 0 else 0}
+
+
 class Scheduler:
     def __init__(
         self,
@@ -54,6 +63,8 @@ class Scheduler:
         plan_queue: Callable[[], Awaitable[QueuePlan]] | None = None,
         updating_elsewhere: Callable[[], bool] | None = None,
         stop_container: Callable[[str | None], Awaitable[str | None]] | None = None,
+        check_release: Callable[[float], Awaitable[Any]] | None = None,
+        on_tick: Callable[[], Awaitable[None]] | None = None,
     ) -> None:
         self.store = store
         self.runner = runner
@@ -87,6 +98,19 @@ class Scheduler:
         # Automatic updates are due `interval_hours` after the anchor (set on switch-on and after each automatic update).
         self.update_anchor: datetime | None = None
         self._auto_running = False
+        # The last automatic update (when it started, whether it ended with exit code 0, and where its lines begin in this
+        # process's log) and the last update of any kind that succeeded: the settings show the first, the top row says
+        # MAA 更新失败 while the first failed and nothing has succeeded since (DESIGN 10, 11). Kept in state.json.
+        self.last_auto_update: dict[str, Any] | None = None
+        self.last_update_ok_at: datetime | None = None
+        self._auto_seq = 0
+        self._auto_started: datetime | None = None
+        # The web UI's release check (DESIGN 13) runs once per due automatic update, beside it: `max_age` seconds lets
+        # the instances share one answer per interval. `on_tick`: looks at what other instances may have changed.
+        self.check_release = check_release
+        self.on_tick = on_tick
+        self._checked_for: datetime | None = None
+        self._check_task: asyncio.Task[Any] | None = None
         # A timer that fired during an update: (HH:MM, deadline). The queue starts when the update ends.
         self.deferred: tuple[str, datetime] | None = None
         self._wake = asyncio.Event()
@@ -114,6 +138,8 @@ class Scheduler:
         hint = doc.get("setup_hint")
         self.setup_hint = hint if isinstance(hint, bool) else None
         self.update_anchor = _parse_iso(doc.get("update_anchor"))
+        self.last_auto_update = _last_auto(doc.get("last_auto_update"))
+        self.last_update_ok_at = _parse_iso(doc.get("last_update_ok_at"))
         auto = self.store.config["updates"]["auto"]
         if auto and self.update_anchor is None:
             # Switched on before the anchor existed (an older state.json, or config.json edited by hand): start counting now.
@@ -134,7 +160,17 @@ class Scheduler:
 
     def _state_doc(self) -> dict[str, Any]:
         self.fired = self.fired[-_KEEP_SLOTS:]
-        return {"version": STATE_VERSION, "fired": list(self.fired), "update_anchor": iso(self.update_anchor), "container_stop_at": iso(self.container_stop_at), "container_stop_exit": self.container_stop_exit, "timers_enabled": self.enabled, "setup_hint": self.setup_hint is True}
+        return {
+            "version": STATE_VERSION,
+            "fired": list(self.fired),
+            "update_anchor": iso(self.update_anchor),
+            "container_stop_at": iso(self.container_stop_at),
+            "container_stop_exit": self.container_stop_exit,
+            "timers_enabled": self.enabled,
+            "setup_hint": self.setup_hint is True,
+            "last_auto_update": self.last_auto_update,
+            "last_update_ok_at": iso(self.last_update_ok_at),
+        }
 
     def _write_state(self) -> None:
         try:
@@ -192,13 +228,33 @@ class Scheduler:
         return self._save_state()
 
     def _run_finished(self, kind: str | None, exit_code: int | None) -> Awaitable[None] | None:
-        """Runner hook: tick again at once (a deferred timer may start), and after an automatic update set the anchor to now."""
+        """Runner hook: tick again at once (a deferred timer may start); after an automatic update set the anchor to now
+        and keep how it ended; after any update that succeeded, keep when."""
         self._wake.set()
-        if kind == "update" and self._auto_running:
+        if kind != "update":
+            return None
+        failed_before = self.maa_update_failed
+        if exit_code == 0:
+            self.last_update_ok_at = self._now()
+        if self._auto_running:
             self._auto_running = False
             self.update_anchor = self._now()
-            return self._save_state()
-        return None
+            self._record_auto(self._auto_started or self._now(), exit_code == 0)
+        if failed_before != self.maa_update_failed:
+            self.runner.notify("webui", {})
+        return self._save_state()
+
+    def _record_auto(self, started: datetime, ok: bool) -> None:
+        self.last_auto_update = {"at": iso(started), "ok": ok, "boot": self.runner.boot, "seq": self._auto_seq}
+
+    @property
+    def maa_update_failed(self) -> bool:
+        """The last automatic update failed, and no update has succeeded since: the label in the top row (DESIGN 11)."""
+        last = self.last_auto_update
+        if last is None or last["ok"]:
+            return False
+        at = _parse_iso(last["at"])
+        return self.last_update_ok_at is None or at is None or self.last_update_ok_at < at
 
     # Ticks -----------------------------------------------------------------------------------------------------------
 
@@ -213,6 +269,8 @@ class Scheduler:
         fired = await self._tick_timer(now)
         await self._tick_update(now)
         await self._tick_container(now)
+        if self.on_tick is not None:
+            await self.on_tick()
         return fired
 
     async def _tick_timer(self, now: datetime) -> bool:
@@ -312,9 +370,18 @@ class Scheduler:
             self.update_anchor = now.replace(microsecond=0)
             await self._save_state()
             return
-        if now < self.update_anchor + timedelta(hours=updates["interval_hours"]) or not self.runner.idle or self.deferred is not None:
+        if now < self.update_anchor + timedelta(hours=updates["interval_hours"]):
+            return
+        if self.check_release is not None and self._checked_for != self.update_anchor:
+            # The web UI's release check, once per due update and beside it: it never delays the update or a timer.
+            self._checked_for = self.update_anchor
+            if self._check_task is None or self._check_task.done():
+                self._check_task = asyncio.create_task(self._check_release(updates["interval_hours"] * 3600.0))
+        if not self.runner.idle or self.deferred is not None:
             return
         self._auto_running = True
+        self._auto_seq = self.runner.last_seq
+        self._auto_started = now.replace(microsecond=0)
         try:
             await self.start_update()
             self._update_waiting = False
@@ -327,14 +394,25 @@ class Scheduler:
                 self._update_waiting = True
                 self.runner.log(f"automatic update: waiting, {exc.message.split(';')[0]}", "warn")
         except ApiError as exc:
-            # It could not start (no maa-cli): count it as done, so it is not retried on every tick.
+            # It could not start (no maa-cli): count it as done and failed, so it is not retried on every tick.
             self._auto_running = False
             self.runner.log(f"automatic update: {exc.message}", "error")
+            failed_before = self.maa_update_failed
             self.update_anchor = now.replace(microsecond=0)
+            self._record_auto(self.update_anchor, False)
+            if failed_before != self.maa_update_failed:
+                self.runner.notify("webui", {})
             await self._save_state()
         except BaseException:
             self._auto_running = False
             raise
+
+    async def _check_release(self, max_age: float) -> None:
+        assert self.check_release is not None
+        try:
+            await self.check_release(max_age)
+        except Exception:
+            log.exception("web UI release check failed")
 
     # The device's container ---------------------------------------------------------------------------------------
 
@@ -448,6 +526,9 @@ class Scheduler:
             with contextlib.suppress(asyncio.CancelledError):
                 await self._task
             self._task = None
+        if self._check_task is not None and not self._check_task.done():
+            self._check_task.cancel()
+            await asyncio.gather(self._check_task, return_exceptions=True)
         if self._container_task is not None and not self._container_task.done():
             # A container stop already under way finishes (docker carries on anyway); nothing new is started.
             with contextlib.suppress(Exception):

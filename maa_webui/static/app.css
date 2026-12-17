@@ -336,6 +336,36 @@ a.instance-name:hover {
   color: var(--warn);
 }
 
+/* The quiet label of the top row (DESIGN 11, 13): a new web UI version, or a failed automatic MAA update. Grey, a thin
+   border and a small arrow; never the warning or danger colours. */
+.update-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 26px;
+  padding: 0 9px 0 7px;
+  border: 1px solid var(--border-strong);
+  border-radius: 13px;
+  color: var(--text-2);
+  font-size: 12px;
+  text-decoration: none;
+  white-space: nowrap;
+}
+
+.update-label[hidden] {
+  display: none;
+}
+
+.update-label:hover {
+  color: var(--text);
+  border-color: var(--text-3);
+}
+
+.update-label:focus-visible {
+  outline: 3px solid var(--primary);
+  outline-offset: 2px;
+}
+
 .save-state {
   font-size: 12px;
   color: var(--text-2);
@@ -1818,6 +1848,12 @@ details.help[open] .help-preview {
   background: var(--band);
 }
 
+/* The section being read. */
+.nav-link[aria-current="location"] {
+  color: var(--primary);
+  border-left-color: var(--primary);
+}
+
 .settings-content {
   min-height: 0;
   overflow: auto;
@@ -1961,6 +1997,148 @@ details.help[open] .help-preview {
 
 .update-log:empty {
   display: none;
+}
+
+/* 软件更新: what both share, MAA, WebUI, one after the other. */
+.update-part {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.update-part + .update-part {
+  padding-top: 14px;
+  border-top: 1px solid var(--border);
+}
+
+.part-title {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 600;
+}
+
+/* Focused only by showUpdate (settings.js), never by the Tab key: no frame. */
+.part-title:focus {
+  outline: none;
+}
+
+.webui-update,
+.webui-result,
+.webui-blocked {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.webui-result:empty {
+  display: none;
+}
+
+.webui-blocked .help,
+.webui-result .test-summary {
+  margin: 0;
+}
+
+.quiet-error {
+  margin: 0;
+  font-size: 13px;
+}
+
+.release-notes {
+  max-height: 18em;
+  overflow: auto;
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--region);
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+
+.release-notes p,
+.release-notes ul {
+  margin: 0 0 6px;
+}
+
+.release-notes ul {
+  padding-left: 1.4em;
+}
+
+.notes-title {
+  margin: 0 0 6px;
+  font-size: 13px;
+}
+
+.notes-heading {
+  font-weight: 600;
+}
+
+.notes-link {
+  color: var(--primary);
+}
+
+pre.commands,
+pre.webui-log {
+  margin: 0;
+  padding: 8px 10px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--bg-sunken);
+  font-family: var(--mono);
+  font-size: 12px;
+  overflow: auto;
+}
+
+pre.webui-log {
+  max-height: 22em;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.update-steps .step-pending .icon,
+.update-steps .step-skipped .icon {
+  color: var(--text-3);
+}
+
+.update-steps .step-running .icon {
+  color: var(--primary);
+}
+
+.last-auto {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin: 0;
+}
+
+.last-auto[hidden] {
+  display: none;
+}
+
+/* 关于 and the 更新日志 links: plain links that wrap between items, never inside one. */
+.about-name {
+  margin: 0;
+  font-weight: 600;
+}
+
+.link-group {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.link-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 20px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.external-link {
+  white-space: nowrap;
 }
 
 /* Dialogs and toasts -------------------------------------------------------------------------------------------------- */
@@ -2151,6 +2329,20 @@ details.help[open] .help-preview {
   .topbar-status {
     min-width: 0;
   }
+
+  /* Only the arrow: its name stays the whole text. */
+  .update-label {
+    padding: 0 6px;
+  }
+
+  .update-label-text {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
 }
 
 @media (max-width: 900px) {
@@ -2249,6 +2441,15 @@ details.help[open] .help-preview {
     padding: 8px 12px;
     white-space: nowrap;
     border-left: 0;
+  }
+
+  .nav-link[aria-current="location"] {
+    box-shadow: inset 0 -2px 0 var(--primary);
+  }
+
+  /* The window scrolls here, under the sticky top bar. */
+  .settings-section {
+    scroll-margin-top: 100px;
   }
 
   .timer-grid {

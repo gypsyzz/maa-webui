@@ -10,7 +10,7 @@
 <link rel="stylesheet" href="{{ prefix }}/static/app.css">
 <script type="module" src="{{ prefix }}/static/js/main.js"></script>
 </head>
-<body data-lang="{{ lang }}" data-initial-view="{{ initial_view }}" data-instance-name="{{ name }}" data-prefix="{{ prefix }}">
+<body data-lang="{{ lang }}" data-initial-view="{{ initial_view }}" data-instance-name="{{ name }}" data-prefix="{{ prefix }}" data-version="{{ version }}">
 <header class="topbar">
   <div class="brand"><img src="{{ prefix }}/static/icon.svg" alt="" width="20" height="20"><span>MAA WebUI</span>{% if selector_url and badge %}<a class="instance-name" href="{{ selector_url }}" title="{{ selector_tip }}">{{ badge }}</a>{% elif name %}<span class="instance-name" title="{{ name }}">{{ name }}</span>{% endif %}</div>
   <nav class="tabs" id="tabs">
@@ -20,6 +20,7 @@
   </nav>
   <div class="topbar-status">
     <span class="save-state" id="save-state" role="status" hidden></span>
+    <span id="update-label"></span>
     <span id="timer-switch"></span>
     <div class="run-badge" id="run-badge" role="status" aria-live="polite" data-state="idle"></div>
   </div>

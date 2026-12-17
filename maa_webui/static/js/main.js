@@ -7,16 +7,21 @@ import {applyI18n, initI18n, onLangChange, t} from "./i18n.js";
 import {LogStore, LogView} from "./log.js";
 import {Router, hasSideColumn} from "./router.js";
 import {ShotPanel} from "./shot.js";
-import {catalog, config, loadCatalog, queue, refreshOptions, runState} from "./store.js";
+import {catalog, config, loadAbout, loadCatalog, queue, refreshOptions, runState} from "./store.js";
 import {initTimerSwitch} from "./timers.js";
+import {UPDATE_HASH, initUpdateLabel} from "./updatelabel.js";
 import {FarmView} from "./views/farm.js";
 import {NiuzaView} from "./views/niuza.js";
 import {SettingsView} from "./views/settings.js";
+import {needsReload} from "./webui.js";
 
 const TITLES = {farm: "nav.farm", niuza: "nav.niuza", settings: "nav.settings"};
 // MAA_WEBUI_NAME of this instance (empty when unset), so several tabs of several instances can be told apart.
 const INSTANCE = document.body.dataset.instanceName || "";
 const pageTitle = (view) => [t(TITLES[view]), INSTANCE, "MAA WebUI"].filter(Boolean).join(" · ");
+// The web UI's version this page was served with: once the server runs another (after an update, DESIGN 13), the page
+// loads again, so that its scripts are the server's.
+const PAGE_VERSION = document.body.dataset.version || "";
 
 function bootError(error) {
   const message = document.getElementById("boot-message");
@@ -37,12 +42,17 @@ async function boot() {
   initI18n(catalog.i18n, lang);
   applyI18n(document);
   try {
-    await Promise.all([queue.load(), config.load(), runState.refresh().catch(() => {})]);
+    await Promise.all([queue.load(), config.load(), runState.refresh().catch(() => {}), loadAbout()]);
   } catch (error) {
     bootError(error);
     return;
   }
 
+  // Send pending edits right away when the page goes away (the requests use keepalive).
+  const flushAll = () => {
+    if (queue.saver.dirty) queue.flush();
+    if (config.saver.dirty) config.flush();
+  };
   const logStore = new LogStore((run) => runState.setRun(run));
   logStore.onEnabled = () => runState.refresh().catch(() => {});
   // New stock numbers for the stage field after a depot scan or a battle, and new drops from the stage table.
@@ -54,9 +64,10 @@ async function boot() {
   let streamLost = false;
   logStore.statusListeners.add((connected) => {
     runState.streamConnected = connected;
-    // Catch up on anything missed while the stream was down.
+    // Catch up on anything missed while the stream was down; after a restart that is also the server's version.
     if (!connected) runState.refresh().catch(() => {});
     if (connected && streamLost) {
+      runState.refresh().catch(() => {});
       refreshOptions("stages");
       refreshOptions("operators");
       queue.sync();
@@ -75,6 +86,12 @@ async function boot() {
   const niuza = new NiuzaView();
   const settings = new SettingsView(logStore);
   const views = {farm, niuza, settings};
+  // The label of the top row, the versions of 软件更新 and its WebUI part follow the server (DESIGN 10, 13).
+  logStore.onWebui = () => {
+    runState.refresh().catch(() => {});
+    settings.onWebuiChanged();
+  };
+  logStore.onVersions = () => settings.onVersionsChanged();
 
   app.replaceChildren(farm.el, niuza.el, settings.el, side);
   initBadge(document.getElementById("run-badge"));
@@ -94,16 +111,32 @@ async function boot() {
     router.go("settings");
     settings.showSection("connection");
   };
+  const openUpdates = () => {
+    router.go("settings");
+    settings.showUpdate();
+  };
+  initUpdateLabel(document.getElementById("update-label"), openUpdates);
+  // /settings#update (the label's link, or this page loading again after an update): 软件更新, then the plain address.
+  if (location.hash === UPDATE_HASH) {
+    history.replaceState(history.state, "", location.pathname + location.search);
+    if (router.current === "settings") settings.showUpdate();
+  }
+  let reloading = false;
+  const followServer = (version) => {
+    if (reloading || !needsReload(PAGE_VERSION, version)) return;
+    reloading = true;
+    flushAll();
+    if (router.current === "settings") history.replaceState(history.state, "", location.pathname + location.search + UPDATE_HASH);
+    location.reload();
+  };
+  runState.on("state", (doc) => followServer(doc && doc.version));
+  settings.onServerVersion = followServer;
+  followServer(runState.version);
   onLangChange(() => (document.title = pageTitle(router.current)));
 
   logStore.connect();
   // next_timer moves on by itself; the run state itself arrives over the event stream.
   setInterval(() => runState.refresh().catch(() => {}), 60000);
-  // Send pending edits right away when the page goes away (the requests use keepalive).
-  const flushAll = () => {
-    if (queue.saver.dirty) queue.flush();
-    if (config.saver.dirty) config.flush();
-  };
   document.addEventListener("visibilitychange", () => {
     if (document.visibilityState === "hidden") flushAll();
   });

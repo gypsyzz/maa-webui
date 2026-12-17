@@ -152,6 +152,17 @@ export function refreshOptions(source) {
   optionEvents.emit("stale", source);
 }
 
+// The links of 设置 → 关于 and of 软件更新 (GET /api/about, DESIGN 11), loaded once with the page; none when that fails.
+export const about = {version: "", project: [], maa: [], changelog: {}};
+
+export async function loadAbout() {
+  try {
+    Object.assign(about, await get("/api/about"));
+  } catch (error) {
+    console.warn(`about: ${errorText(error)}`);
+  }
+}
+
 // Queue --------------------------------------------------------------------------------------------------------------
 
 class QueueStore extends Emitter {
@@ -352,6 +363,10 @@ class RunStore extends Emitter {
     this.run = {state: "idle", kind: null, label: "", started_at: null, ended_at: null, exit_code: null};
     this.nextTimer = null;
     this.nextUpdate = null;
+    this.version = ""; // the web UI's version on the server (DESIGN 13)
+    this.webuiLatest = null; // a newer release of the web UI
+    this.maaUpdateFailed = false; // the last automatic MAA update failed, and none has succeeded since
+    this.lastAutoUpdate = null; // {at, ok, log_seq}
     this.enabled = true; // the timer switch (DESIGN 12.4)
     this.setupHint = false; // the first-visit hint of 一键长草 (DESIGN 11)
     this.boot = null;
@@ -386,6 +401,10 @@ class RunStore extends Emitter {
     this.enabled = doc.enabled !== false;
     this.nextTimer = doc.next_timer || null;
     this.nextUpdate = doc.next_update || null;
+    if (typeof doc.version === "string") this.version = doc.version;
+    this.webuiLatest = typeof doc.webui_latest === "string" ? doc.webui_latest : null;
+    this.maaUpdateFailed = doc.maa_update_failed === true;
+    this.lastAutoUpdate = doc.last_auto_update && typeof doc.last_auto_update === "object" ? doc.last_auto_update : null;
     // Whether this instance has a device container (MAA_WEBUI_CONTAINER in local.env; the API never names it).
     this.container = doc.container && doc.container.configured ? doc.container : null;
     // Touch input from the screenshot panel is allowed (MAA_WEBUI_TOUCH=1 on the server).

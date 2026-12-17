@@ -330,6 +330,7 @@ class AutoUpdateTest(TempDirMixin, unittest.IsolatedAsyncioTestCase):
         self.updates: list[datetime] = []
         self.fail_with: ApiError | None = None
         self.scheduler = self.make_scheduler()
+        await self.set_updates(interval_hours=4)  # the default is 24; these tests count in 4 h steps
 
     def make_scheduler(self) -> Scheduler:
         scheduler = Scheduler(self.store, self.runner, self.fake_queue, self.paths.state_json, clock=lambda: self.now, start_update=self.fake_update)

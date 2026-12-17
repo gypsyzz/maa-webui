@@ -10,19 +10,21 @@ from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from typing import Any
 
-from . import render, stock
+from . import __version__, render, stock
 from .baseplan import BasePlans
 from .catalog import CatalogLoader
 from .connection import Adb
 from .constants import DEVICE_RUN_KINDS, WEBUI_TASK_TYPES
 from .container import Cancelled, Container, ContainerError, adb_for
 from .depot import Depot
-from .installlock import InstallLock
+from .installlock import InstallBusy, InstallLock
 from .niuza import ActivitySource, Niuza, build_task
+from .release import ReleaseCheck
 from .resource import ResourceIndex
 from .runner import Busy, Runner
 from .scheduler import Scheduler
 from .screenshot import Screenshots
+from .selfupdate import SelfUpdate
 from .settings import Settings
 from .stagedrops import StageDrops
 from .stages import StageSource
@@ -78,6 +80,9 @@ class Controller:
         self.container = Container(settings)
         # Waydroid, with the connection preset Waydroid (DESIGN 9.5).
         self.waydroid = Waydroid(settings)
+        # The web UI's own releases and its update (DESIGN 13): one answer shared by every instance of the user.
+        self.release = ReleaseCheck(settings.release_url, settings.release_repo, settings.shared_cache)
+        self.selfupdate = SelfUpdate(settings, self.release, self.install_lock, self.runner.log)
         self._prepare_task: asyncio.Task[None] | None = None
         # The device the active or last run used, and whether 任务完成后: 退出容器 stops it when that run ends by itself.
         self._run_device: str | None = None
@@ -96,6 +101,8 @@ class Controller:
             plan_queue=self.queue_plan,
             updating_elsewhere=self.install_lock.updating_elsewhere,
             stop_container=self._stop_container,
+            check_release=self.check_release,
+            on_tick=self._on_tick,
         )
         self.store.on_config_change.append(self.scheduler.config_changed)
         self.runner.on_finished.append(self._run_finished)
@@ -109,6 +116,9 @@ class Controller:
         problems = (await self.catalog.get()).problems
         if problems:
             self.runner.log(f"catalog: {len(problems)} problem(s); see /api/catalog", "warn")
+        # What the pages are told of later is what has changed since now.
+        await asyncio.to_thread(self.release.poll)
+        await asyncio.to_thread(self.maa.installation_changed)
         if self.settings.start_scheduler:
             self.scheduler.start()
 
@@ -142,7 +152,10 @@ class Controller:
                 self.runner.on_child_line.remove(self._handshake.line)
             self._handshake = None
         if kind == "update":
+            # New versions: open pages load them again (another instance's update is seen by the scheduler's tick).
+            self.maa.installation_changed()
             self.maa.invalidate()
+            self.runner.notify("versions", {})
         if kind in DEVICE_RUN_KINDS and exit_code == 0:
             self.end_setup_hint()  # a run that ended well has reached the device
         if kind not in DEVICE_RUN_KINDS:
@@ -206,7 +219,12 @@ class Controller:
         Busy (this instance runs something) or InstallBusy (another instance does) without waiting."""
         if not self.runner.idle:
             raise Busy()
-        held = self.install_lock.acquire(exclusive)
+        try:
+            held = self.install_lock.acquire(exclusive)
+        except InstallBusy:
+            if self.selfupdate.running():
+                raise ApiError(409, "the web UI is being updated; start again when it has finished") from None
+            raise
         try:
             self.runner.reserve(kind, label, lock=held)
         except BaseException:
@@ -453,12 +471,56 @@ class Controller:
         """The scheduler's automatic update (DESIGN section 10): maa-cli, then MaaCore and the resource."""
         return await self.start_update("all", automatic=True)
 
+    # The web UI's own updates (DESIGN 13) ------------------------------------------
+
+    async def check_release(self, max_age: float | None = None) -> None:
+        """Ask GitHub for the latest release (the scheduler: unless an instance has asked less than `max_age` seconds ago;
+        检查更新: at once). Open pages hear of a changed label."""
+        await self.release.check(max_age)
+        if await asyncio.to_thread(self.release.poll):
+            self.runner.notify("webui", {})
+
+    async def _on_tick(self) -> None:
+        """Every tick of the scheduler: a release check or an update of the MAA installation by another instance."""
+        if await asyncio.to_thread(self.release.poll):
+            self.runner.notify("webui", {})
+        if await asyncio.to_thread(self.maa.installation_changed):
+            self.runner.notify("versions", {})
+
+    async def webui_info(self) -> dict[str, Any]:
+        return await self.selfupdate.info()
+
+    async def webui_check(self) -> dict[str, Any]:
+        await self.check_release(None)
+        return await self.selfupdate.info()
+
+    async def webui_update(self, version: Any) -> dict[str, Any]:
+        await self.selfupdate.start(version, self.scheduler.next_timer(), self.runner.idle)
+        self.runner.notify("webui", {})  # other open pages of this instance follow the update too
+        return await self.selfupdate.info()
+
     # State -------------------------------------------------------------------
 
     def state(self) -> dict[str, Any]:
         # Whether a container is configured, never its name (it comes from local.env only).
         container = {"configured": self.container.configured, "stop_at": iso(self.scheduler.container_stop_at) if self.container.configured else None}
-        return {"boot": self.runner.boot, "run": self.runner.run_obj(), "next_timer": self.scheduler.next_timer(), "next_update": self.scheduler.next_update(), "container": container, "touch": self.settings.touch, "enabled": self.scheduler.enabled, "setup_hint": self.scheduler.setup_hint is True}
+        # The last automatic update, and where its lines begin when they are still in this process's log (DESIGN 10).
+        last = self.scheduler.last_auto_update
+        last_auto = {"at": last["at"], "ok": last["ok"], "log_seq": last["seq"] if last["boot"] == self.runner.boot else None} if last else None
+        return {
+            "boot": self.runner.boot,
+            "version": __version__,
+            "run": self.runner.run_obj(),
+            "next_timer": self.scheduler.next_timer(),
+            "next_update": self.scheduler.next_update(),
+            "last_auto_update": last_auto,
+            "maa_update_failed": self.scheduler.maa_update_failed,
+            "webui_latest": self.release.newer(),
+            "container": container,
+            "touch": self.settings.touch,
+            "enabled": self.scheduler.enabled,
+            "setup_hint": self.scheduler.setup_hint is True,
+        }
 
     async def test_connection(self) -> dict[str, Any]:
         config = self.store.config
