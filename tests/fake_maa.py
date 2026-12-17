@@ -1,6 +1,8 @@
 """A stand-in for the maa-cli binary, used by the tests and for trying the app without a device.
 
 Prints maa-cli style lines (`[YYYY-MM-DD HH:MM:SS LEVEL] message`), sleeps between them and exits cleanly on SIGTERM.
+Each task of a run is MaaCore's task chain of its type, printed as maa-cli 0.7.8 does: `<type> Start`, then
+`<type> Completed` (or `<type> Error`).
 
 Environment:
   FAKE_MAA_SLEEP   seconds between lines (default 0.05)
@@ -20,6 +22,9 @@ Environment:
                    MiniGame@MaterialSynthesis@Begin counts; for ours the hook's request line is printed and its plan
                    (up to 10 s) is recorded (`plans` in FAKE_MAA_RECORD, one line per plan) and its want lines printed
   FAKE_MAA_CRAFTED JSON list of [units, item id] printed as the hook's crafted lines after each plan of ours
+  FAKE_MAA_ERRORS  JSON list of positions (from 0) in the task file whose chain ends with `<type> Error`
+  FAKE_MAA_GATE, FAKE_MAA_GATE_TYPE  a file and a task type: each task of that type waits after its Start line until
+                   the file exists (at most 10 s; SIGTERM ends the wait like any other)
 """
 
 from __future__ import annotations
@@ -173,11 +178,17 @@ def main() -> int:
         stock_runs = {int(number) for number in (os.environ.get("MAA_WEBUI_STOCK_RUNS") or "").split(",") if number.isdigit()}
         counted = 0
         fights = json.loads(os.environ.get("FAKE_MAA_DROPS") or "[]")
+        errors = json.loads(os.environ.get("FAKE_MAA_ERRORS") or "[]")
+        gate = Path(os.environ["FAKE_MAA_GATE"]) if os.environ.get("FAKE_MAA_GATE") else None
         summaries = []
-        for task in doc.get("tasks", []):
-            name = task.get("name") or task.get("type")
-            line("INFO", f"{name} Start")
+        for position, task in enumerate(doc.get("tasks", [])):
+            chain = task.get("type")
+            line("INFO", f"{chain} Start")
             time.sleep(pause)
+            if gate is not None and chain == os.environ.get("FAKE_MAA_GATE_TYPE"):
+                deadline = time.monotonic() + 10
+                while not gate.exists() and time.monotonic() < deadline:
+                    time.sleep(0.02)
             if task.get("type") == "Depot" and scans:
                 depot_scan(scans.pop(0), os.environ.get("FAKE_MAA_DEPOT_MODE", "complete"))
             names = (task.get("params") or {}).get("task_names") or []
@@ -189,7 +200,10 @@ def main() -> int:
                 summaries.append(fights.pop(0))
                 for battle in summaries[-1]:
                     line("INFO", "Drops: " + drops_text(battle))
-            line("INFO", f"{name} Completed")
+            if position in errors:
+                line("ERROR", f"{chain} Error")
+            else:
+                line("INFO", f"{chain} Completed")
         for battles in summaries:
             fight_summary(battles)
         sys.stdout.write("\x1b[33m[" + time.strftime("%Y-%m-%d %H:%M:%S") + " \x1b[33mWARN \x1b[0m] colored warning\x1b[0m\n")

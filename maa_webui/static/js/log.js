@@ -46,6 +46,8 @@ export class LogStore {
     source.addEventListener("depot", () => this.onDepot && this.onDepot());
     // The stage table's drops have arrived (DESIGN 6.4).
     source.addEventListener("stages", () => this.onStages && this.onStages());
+    // The server has moved a base plan of the task list on (DESIGN 9.6).
+    source.addEventListener("queue", () => this.onQueue && this.onQueue());
     // The first-visit hint has ended: a device has answered, or it was dismissed on another page (DESIGN 11).
     source.addEventListener("setup_hint", () => this.onSetupHint && this.onSetupHint());
     source.addEventListener("open", () => this.setConnected(true));

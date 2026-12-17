@@ -356,7 +356,7 @@ class RunApiTest(ApiTestCase):
         self.assertEqual(record["profile"]["static_options"], {"gpu_ocr": 0})
         self.assertNotIn("config", record["profile"]["connection"])
         texts = [line["text"] for line in self.client.get("/api/log").json()["lines"]]
-        self.assertIn("Daily Completed", texts)
+        self.assertIn("Fight Completed", texts)  # maa-cli names the task chain, not the task
         self.assertEqual(texts[-1], "maa exited with code 0")
 
     def test_task_run_stop_and_update(self) -> None:

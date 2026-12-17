@@ -1,11 +1,13 @@
 // Client-side state: catalog, queue, config, run state. Edits change the local model at once and are saved
 // automatically (debounced) with the document's `rev`. Saves run one at a time; edits made while a save is in
 // flight are kept and go out with the next save, so a slow save never overwrites newer edits. A 409 reloads the
-// document from the server and tells the user the change was not applied.
+// document from the server and tells the user the change was not applied, unless the server has only moved a base plan
+// on (DESIGN 9.6): then the page takes that and sends its edits again.
 
 import {errorText, get, post, put} from "./api.js";
 import {t} from "./i18n.js";
 import {clone, jsonEqual} from "./paths.js";
+import {applyPlanIndex, planIndexChanges} from "./rebase.js";
 import {mergeConfig} from "./schema.js";
 import {setSaveState, toast} from "./ui.js";
 
@@ -157,12 +159,15 @@ class QueueStore extends Emitter {
     super();
     this.tasks = [];
     this.rev = "";
+    // The server's tasks at `rev`, which the page's unsaved edits are made on (rebase.js).
+    this.base = [];
     this.saver = new Saver("queue", () => this.save());
   }
 
   set(doc) {
     this.tasks = Array.isArray(doc.tasks) ? doc.tasks : [];
     this.rev = doc.rev || "";
+    this.base = clone(this.tasks);
   }
 
   async load() {
@@ -185,26 +190,58 @@ class QueueStore extends Emitter {
   }
 
   async save() {
-    const snapshot = clone(this.tasks);
-    try {
-      const doc = await put("/api/queue", {tasks: snapshot, rev: this.rev});
-      this.rev = doc.rev;
-      this.saver.failedOnce = false;
-      if (!this.saver.dirty && !jsonEqual(doc.tasks, this.tasks)) {
-        this.tasks = doc.tasks;
-        this.emit("reload");
-      }
-      return true;
-    } catch (error) {
-      if (error.status === 0 || error.status >= 500) {
-        this.saver.networkFailure(error);
+    for (let attempt = 0; ; attempt++) {
+      const snapshot = clone(this.tasks);
+      try {
+        const doc = await put("/api/queue", {tasks: snapshot, rev: this.rev});
+        this.rev = doc.rev;
+        this.base = clone(doc.tasks);
+        this.saver.failedOnce = false;
+        if (!this.saver.dirty && !jsonEqual(doc.tasks, this.tasks)) {
+          this.tasks = doc.tasks;
+          this.emit("reload");
+        }
+        return true;
+      } catch (error) {
+        if (error.status === 0 || error.status >= 500) {
+          this.saver.networkFailure(error);
+          return false;
+        }
+        // The server has moved a base plan on meanwhile: take it and send the edits again.
+        if (error.status === 409 && attempt < 2 && (await this.rebase().catch(() => false))) continue;
+        toast(error.status === 409 ? t("msg.conflict_reloaded") : `${t("msg.save_failed")}: ${errorText(error)}`, error.status === 409 ? "warn" : "error");
+        this.saver.dirty = false;
+        await this.load().catch(() => {});
         return false;
       }
-      toast(error.status === 409 ? t("msg.conflict_reloaded") : `${t("msg.save_failed")}: ${errorText(error)}`, error.status === 409 ? "warn" : "error");
-      this.saver.dirty = false;
-      await this.load().catch(() => {});
-      return false;
     }
+  }
+
+  // The server's queue, when it differs from `base` only in plan_index values (DESIGN 9.6): its rev and those values are
+  // taken, the page's own edits kept, and `plan_index` names the tasks whose number changed. False when it differs in more.
+  async rebase() {
+    const doc = await get("/api/queue");
+    if (doc.rev === this.rev) return true;
+    const changes = planIndexChanges(this.base, this.tasks, doc.tasks);
+    if (!changes) return false;
+    applyPlanIndex(this.tasks, changes);
+    this.rev = doc.rev;
+    this.base = clone(doc.tasks);
+    if (changes.length) this.emit("plan_index", changes.map((change) => change.id));
+    return true;
+  }
+
+  // The server has changed the queue itself (`queue` on the event stream, DESIGN 9.6), or the stream was lost for a
+  // while: after any save in flight, take its plan_index values and rev, keeping unsaved edits. When it differs in more
+  // (another page saved) and nothing is unsaved, take its document.
+  sync() {
+    return this.saver.exclusive(async () => {
+      try {
+        if (!(await this.rebase()) && !this.saver.dirty) await this.load();
+      } catch (error) {
+        console.warn(`queue: ${errorText(error)}`);
+      }
+    });
   }
 
   // After the server changed the queue itself (import): take its document.

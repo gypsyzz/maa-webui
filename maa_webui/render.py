@@ -6,7 +6,7 @@ import contextlib
 from collections.abc import Mapping
 from typing import Any
 
-from . import stock
+from . import baseplan, stock
 from .settings import Paths
 from .util import atomic_write_bytes, atomic_write_json, deep_copy, get_path, has_path, json_equal, remove_path
 
@@ -94,14 +94,17 @@ def task_entry(task: dict[str, Any], fields: FieldMap | None = None) -> dict[str
     return entry
 
 
-def _entries(tasks: list[dict[str, Any]], fields: FieldMap | None, runs: list[stock.StockRun] | None, notes: list[str] | None) -> list[dict[str, Any]]:
+def _entries(tasks: list[dict[str, Any]], fields: FieldMap | None, runs: list[stock.StockRun] | None, notes: list[str] | None, infrast: list[tuple[str, dict[str, Any]]] | None = None) -> list[dict[str, Any]]:
     """The maa-cli tasks of `tasks`, a 库存合成 task as its two (DESIGN 7.2), or none with a note when no box can be used.
-    `runs` gets, for each 库存合成 task rendered, which Custom run of the plugin's entry task is its own."""
+    `runs` gets, for each 库存合成 task rendered, which Custom run of the plugin's entry task is its own. `infrast` gets,
+    for each Infrast task rendered, in order, its id and the params sent (the next base plan, 9.6)."""
     entries: list[dict[str, Any]] = []
     ours: list[tuple[int, stock.StockRun]] = []
     for task in tasks:
         if task["type"] != stock.TASK_TYPE:
             entries.append(task_entry(task, fields))
+            if infrast is not None and task["type"] == baseplan.TASK_TYPE:
+                infrast.append((task.get("id", ""), entries[-1]["params"]))
             continue
         name = stock.task_name(task)
         groups, problems = stock.selection(task.get("params"))
@@ -121,12 +124,14 @@ def _entries(tasks: list[dict[str, Any]], fields: FieldMap | None, runs: list[st
     return entries
 
 
-def render_queue(config: dict[str, Any], tasks: list[dict[str, Any]], fields: FieldMap | None = None, restart_game: bool = False, runs: list[stock.StockRun] | None = None, notes: list[str] | None = None, device_stops: bool = False) -> dict[str, Any]:
+def render_queue(
+    config: dict[str, Any], tasks: list[dict[str, Any]], fields: FieldMap | None = None, restart_game: bool = False, runs: list[stock.StockRun] | None = None, notes: list[str] | None = None, device_stops: bool = False, infrast: list[tuple[str, dict[str, Any]]] | None = None
+) -> dict[str, Any]:
     """tasks/run.json for a queue run: the enabled ones of `tasks` (the caller passes those scheduled for the game day) in order, plus CloseDown for `post_action: exit_game`. `weekdays` is never sent.
     `post_action: exit_container` adds no CloseDown when the web UI stops the device after the run (`device_stops`: a container or Waydroid), else it acts as exit_game.
     `restart_game` (a timed start with `timers.force`): CloseDown first, as the GUI does. Only a StartUp task in the list starts the game again; none is ever added.
-    A 库存合成 task becomes a Depot and a Custom task (`runs` and `notes` as in _entries)."""
-    entries = _entries([task for task in tasks if task.get("enabled")], fields, runs, notes)
+    A 库存合成 task becomes a Depot and a Custom task (`runs`, `notes` and `infrast` as in _entries)."""
+    entries = _entries([task for task in tasks if task.get("enabled")], fields, runs, notes, infrast)
     close_game = config["post_action"] == "exit_game" or (config["post_action"] == "exit_container" and not device_stops)
     if close_game and not (entries and entries[-1]["type"] == "CloseDown"):
         entries.append({"type": "CloseDown", "params": {}})
@@ -135,9 +140,9 @@ def render_queue(config: dict[str, Any], tasks: list[dict[str, Any]], fields: Fi
     return {"client_type": config["client_type"], "tasks": entries}
 
 
-def render_single(config: dict[str, Any], entry: dict[str, Any], fields: FieldMap | None = None, runs: list[stock.StockRun] | None = None, notes: list[str] | None = None) -> dict[str, Any]:
+def render_single(config: dict[str, Any], entry: dict[str, Any], fields: FieldMap | None = None, runs: list[stock.StockRun] | None = None, notes: list[str] | None = None, infrast: list[tuple[str, dict[str, Any]]] | None = None) -> dict[str, Any]:
     """tasks/run.json for a one-off run of one task (queue task or 牛杂): that task alone (a 库存合成 task as its two)."""
-    return {"client_type": config["client_type"], "tasks": _entries([entry], fields, runs, notes)}
+    return {"client_type": config["client_type"], "tasks": _entries([entry], fields, runs, notes, infrast)}
 
 
 def write_run_files(paths: Paths, profile: dict[str, Any], run: dict[str, Any], synthesis_tasks: bytes | None = None, waits: bytes | None = None) -> None:

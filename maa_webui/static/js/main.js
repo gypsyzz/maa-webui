@@ -48,6 +48,8 @@ async function boot() {
   // New stock numbers for the stage field after a depot scan or a battle, and new drops from the stage table.
   logStore.onDepot = () => refreshOptions("stages");
   logStore.onStages = () => refreshOptions("stages");
+  // The next base plan after a base shift: the new plan_index and rev, without losing unsaved edits.
+  logStore.onQueue = () => queue.sync();
   logStore.onSetupHint = () => runState.refresh().catch(() => {});
   let streamLost = false;
   logStore.statusListeners.add((connected) => {
@@ -57,6 +59,7 @@ async function boot() {
     if (connected && streamLost) {
       refreshOptions("stages");
       refreshOptions("operators");
+      queue.sync();
     }
     streamLost = !connected;
   });

@@ -34,6 +34,7 @@ export class FarmView {
   constructor() {
     this.selectedId = null;
     this.tab = "general";
+    this.form = null; // the selected task's form, while one is shown
     this.visibleTabs = settingsTabs(null);
 
     this.list = h("ul", {class: "task-list", i18nLabel: "farm.task_list"});
@@ -106,6 +107,10 @@ export class FarmView {
     this.el = h("section", {class: "view view-farm", dataset: {view: "farm"}}, this.hint, left, this.middle);
 
     queue.on("reload", () => this.renderAll());
+    // The server moved a base plan on (DESIGN 9.6): only that number of the open form changes.
+    queue.on("plan_index", (ids) => {
+      if (this.form && ids.includes(this.selectedId)) this.form.refreshField("plan_index");
+    });
     runState.on("state", () => this.renderHint());
     config.on("reload", () => this.renderPostAction());
     // 退出容器 is offered with a container or the preset Waydroid: follow a changed preset and the server's state.
@@ -359,6 +364,7 @@ export class FarmView {
     }
     this.body.setAttribute("aria-labelledby", `farm-tab-${this.tab}`);
     clear(this.body);
+    this.form = null;
     if (!task) {
       this.body.append(h("p", {class: "empty", i18n: "farm.no_selection_help"}));
       this.renderRun();
@@ -374,8 +380,8 @@ export class FarmView {
       if (!schema) this.body.append(h("p", {class: "empty", text: t("farm.no_schema", {type: task.type})}));
       else if (!fields.length) this.body.append(h("p", {class: "empty", i18n: allFields.length ? "farm.no_fields_tab" : "farm.no_fields"}));
       else {
-        const form = new Form({fields, allFields, getParams: () => queue.find(task.id)?.params || {}, onChange: () => queue.changed(), idPrefix: `task-${task.id}`, help: this.tab === "general" ? schema.help : null});
-        this.body.append(form.el);
+        this.form = new Form({fields, allFields, getParams: () => queue.find(task.id)?.params || {}, onChange: () => queue.changed(), idPrefix: `task-${task.id}`, help: this.tab === "general" ? schema.help : null});
+        this.body.append(this.form.el);
       }
     }
     this.renderRun();

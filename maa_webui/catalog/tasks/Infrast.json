@@ -107,8 +107,8 @@
         "en": "Base Plan"
       },
       "help": {
-        "zh": "使用配置中的方案序号，从 0 开始。",
-        "en": "Index of the plan in the file, starting from 0."
+        "zh": "使用配置中的方案序号，从 0 开始。每次基建换班完成后切换到下一个方案，同 Windows 版。",
+        "en": "Index of the plan in the file, starting from 0. Moves to the next plan after each completed base shift, as in the Windows version."
       },
       "tab": "general",
       "default": 0,

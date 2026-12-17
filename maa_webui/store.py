@@ -423,6 +423,20 @@ class Store:
             await self._write_tasks(validated)
             return self.queue_doc()
 
+    async def update_task(self, task_id: str, change: Callable[[dict[str, Any]], dict[str, Any] | None]) -> bool:
+        """A change the server makes to one task by itself (the next base plan, DESIGN 9.6), under the lock: `change` gets a
+        copy of the task and returns it changed, or None to leave it. Validated and written like PUT /api/queue, with a new
+        rev. False when there is no such task or nothing changed."""
+        async with self._lock:
+            index = next((index for index, task in enumerate(self._tasks) if task["id"] == task_id), None)
+            if index is None:
+                return False
+            changed = change(deep_copy(self._tasks[index]))
+            if changed is None or changed == self._tasks[index]:
+                return False
+            await self._write_tasks(validate_tasks([*self._tasks[:index], changed, *self._tasks[index + 1 :]]))
+            return True
+
     async def import_tasks(self, tasks: list[dict[str, Any]], mode: str) -> dict[str, Any]:
         async with self._lock:
             base = [] if mode == "replace" else self._tasks

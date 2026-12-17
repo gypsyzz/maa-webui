@@ -142,6 +142,8 @@ export class Form {
     this.onChange = onChange;
     this.idPrefix = idPrefix;
     this.rows = [];
+    // Field key -> shows the stored value again in place (refreshField).
+    this.syncs = new Map();
     this.el = h("div", {class: "form"});
     const intro = L(help);
     if (intro) this.el.append(h("p", {class: "help form-help", text: intro}));
@@ -172,6 +174,16 @@ export class Form {
 
   value(field) {
     return fieldValue(field, this.getParams());
+  }
+
+  // Show the stored value of `key` again after something else changed it (the next base plan, DESIGN 9.6), without
+  // rebuilding the form, so another field being typed in keeps its text and focus. Number fields only; false otherwise.
+  refreshField(key) {
+    const sync = this.syncs.get(key);
+    if (!sync) return false;
+    sync();
+    this.refreshVisibility();
+    return true;
   }
 
   renderField(field) {
@@ -228,6 +240,13 @@ export class Form {
         };
         input.addEventListener("input", () => commit(false));
         input.addEventListener("change", () => commit(true));
+        this.syncs.set(field.key, () => {
+          // A number being typed that is not one yet stays; the user's next valid one is stored over the new value.
+          if (document.activeElement === input && !parseFieldText(field, input.value).ok) return;
+          input.value = formatFieldText(field, this.value(field));
+          input.setAttribute("aria-invalid", "false");
+          showError({ok: true});
+        });
         add(this.labelFor(id, label, field), h("div", {class: "field-control"}, input), error, help);
         return row;
       }

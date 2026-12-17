@@ -296,6 +296,26 @@ class StoreTest(TempDirMixin, unittest.TestCase):
         self.assertEqual([task["type"] for task in doc["tasks"]], ["Award"])
         self.assertFalse(any(path.suffix == ".tmp" for path in self.paths.data.iterdir()))
 
+    def test_update_task(self) -> None:
+        # The server's own change of one task (the next base plan, DESIGN 9.6): under the lock, with a new rev.
+        self.store.load()
+        tasks = self.store.tasks
+        rev = self.store.queue_rev
+
+        def plan(task: dict) -> dict:
+            task["params"]["plan_index"] = 1
+            return task
+
+        self.assertFalse(asyncio.run(self.store.update_task("nope", plan)))
+        self.assertFalse(asyncio.run(self.store.update_task(tasks[1]["id"], lambda task: None)))
+        self.assertFalse(asyncio.run(self.store.update_task(tasks[1]["id"], lambda task: task)), "nothing changed")
+        self.assertEqual(self.store.queue_rev, rev)
+        self.assertTrue(asyncio.run(self.store.update_task(tasks[1]["id"], plan)))
+        self.assertNotEqual(self.store.queue_rev, rev)
+        stored = json.loads(self.paths.queue_json.read_text())["tasks"]
+        self.assertEqual(stored[1]["params"], {**tasks[1]["params"], "plan_index": 1})
+        self.assertEqual([task for index, task in enumerate(stored) if index != 1], [task for index, task in enumerate(tasks) if index != 1])
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -6,6 +6,7 @@ import unittest
 from support import TempDirMixin, make_catalog
 
 from maa_webui import render
+from maa_webui.baseplan import BaseShift, base_shift
 from maa_webui.catalog import load_catalog
 from maa_webui.settings import PACKAGE_DIR, Paths
 from maa_webui.store import default_config, merge_config
@@ -307,6 +308,36 @@ class ShippedCatalogTest(unittest.TestCase):
         self.assertEqual(render.task_entry(task, catalog.fields_by_type()), {"type": "OperProgress", "params": {"plans": plans}})
         empty = {**task, "params": catalog.task_defaults("OperProgress")}
         self.assertEqual(render.task_entry(empty, catalog.fields_by_type())["params"], {"plans": []})
+
+    def test_infrast_tasks_handed_over_with_their_ids_in_order(self) -> None:
+        # The next base plan (DESIGN 9.6): the n-th Infrast chain of a run is the n-th Infrast task rendered.
+        catalog = load_catalog(PACKAGE_DIR / "catalog")
+        defaults = catalog.task_defaults("Infrast")
+        assert defaults is not None
+
+        def task(task_id: str, task_type: str, **params: object) -> dict:
+            base = defaults if task_type == "Infrast" else {}
+            return {"id": task_id, "type": task_type, "name": "", "enabled": task_id != "off", "params": {**base, **params}}
+
+        tasks = [
+            task("s", "StockCraft", gold=True),
+            task("a", "Infrast", mode=10000, filename="two.json", plan_index=0),
+            task("off", "Infrast", mode=10000, filename="two.json"),
+            task("f", "Fight", stage="1-7"),
+            task("b", "Infrast", filename="kept.json", plan_index=1),
+            task("c", "Infrast", mode=10000, filename="/plans/three.json", plan_index=2),
+        ]
+        config = merge_config(default_config(), {"post_action": "exit_game"})
+        infrast: list[tuple[str, dict]] = []
+        run = render.render_queue(config, tasks, catalog.fields_by_type(), restart_game=True, infrast=infrast)
+        self.assertEqual([entry["type"] for entry in run["tasks"]], ["CloseDown", "Depot", "Custom", "Infrast", "Fight", "Infrast", "Infrast", "CloseDown"])
+        self.assertEqual([task_id for task_id, _ in infrast], ["a", "b", "c"])
+        self.assertEqual([params for _, params in infrast], [entry["params"] for entry in run["tasks"] if entry["type"] == "Infrast"])
+        self.assertNotIn("plan_index", infrast[0][1], "0 is the field's default and not sent")
+        self.assertEqual([base_shift(task_id, params) for task_id, params in infrast], [BaseShift("a", "two.json", 0), None, BaseShift("c", "/plans/three.json", 2)])
+        single: list[tuple[str, dict]] = []
+        render.render_single(config, tasks[5], catalog.fields_by_type(), infrast=single)
+        self.assertEqual([(task_id, base_shift(task_id, params)) for task_id, params in single], [("c", BaseShift("c", "/plans/three.json", 2))])
 
 
 class WriteFilesTest(TempDirMixin, unittest.TestCase):

@@ -11,6 +11,7 @@ from datetime import UTC, datetime
 from typing import Any
 
 from . import render, stock
+from .baseplan import BasePlans
 from .catalog import CatalogLoader
 from .connection import Adb
 from .constants import DEVICE_RUN_KINDS, WEBUI_TASK_TYPES
@@ -64,6 +65,9 @@ class Controller:
         # The depot stock (DESIGN 9.4), from maa's output; a change is announced on the event stream for the open pages.
         self.depot = Depot(self.paths.depot_json, self.resource, lambda: self.store.config["client_type"], lambda: self.runner.notify("depot", {}), lambda text: self.runner.log(text, "warn"))
         self.runner.on_child_line.append(self.depot.line)
+        # The next base plan after a completed base shift (DESIGN 9.6); open pages hear of the changed queue.
+        self.base_plans = BasePlans(self.store, self.paths.maa_config_dir, self.runner.log, lambda: self.runner.notify("queue", {}))
+        self.runner.on_child_line.append(self.base_plans.line)
         # The stage table's drops (DESIGN 6.4), in a folder shared with every other instance of this user; a new extract
         # fetched here is announced on the event stream, like a changed stock.
         self.stage_drops = StageDrops(settings.stage_table_urls, settings.shared_cache, on_new=lambda: self.runner.notify("stages", {}))
@@ -126,11 +130,13 @@ class Controller:
         await self.scheduler.stop()
         await self.runner.shutdown()
         await self.depot.flush()
+        await self.base_plans.flush()
         # Last: ending a run plans the container's stop, which must reach state.json.
         await self.scheduler.flush()
 
     def _run_finished(self, kind: str | None, exit_code: int | None) -> None:
         self.depot.run_ended()
+        self.base_plans.run_ended()
         if self._handshake is not None:
             with contextlib.suppress(ValueError):
                 self.runner.on_child_line.remove(self._handshake.line)
@@ -207,7 +213,9 @@ class Controller:
             held.release()
             raise
 
-    async def _start_maa_run(self, kind: str, label: str, config: dict[str, Any], run_doc: dict[str, Any], note: str | None = None, env: dict[str, str] | None = None, warnings: list[str] | None = None, prepared: StockPrepared | None = None) -> dict[str, Any]:
+    async def _start_maa_run(
+        self, kind: str, label: str, config: dict[str, Any], run_doc: dict[str, Any], note: str | None = None, env: dict[str, str] | None = None, warnings: list[str] | None = None, prepared: StockPrepared | None = None, infrast: list[tuple[str, dict[str, Any]]] | None = None
+    ) -> dict[str, Any]:
         maa = self._maa()
         # maa-cli's user resource and its profile key, for that run only: the longer waits for the game's server (DESIGN
         # 5) in every run, and the hook's tasks, the 合成数量 page readings (7.1) and 库存合成's (7.2), in a run with the hook.
@@ -234,6 +242,7 @@ class Controller:
         if prepared is not None:
             self._handshake = stock.Handshake(self.paths.stock_plans_dir, {run.number: run for run in prepared.runs}, lambda: self.resource.item_table_sync(config["client_type"]), lambda: self.depot.scans, lambda: self.depot.items, self.runner.log)
             self.runner.on_child_line.append(self._handshake.line)
+        self.base_plans.run_started(infrast or [])
         names = ", ".join(task_label(task) for task in run_doc["tasks"])
         self.runner.log(f"run ({kind}): {names}")
         argv, env = render.run_argv(maa), env or self.settings.child_env()
@@ -309,6 +318,7 @@ class Controller:
 
     async def start_queue(self, trigger: str = "api", restart_game: bool = False) -> dict[str, Any]:
         """A queue run. `restart_game`: the scheduler's forced start (`timers.force`), which closes the game first."""
+        await self.base_plans.flush()  # the plan a run that has just ended moved to
         config = self.store.config
         # The game day is taken once, here: a run that goes on past 04:00 keeps the tasks it started with.
         plan = plan_queue(self.store.tasks, config["client_type"], self.clock(), await self._weekly_types())
@@ -324,27 +334,30 @@ class Controller:
         if config["post_action"] == "exit_container" and not device_stops:
             warnings = [*warnings, "任务完成后: 退出容器: there is no container to stop (no MAA_WEBUI_CONTAINER, and the preset is not Waydroid); the game is closed instead"]
         runs: list[stock.StockRun] = []
-        run_doc = render.render_queue(config, tasks, (await self.catalog.get()).fields_by_type(), restart_game=restart_game, runs=runs, device_stops=device_stops)
+        infrast: list[tuple[str, dict[str, Any]]] = []
+        run_doc = render.render_queue(config, tasks, (await self.catalog.get()).fields_by_type(), restart_game=restart_game, runs=runs, device_stops=device_stops, infrast=infrast)
         if prepared is not None:
             env.update(await self._stock_env(env, runs, single=False))
             prepared.runs = runs
         label = ", ".join(task_label(task) for task in tasks)
-        return await self._start_maa_run("queue", label, config, run_doc, plan.skipped_line(), env if prepared is not None else None, warnings, prepared)
+        return await self._start_maa_run("queue", label, config, run_doc, plan.skipped_line(), env if prepared is not None else None, warnings, prepared, infrast)
 
     async def start_task(self, task_id: Any) -> dict[str, Any]:
         if not isinstance(task_id, str) or not task_id:
             raise ValidationError("id is required", "id")
+        await self.base_plans.flush()
         task = self.store.find_task(task_id)
         if task is None:
             raise ApiError(404, f"no task with id {task_id!r}", "id")
         config = self.store.config
         tasks, env, prepared, warnings = await self._prepare_stock([task], config, single=True)
         runs: list[stock.StockRun] = []
-        run_doc = render.render_single(config, task, (await self.catalog.get()).fields_by_type(), runs=runs)
+        infrast: list[tuple[str, dict[str, Any]]] = []
+        run_doc = render.render_single(config, task, (await self.catalog.get()).fields_by_type(), runs=runs, infrast=infrast)
         if prepared is not None:
             env.update(await self._stock_env(env, runs, single=True))
             prepared.runs = runs
-        return await self._start_maa_run("task", task_label(task), config, run_doc, None, env if prepared is not None else None, warnings, prepared)
+        return await self._start_maa_run("task", task_label(task), config, run_doc, None, env if prepared is not None else None, warnings, prepared, infrast)
 
     async def _prepare_stock(self, tasks: list[dict[str, Any]], config: dict[str, Any], single: bool) -> tuple[list[dict[str, Any]], dict[str, str], StockPrepared | None, list[str]]:
         """The tasks that run, the child environment, what 库存合成 needs (None without such a task) and warning lines.
