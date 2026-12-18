@@ -7,9 +7,9 @@ import {L} from "./i18n.js";
 import {isObject} from "./paths.js";
 import {plainInline} from "./readonly.js";
 
-// The GUI's quantity box (FightTaskUserControl.xaml): 1 to 1145141919.
+// The quantity: 1 to 999999 (the GUI's box goes up to 1145141919; a stored count above ours is kept and shown as it is).
 export const DROP_MIN = 1;
-export const DROP_MAX = 1145141919;
+export const DROP_MAX = 999999;
 
 export function validCount(count) {
   return Number.isInteger(count) && count >= DROP_MIN && count <= DROP_MAX;

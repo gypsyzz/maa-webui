@@ -11,7 +11,7 @@
     "difficulty": 2147483647,
     "squad": "指挥分队",
     "roles": "稳扎稳打",
-    "starts_count": 999999,
+    "starts_count": 999,
     "investment_enabled": true,
     "stop_when_investment_full": false,
     "investment_with_more_score": false,
@@ -1128,10 +1128,10 @@
         "en": "Stops after starting N times"
       },
       "tab": "advanced",
-      "default": 2147483647,
+      "default": 999,
       "omit": "never",
       "min": 0,
-      "max": 2147483647
+      "max": 999999
     },
     {
       "key": "investment_enabled",
@@ -1209,10 +1209,10 @@
         "en": "The task stops once reached; applies to every mode."
       },
       "tab": "advanced",
-      "default": 2147483647,
+      "default": 999,
       "omit": "never",
       "min": 0,
-      "max": 2147483647,
+      "max": 999999,
       "show_if": {
         "key": "investment_enabled",
         "eq": true

@@ -64,7 +64,7 @@
       "default": 0,
       "omit": "default",
       "min": 0,
-      "max": 2147483647
+      "max": 999999
     },
     {
       "key": "drops",
