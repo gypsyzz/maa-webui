@@ -68,9 +68,10 @@ test("router maps paths to views", () => {
   assert.equal(viewOfPath("/farm"), "farm");
   assert.equal(viewOfPath("/niuza"), "niuza");
   assert.equal(viewOfPath("/niuza/"), "niuza");
+  assert.equal(viewOfPath("/battle"), "battle");
   assert.equal(viewOfPath("/settings"), "settings");
   assert.equal(viewOfPath("/unknown"), "farm");
-  assert.deepEqual(VIEW_PATHS, {farm: "/farm", niuza: "/niuza", settings: "/settings"});
+  assert.deepEqual(VIEW_PATHS, {farm: "/farm", battle: "/battle", niuza: "/niuza", settings: "/settings"});
 });
 
 test("behind the gateway the router reads and writes addresses under the prefix", () => {
@@ -81,12 +82,15 @@ test("behind the gateway the router reads and writes addresses under the prefix"
   assert.equal(viewOfPath("/secondary/settings", "/second"), "farm", "only the whole first segment is the prefix");
   assert.equal(viewOfPath("/settings", "/second"), "settings");
   assert.equal(viewHref("niuza", "/second"), "/second/niuza");
+  assert.equal(viewHref("battle", "/second"), "/second/battle");
+  assert.equal(viewOfPath("/second/battle", "/second"), "battle");
   assert.equal(viewHref("farm", ""), "/farm");
 });
 
 test("the side column (log, screenshot auto-refresh) is on every view but settings", () => {
   assert.equal(hasSideColumn("farm"), true);
   assert.equal(hasSideColumn("niuza"), true);
+  assert.equal(hasSideColumn("battle"), true);
   assert.equal(hasSideColumn(viewOfPath("/niuza")), true);
   assert.equal(hasSideColumn("settings"), false);
   assert.equal(hasSideColumn("unknown"), false);

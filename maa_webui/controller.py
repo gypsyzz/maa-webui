@@ -14,7 +14,7 @@ from . import __version__, permits, render, stock
 from .baseplan import BasePlans
 from .catalog import CatalogLoader
 from .connection import Adb
-from .constants import COPILOT_TYPES, DEVICE_RUN_KINDS, INFO_SOURCES, WEBUI_TASK_TYPES
+from .constants import COPILOT_TYPES, DEVICE_RUN_KINDS, INFO_SOURCES, SELECTED_KEYS, WEBUI_TASK_TYPES
 from .container import Cancelled, Container, ContainerError, adb_for
 from .copilot import CopilotError, Copilots, job_id, jobs_of, referenced_ids, task_params
 from .depot import Depot
@@ -29,7 +29,7 @@ from .selfupdate import SelfUpdate
 from .settings import Settings
 from .stagedrops import StageDrops
 from .stages import StageSource
-from .store import Store
+from .store import Store, shared_task
 from .synthesis import READINGS_ENV, HookUnavailable, SynthesisHook, synthesis_count, task_file
 from .touch import input_words
 from .updates import MaaInfo, update_argvs
@@ -59,7 +59,7 @@ class Controller:
         self.runner = Runner(self.paths.logs_dir, ring_size=settings.ring_size, stop_timeout=settings.stop_timeout)
         # Shared with every other instance that uses the same maa-cli, MaaCore and resource (DESIGN 9.1).
         self.install_lock = InstallLock(settings.resource_dir)
-        self.store = Store(self.paths, lambda task_type: self.catalog.get_sync().task_defaults(task_type))
+        self.store = Store(self.paths, lambda task_type: self.catalog.get_sync().task_defaults(task_type), lambda: self.catalog.get_sync().shared_entries())
         self.maa = MaaInfo(settings, self.resource)
         # One activity file and cache for the 牛杂 list and the Fight stage suggestions.
         self.activity = ActivitySource(settings.activity_url, self.paths.activity_json, settings.activity_ttl, settings.activity_retry)
@@ -462,6 +462,11 @@ class Controller:
             raise ApiError(400, f"{value} cannot run: {entry['reason']}", "value")
         if entry["build"] == "copilot":
             return await self._start_copilot(entry, options)
+        # An entry that shares the list's task (自动肉鸽, DESIGN 7.4) runs that task as 单次运行 does, from its stored
+        # params: the one place they are kept while the list has such a task.
+        shared = shared_task(self.store.tasks, entry["task_type"]) if entry.get("shared_with_list") else None
+        if shared is not None:
+            return await self.start_task(shared["id"])
         task = build_task(entry, options, config["client_type"], catalog)
         # 合成数量 above 0: the same task, plus the preloaded hook for this run only; refused when it cannot be used.
         env = self.settings.child_env()
@@ -471,7 +476,7 @@ class Controller:
             env.update(await self.synthesis.run_env(count, env))
             how = "in batches read back from the page" if env.get(READINGS_ENV) == "1" else "one unit at a time (this maa-cli cannot load the page readings)"
             note = f"number to craft: {count}, {how} ({self.synthesis.hook_path.name} preloaded)"
-        config = (await self.store.update_config({"niuza": {"selected": value, "options": {value: options}}}, check_rev=False))["config"]
+        config = (await self.store.update_config({"niuza": {SELECTED_KEYS[entry["page"]]: value, "options": {value: options}}}, check_rev=False))["config"]
         # Only `build: task` entries carry user params of a task type; the other builds are fixed Custom tasks.
         fields = catalog.fields_by_type() if entry["build"] == "task" else None
         run_doc = render.render_single(config, task, fields)
@@ -482,7 +487,7 @@ class Controller:
         options are saved first, as for every entry, so a refused run keeps what the page had."""
         task_type = entry["task_type"]
         value = entry["value"]
-        config = (await self.store.update_config({"niuza": {"selected": value, "options": {value: options}}}, check_rev=False))["config"]
+        config = (await self.store.update_config({"niuza": {SELECTED_KEYS[entry["page"]]: value, "options": {value: options}}}, check_rev=False))["config"]
         jobs = jobs_of(options, task_type)
         try:
             files = await self.copilots.files(task_type, [row["id"] for row in jobs])

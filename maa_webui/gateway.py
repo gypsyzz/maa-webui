@@ -44,8 +44,8 @@ DEFAULT_PORT = 3000
 # `/?list`: the selector even when there is only one instance (DESIGN 12.3).
 SELECTOR_LIST = "list"
 SAFE = ("GET", "HEAD")
-# Paths a cross-site top-level navigation may open: the selector, an instance, its three views.
-_PAGE_RE = re.compile(r"/(?:[A-Za-z0-9][A-Za-z0-9_-]{0,31}(?:/(?:farm|niuza|settings)?)?)?")
+# Paths a cross-site top-level navigation may open: the selector, an instance, its four views.
+_PAGE_RE = re.compile(r"/(?:[A-Za-z0-9][A-Za-z0-9_-]{0,31}(?:/(?:farm|battle|niuza|settings)?)?)?")
 HOP_BY_HOP = frozenset({"connection", "keep-alive", "proxy-connection", "proxy-authenticate", "proxy-authorization", "te", "trailer", "transfer-encoding", "upgrade"})
 # Never passed on to an instance: the gateway names the Host and the prefix itself and sends no Origin (it has checked
 # the browser's); cookies (a login's, one day) stay with the gateway.

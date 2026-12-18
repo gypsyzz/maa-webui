@@ -2,7 +2,7 @@
 
 # maa-webui
 
-A web UI laid out like the [MAA](https://github.com/MaaAssistantArknights/MaaAssistantArknights) desktop GUI, driving [maa-cli](https://github.com/MaaAssistantArknights/maa-cli). It is meant for Linux hosts, where there is no official graphical interface: edit tasks, start the daily routine, run the mini-game and shop helpers, and set timers from a browser.
+A web UI laid out like the [MAA](https://github.com/MaaAssistantArknights/MaaAssistantArknights) desktop GUI, driving [maa-cli](https://github.com/MaaAssistantArknights/maa-cli). It is meant for Linux hosts, where there is no official graphical interface: edit tasks, start the daily routine, run auto battles and the mini-game and shop helpers, and set timers from a browser.
 
 One instance manages one device.
 
@@ -15,7 +15,8 @@ One instance manages one device.
 - **Farming (一键长草):** the task list (enable, drag to reorder, add, rename, duplicate, delete, import a maa-cli task file), a settings form for every task type that mirrors the GUI (General / Advanced), a weekly schedule on Combat, Base, Depot and Operator tasks (Link Start! and timers run them only on the ticked days, in game time with the day changing at 4:00), a live log and a device screenshot. The Auto Recruit form shows the number of recruitment permits as the last Auto Recruit task read it.
 - **Stock crafting (库存合成):** a task of the farming list that scans the depot, then crafts in the workshop every item of the ticked groups (all gold, all purple, 技巧概要·卷3, 卷2) up to the group's target, skipping items at or above it and crafting short ingredients on the way, and makes dual chips in a factory when that box is ticked.
 - **Stage drops and stock:** like the GUI, the Combat stage field shows what a stage drops and how many are in the depot, from this instance's last Depot scan plus the drops of every battle since. For stages whose drop MAA's data does not name as an item (an event stage with only `每理智0.7玉`), the Official and Bilibili clients also look at the game's stage table and show its normal drops: `UR-5: Orirock Cube (Inv: 540, 每理智0.7玉) / Sugar (Inv: 2885)` (a note about 玉 goes with 固源岩 or 装置, which 玉 is made from).
-- **Mini-games (牛杂):** event shop, green and yellow certificate shops, Reclamation Algorithm shop, auto raise potential, missing material synthesis, Phantom crown reroll, Hidden Front, Reclamation Algorithm, Stronghold Protocol, plus the current event's mini-games fetched from the MAA API. Under Copilot: Copilot, SSS and Paradox Simulation take a prts.plus job or job set code (`prts://12345`, `prts://s12345`); the page shows its stage, operators and description, and a set becomes a list to reorder and tick for Challenge Mode.
+- **Auto battle (自动战斗):** Copilot, SSS and Paradox Simulation take a prts.plus job or job set code (`prts://12345`, `prts://s12345`); the page shows its stage, operators and description, and a set becomes a list to reorder and tick for Challenge Mode. Auto I.S., Reclamation Algorithm and Stronghold Protocol share their settings with the first task of their type in the farming list (or keep them themselves while the list has none), and can be started on their own here (Auto I.S. plays until stopped).
+- **Mini-games (牛杂):** event shop, green and yellow certificate shops, Reclamation Algorithm shop, auto raise potential, missing material synthesis, Phantom crown reroll, Hidden Front, plus the current event's mini-games fetched from the MAA API.
 - **Settings:** connection, game (client type), timers (8 slots), performance, updates (MAA: maa-cli, MaaCore, resources; WebUI: updates itself from its GitHub releases, installed only on a click; automatic updates update MAA and check for a new web UI version at a set interval, daily by default; off by default), UI language (中文 / English) and theme (follow the system / light / dark), and About (links to this project and to MAA).
 
 What differs from MAA or goes beyond it is listed in [FEATURES.en.md](FEATURES.en.md).
@@ -113,9 +114,9 @@ This creates `instances/second/` (git-ignored) with its own `local.env` (port 30
 
 To remove one: `systemctl --user disable --now maa-webui@second.service`, then delete `instances/second`.
 
-Each instance's top bar (and each box on the gateway's selector, below) has a Timers on / Timers off switch, one click, like closing MAA on Windows: while off, a timer that comes due does nothing (it stops no run and starts no container), while starting by hand (Link Start!, single tasks, mini-games) and updates work as before, and a run that is active is not stopped. The timer settings are kept; switch it on again to resume.
+Each instance's top bar (and each box on the gateway's selector, below) has a Timers on / Timers off switch, one click, like closing MAA on Windows: while off, a timer that comes due does nothing (it stops no run and starts no container), while starting by hand (Link Start!, single tasks, auto battles, mini-games) and updates work as before, and a run that is active is not stopped. The timer settings are kept; switch it on again to resume.
 
-All instances share one maa-cli, MaaCore and resource, so a lock keeps them apart: while one instance updates, Link Start!, single tasks and mini-games in the others are refused (409) and their timers wait for the update (at most 30 minutes); while any instance runs maa, an update is refused and an automatic update waits. Automatic updates in one instance are enough.
+All instances share one maa-cli, MaaCore and resource, so a lock keeps them apart: while one instance updates, Link Start!, single tasks, auto battles and mini-games in the others are refused (409) and their timers wait for the update (at most 30 minutes); while any instance runs maa, an update is refused and an automatic update waits. Automatic updates in one instance are enough.
 
 ### One address for all instances: the gateway
 
@@ -140,7 +141,7 @@ Moving an existing setup behind the gateway, keeping the main instance's port (s
 
 If the device is a Docker container (Redroid, for example; see [docs/DEVICES.en.md](docs/DEVICES.en.md)), an instance can treat it as MAA on Windows treats the emulator (the installation's questions set this up): put `MAA_WEBUI_CONTAINER=<container>` in `local.env` (for an extra instance in `instances/<name>/local.env`, or pass `--container <container>` to `add-instance.sh`) and restart the service. Settings then has a Container section:
 
-- **Start the container before a run**: before Link Start!, a single task or a mini-game, `docker start` it if it is not running and wait until Android has booted (at most 3 minutes) before maa starts. The wait can be stopped.
+- **Start the container before a run**: before Link Start!, a single task, an auto battle or a mini-game, `docker start` it if it is not running and wait until Android has booted (at most 3 minutes) before maa starts. The wait can be stopped.
 - **Stop the container after a run**: when the run has ended, wait the set minutes (6 by default); if no run has started by then, `adb disconnect` and `docker stop`. It stays on when a timer is due soon.
 - **After tasks complete → Exit Container** (任务完成后 → 退出容器, on Farming) stops the container, or Waydroid, as soon as the task list has ended; Exit Arknights closes only the game.
 

@@ -17,7 +17,7 @@ from .settings import Settings
 
 LOOPBACK_NAMES = ("localhost", "127.0.0.1", "[::1]")
 SAFE_METHODS = ("GET", "HEAD")
-PAGE_PATHS = ("/", "/farm", "/niuza", "/settings")
+PAGE_PATHS = ("/", "/farm", "/battle", "/niuza", "/settings")
 # Request bodies, on the instances and on the gateway.
 MAX_BODY = 2 * 1024 * 1024
 # An instance behind the gateway (DESIGN 12.5) is served under /<slug>: the gateway names that path in this header.

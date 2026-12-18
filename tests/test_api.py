@@ -396,7 +396,7 @@ class RunApiTest(ApiTestCase):
         record = next(record for record in self.records() if "run" in record)
         self.assertEqual(record["run"]["tasks"], [{"type": "Custom", "params": {"task_names": ["SS@Store@Begin"], "params": {"event_shop": {"blacklist": ["家具", "招聘许可", "龙门币"]}}}}])
         niuza = self.client.get("/api/config").json()["config"]["niuza"]
-        self.assertEqual(niuza, {"selected": "SS@Store@Begin", "options": {"SS@Store@Begin": options}})
+        self.assertEqual(niuza, {"selected": "SS@Store@Begin", "selected_battle": "Copilot", "options": {"SS@Store@Begin": options}})
         # Without options the stored ones are used.
         self.post("/api/run", {"kind": "niuza", "value": "SS@Store@Begin"})
         self.wait_idle()

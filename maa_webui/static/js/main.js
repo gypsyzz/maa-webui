@@ -1,4 +1,4 @@
-// Entry point: load the catalog, config and queue, build the three views and the shared log, start the router.
+// Entry point: load the catalog, config and queue, build the four views and the shared log, start the router.
 
 import {errorText} from "./api.js";
 import {initBadge} from "./badge.js";
@@ -6,6 +6,7 @@ import {h} from "./dom.js";
 import {applyI18n, initI18n, onLangChange, t} from "./i18n.js";
 import {LogStore, LogView} from "./log.js";
 import {Router, hasSideColumn} from "./router.js";
+import {goneTypes} from "./shared.js";
 import {ShotPanel} from "./shot.js";
 import {catalog, config, loadAbout, loadCatalog, queue, refreshInfo, refreshOptions, runState, setInfo} from "./store.js";
 import {initTimerSwitch} from "./timers.js";
@@ -15,7 +16,7 @@ import {NiuzaView} from "./views/niuza.js";
 import {SettingsView} from "./views/settings.js";
 import {needsReload} from "./webui.js";
 
-const TITLES = {farm: "nav.farm", niuza: "nav.niuza", settings: "nav.settings"};
+const TITLES = {farm: "nav.farm", battle: "nav.battle", niuza: "nav.niuza", settings: "nav.settings"};
 // MAA_WEBUI_NAME of this instance (empty when unset), so several tabs of several instances can be told apart.
 const INSTANCE = document.body.dataset.instanceName || "";
 const pageTitle = (view) => [t(TITLES[view]), INSTANCE, "MAA WebUI"].filter(Boolean).join(" · ");
@@ -92,9 +93,15 @@ async function boot() {
   const side = h("aside", {class: "side"}, mainLog.el, shot.el);
 
   const farm = new FarmView();
-  const niuza = new NiuzaView();
+  // 自动战斗 and 牛杂: one view, the entries of its own page (DESIGN 6.2).
+  const battle = new NiuzaView("battle");
+  const niuza = new NiuzaView("niuza");
   const settings = new SettingsView(logStore);
-  const views = {farm, niuza, settings};
+  const views = {farm, battle, niuza, settings};
+  // The list's last task that 自动战斗 shares has gone: the server keeps its settings with the entry (DESIGN 7.4).
+  queue.on("base", (before, after) => {
+    if (goneTypes(before, after, catalog.minigames.entries).length) config.pickUp().catch(() => {});
+  });
   // The label of the top row, the versions of 软件更新 and its WebUI part follow the server (DESIGN 10, 13).
   logStore.onWebui = () => {
     runState.refresh().catch(() => {});
@@ -102,7 +109,7 @@ async function boot() {
   };
   logStore.onVersions = () => settings.onVersionsChanged();
 
-  app.replaceChildren(farm.el, niuza.el, settings.el, side);
+  app.replaceChildren(farm.el, battle.el, niuza.el, settings.el, side);
   initBadge(document.getElementById("run-badge"));
   initTimerSwitch(document.getElementById("timer-switch"));
 

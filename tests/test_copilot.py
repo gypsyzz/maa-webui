@@ -378,9 +378,9 @@ class ApiTest(TempDirMixin, unittest.TestCase):
     def test_the_entries_of_the_new_section(self) -> None:
         listing = self.client.get("/api/niuza").json()["entries"]
         ours = [entry for entry in listing if entry["category"] == "copilot"]
-        self.assertEqual([(entry["value"], entry["build"], entry["task_type"], entry["usable"]) for entry in ours], [("Copilot", "copilot", "Copilot", True), ("SSSCopilot", "copilot", "SSSCopilot", True), ("ParadoxCopilot", "copilot", "ParadoxCopilot", True)])
+        self.assertEqual([(entry["value"], entry["build"], entry["task_type"], entry["usable"], entry["page"]) for entry in ours], [("Copilot", "copilot", "Copilot", True, "battle"), ("SSSCopilot", "copilot", "SSSCopilot", True, "battle"), ("ParadoxCopilot", "copilot", "ParadoxCopilot", True, "battle")])
         catalog = self.client.get("/api/catalog").json()
-        self.assertEqual(catalog["minigames"]["categories"][-1], {"key": "copilot", "label": {"zh": "抄作业 Copilot", "en": "Copilot"}})
+        self.assertIn({"key": "copilot", "page": "battle", "label": {"zh": "作业", "en": "Jobs"}}, catalog["minigames"]["categories"])
         self.assertNotIn("Copilot", [name for name in catalog["order"] if catalog["tasks"][name]["addable"]])
 
     def test_load_and_run_one_job(self) -> None:
@@ -394,7 +394,8 @@ class ApiTest(TempDirMixin, unittest.TestCase):
         path = str((self.tmp / "data" / "copilot" / "40051.json").absolute())
         self.assertEqual(tasks, [{"type": "Copilot", "params": {"loop_times": 2, "use_sanity_potion": False, "formation": False, "filename": path}}])
         stored = self.client.get("/api/config").json()["config"]["niuza"]
-        self.assertEqual((stored["selected"], stored["options"]["Copilot"]["jobs"]), ("Copilot", [{"id": 40051, "raid": False}]))
+        # The entry is selected on its own page (自动战斗); 牛杂 keeps its selection.
+        self.assertEqual((stored["selected_battle"], stored["selected"], stored["options"]["Copilot"]["jobs"]), ("Copilot", "SS@Store@Begin", [{"id": 40051, "raid": False}]))
 
     def test_run_a_list_with_raid(self) -> None:
         self.prts.add(1, job("act35side_ex01", difficulty=3))

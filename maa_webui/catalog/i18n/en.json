@@ -1,5 +1,6 @@
 {
   "nav.farm": "Farming",
+  "nav.battle": "Auto battle",
   "nav.niuza": "Useful Tasks",
   "nav.settings": "Settings",
   "btn.link_start": "Link Start!",
@@ -390,5 +391,9 @@
   "copilot.err.set_not_supported": "SSS runs one job at a time; a job set cannot be used.",
   "copilot.err.empty_set": "The job set {id} is empty.",
   "copilot.err.too_many": "A job list holds at most {max} entries.",
-  "copilot.err.not_configured": "No address of prts.plus is set (MAA_WEBUI_COPILOT_URL)."
+  "copilot.err.not_configured": "No address of prts.plus is set (MAA_WEBUI_COPILOT_URL).",
+  "battle.shared": "Shares its settings with the task “{name}” of the Farming list: a change in either place applies to both.",
+  "battle.shared_first": "The list has {count} {type} tasks; the first one is shared.",
+  "battle.own": "The Farming list has no {type} task, so these settings are kept here; the first {type} task added to the list starts with them and shares them from then on.",
+  "farm.shared": "This task's settings are shared with {entry} in the Auto battle tab: a change in either place applies to both."
 }

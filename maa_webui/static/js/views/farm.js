@@ -9,6 +9,7 @@ import {Form, fieldsOfTab} from "../form.js";
 import {L, bindText, onLangChange, t, weekdayName} from "../i18n.js";
 import {clone, isObject} from "../paths.js";
 import {readOnlyRows} from "../readonly.js";
+import {entrySharing, newTaskParams} from "../shared.js";
 import {catalog, config, queue, runState, taskSchema} from "../store.js";
 import {confirmDialog, openDialog, promptDialog, toast} from "../ui.js";
 import {WEEKDAYS, settingsTabs, setWeekday, taskWeekdays} from "../weekdays.js";
@@ -108,6 +109,13 @@ export class FarmView {
     this.el = h("section", {class: "view view-farm", dataset: {view: "farm"}}, this.hint, left, this.middle);
 
     queue.on("reload", () => this.renderAll());
+    // 自动战斗 edits the params of the task it shares (DESIGN 7.4) while this page is hidden: the form is built again
+    // when it is shown. A change here (an order that makes another task the shared one) updates the line at once.
+    this.stale = false;
+    queue.on("change", () => {
+      if (!this.el.classList.contains("active")) this.stale = true;
+      else this.renderSharedNote();
+    });
     // The server moved a base plan on (DESIGN 9.6): only that number of the open form changes.
     queue.on("plan_index", (ids) => {
       if (this.form && ids.includes(this.selectedId)) this.form.refreshField("plan_index");
@@ -122,6 +130,20 @@ export class FarmView {
     runState.on("run", () => this.renderRun());
     onLangChange(() => this.renderAll());
     this.renderAll();
+  }
+
+  onShow() {
+    if (this.stale) this.renderSettings();
+    this.stale = false;
+  }
+
+  // The quiet line on the task whose settings 自动战斗 shares (DESIGN 7.4); not on 周计划, which belongs to the list.
+  renderSharedNote() {
+    if (!this.sharedNote) return;
+    const task = this.selectedTask();
+    const entry = this.tab === "weekdays" ? null : entrySharing(task, queue.tasks, catalog.minigames.entries);
+    this.sharedNote.hidden = !entry;
+    this.sharedNote.textContent = entry ? t("farm.shared", {entry: L(entry.label, entry.value)}) : "";
   }
 
   renderHint() {
@@ -225,7 +247,9 @@ export class FarmView {
     }
     await openDialog({titleKey: "farm.add_task_title", body: list, buttons: [{key: "btn.cancel", value: null}]});
     if (!chosen) return;
-    const task = {id: newTaskId(), type: chosen, name: "", enabled: true, weekdays: WEEKDAYS.slice(), params: clone(catalog.tasks[chosen].defaults || {})};
+    // A first 自动肉鸽 task starts with the settings 自动战斗 has kept for it (DESIGN 7.4).
+    const params = newTaskParams(chosen, queue.tasks, catalog.minigames.entries, config.doc.niuza && config.doc.niuza.options, catalog.tasks[chosen].defaults);
+    const task = {id: newTaskId(), type: chosen, name: "", enabled: true, weekdays: WEEKDAYS.slice(), params};
     queue.tasks.push(task);
     queue.changed();
     this.selectedId = task.id;
@@ -372,6 +396,9 @@ export class FarmView {
       return;
     }
     if (!isObject(task.params)) task.params = {};
+    this.sharedNote = h("p", {class: "help form-help farm-shared", hidden: true});
+    this.body.append(this.sharedNote);
+    this.renderSharedNote();
     if (this.tab === "weekdays") {
       this.body.append(this.weekdayEditor(task));
     } else {

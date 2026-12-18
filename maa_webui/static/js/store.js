@@ -208,9 +208,11 @@ class QueueStore extends Emitter {
   }
 
   set(doc) {
+    const before = this.base;
     this.tasks = Array.isArray(doc.tasks) ? doc.tasks : [];
     this.rev = doc.rev || "";
     this.base = clone(this.tasks);
+    this.emit("base", before, this.base);
   }
 
   async load() {
@@ -237,8 +239,11 @@ class QueueStore extends Emitter {
       const snapshot = clone(this.tasks);
       try {
         const doc = await put("/api/queue", {tasks: snapshot, rev: this.rev});
+        const before = this.base;
         this.rev = doc.rev;
         this.base = clone(doc.tasks);
+        // The server's list has changed: 自动战斗 may now keep settings the list held (DESIGN 7.4).
+        this.emit("base", before, this.base);
         this.saver.failedOnce = false;
         if (!this.saver.dirty && !jsonEqual(doc.tasks, this.tasks)) {
           this.tasks = doc.tasks;
@@ -365,6 +370,14 @@ class ConfigStore extends Emitter {
       this.doc = next;
       this.emit("reload");
     }
+  }
+
+  // The server changed the document by itself (the settings an entry keeps when the list's last shared task has gone,
+  // DESIGN 7.4): after any save in flight, take its document and rev, keeping edits not yet sent.
+  pickUp() {
+    const run = this.saver.chain.then(() => this.refresh(), () => this.refresh());
+    this.saver.chain = run.then(() => true, () => true);
+    return run;
   }
 
   // Save pending edits, then run `fn` (which may change the config on the server), then pick up the new rev,

@@ -231,7 +231,8 @@ class StoreTest(TempDirMixin, unittest.TestCase):
         write_json(self.paths.config_json, stored)
         store = Store(self.paths, self.catalog.task_defaults)
         self.assertEqual(store.load(), [])
-        self.assertEqual(store.config["niuza"], {"selected": "GreenTicket@Store@Begin", "options": {"X": {"count": 3}}})
+        # A config of before the 自动战斗 page gets that page's selection (DESIGN 3).
+        self.assertEqual(store.config["niuza"], {"selected": "GreenTicket@Store@Begin", "options": {"X": {"count": 3}}, "selected_battle": "Copilot"})
         self.assertEqual(store.config["timers"]["items"][0], {"enabled": True, "time": "04:02"})
 
     def test_legacy_cpu_ocr_dropped_on_load_and_written_back(self) -> None:

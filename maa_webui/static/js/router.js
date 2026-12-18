@@ -1,10 +1,10 @@
-// Three views switched in place; each has its own URL through the History API (DESIGN 11). Behind the gateway the
+// Four views switched in place; each has its own URL through the History API (DESIGN 11). Behind the gateway the
 // URLs carry its prefix (/second/farm, DESIGN 12.5).
 
 import {PREFIX, within} from "./prefix.js";
 
 // `/` shows 一键长草 too.
-export const VIEW_PATHS = {farm: "/farm", niuza: "/niuza", settings: "/settings"};
+export const VIEW_PATHS = {farm: "/farm", battle: "/battle", niuza: "/niuza", settings: "/settings"};
 
 // Views that show the side column (log and screenshot panel); 设置 does not.
 export function hasSideColumn(view) {

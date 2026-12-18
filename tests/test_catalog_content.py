@@ -50,9 +50,11 @@ FIELD_KEYS = {"key", "kind", "label", "help", "tab", "default", "omit", "options
 TASK_KEYS = {"type", "label", "help", "info", "addable", "weekly_schedule", "defaults", "fields"}
 # The GUI's 周计划: 理智作战, 基建换班 and 更新数据 (仓库识别 and 干员识别 in maa-cli).
 WEEKLY_SCHEDULE = {"Fight", "Infrast", "Depot", "OperBox"}
-ENTRY_KEYS = {"value", "label", "tip", "category", "build", "check_task", "task_type", "spends_currency", "fields"}
+ENTRY_KEYS = {"value", "label", "tip", "category", "build", "check_task", "task_type", "spends_currency", "shared_with_list", "fields"}
 BUILDS = {"plain", "event_shop", "auto_raise_potential", "secret_front", "material_synthesis", "task", "copilot"}
-CATEGORIES = ("current_event", "permanent_feature", "permanent", "copilot")
+CATEGORIES = ("current_event", "permanent_feature", "permanent", "copilot", "modes")
+# The page of each category (DESIGN 6.2): 牛杂, or 自动战斗 for the last two.
+PAGES = {"current_event": "niuza", "permanent_feature": "niuza", "permanent": "niuza", "copilot": "battle", "modes": "battle"}
 OPTION_SOURCES = {"stages", "operators", "items"}
 
 
@@ -387,11 +389,16 @@ class TaskSchemaTests(unittest.TestCase):
                         self.assertNotRegex(text, r"\{\s*\"|\[\s*[{\"]", "a help or placeholder that asks for JSON")
 
     def test_types_that_cannot_be_added_have_their_line(self) -> None:
-        # A list that still holds one shows it read-only (DESIGN 6.1); the copilots say where they live now (7.3).
-        for name in ("Copilot", "SSSCopilot", "ParadoxCopilot"):
+        # A list that still holds one shows it read-only (DESIGN 6.1); the copilots say where they live now: the 自动战斗 tab,
+        # their own entry (7.3).
+        for name, zh, en in (("Copilot", "抄作业", "Copilot"), ("SSSCopilot", "保全派驻", "SSS"), ("ParadoxCopilot", "悖论模拟", "Paradox Simulation")):
             with self.subTest(task=name):
-                self.assertIn("抄作业 Copilot", self.schemas[name]["help"]["zh"])
-                self.assertIn("Copilot", self.schemas[name]["help"]["en"])
+                self.assertIn(f"「自动战斗」页 →「{zh}」", self.schemas[name]["help"]["zh"])
+                self.assertIn(f"Auto battle tab → {en}", self.schemas[name]["help"]["en"])
+                self.assertNotIn("牛杂", self.schemas[name]["help"]["zh"])
+        # 自动肉鸽 stays in the list as it was: addable, editable.
+        self.assertTrue(self.schemas["Roguelike"]["addable"])
+        self.assertNotIn("help", self.schemas["Roguelike"])
         self.assertEqual([field["kind"] for field in self.schemas["Custom"]["fields"]], ["list", "readonly"])
 
     def test_drops_is_a_material_and_a_number(self) -> None:
@@ -462,8 +469,9 @@ class MinigameTests(unittest.TestCase):
         self.assertEqual([cat.get("key") for cat in categories], list(CATEGORIES))
         for cat in categories:
             with self.subTest(category=cat.get("key")):
-                self.assertEqual(set(cat), {"key", "label"})
+                self.assertLessEqual(set(cat), {"key", "label", "page"})
                 self.assertTrue(is_i18n(cat["label"]))
+                self.assertEqual(cat.get("page", "niuza"), PAGES[cat["key"]])
 
     def test_presets(self) -> None:
         presets = self.doc["event_shop_presets"]
@@ -501,6 +509,8 @@ class MinigameTests(unittest.TestCase):
                 self.assertIsInstance(entry["spends_currency"], bool)
                 self.assertEqual(check_fields(entry["fields"], f"minigames/{value}"), [])
                 field_keys = {field["key"]: field for field in entry["fields"]}
+                if "shared_with_list" in entry:
+                    self.assertEqual((entry["shared_with_list"], entry["build"]), (True, "task"))
                 if entry["build"] == "task":
                     self.assertNotIn("check_task", entry)
                     self.assertIn(entry.get("task_type"), self.task_types, "build task needs a task_type with a schema")
@@ -552,6 +562,7 @@ class MinigameTests(unittest.TestCase):
             "Copilot": "copilot",
             "SSSCopilot": "copilot",
             "ParadoxCopilot": "copilot",
+            "Roguelike": "task",
         }
         self.assertEqual(set(by_value), set(expected))
         for value, build in expected.items():
@@ -563,8 +574,26 @@ class MinigameTests(unittest.TestCase):
         self.assertEqual(by_value["MiniGame@SecretFront"]["check_task"], "MiniGame@SecretFront@Begin")
         self.assertEqual(by_value["Reclamation"]["task_type"], "Reclamation")
         self.assertEqual(by_value["StrongholdProtocol@Farm@Begin"]["task_type"], "StrongholdProtocol")
-        # The 抄作业 entries come last, in the GUI's order, with the GUI's options.
-        self.assertEqual([entry["value"] for entry in self.doc["entries"][-3:]], ["Copilot", "SSSCopilot", "ParadoxCopilot"])
+        # 自动战斗's entries come last: the three 抄作业 ones in the GUI's order, with the GUI's options, then the three game
+        # modes, which share the list's first task of their type (DESIGN 7.4). The first is 抄作业, not 自动战斗, the name of
+        # its page.
+        battle = ["Copilot", "SSSCopilot", "ParadoxCopilot", "Roguelike", "Reclamation", "StrongholdProtocol@Farm@Begin"]
+        self.assertEqual([entry["value"] for entry in self.doc["entries"][-6:]], battle)
+        self.assertEqual([entry["category"] for entry in self.doc["entries"][-6:]], ["copilot"] * 3 + ["modes"] * 3)
+        self.assertEqual(by_value["Copilot"]["label"], {"zh": "抄作业", "en": "Copilot"})
+        self.assertEqual([(entry["value"], entry["task_type"]) for entry in self.doc["entries"] if entry.get("shared_with_list")], [("Roguelike", "Roguelike"), ("Reclamation", "Reclamation"), ("StrongholdProtocol@Farm@Begin", "StrongholdProtocol")])
+        rogue = by_value["Roguelike"]
+        self.assertEqual((rogue["category"], rogue["label"]), ("modes", load(TASKS_DIR / "Roguelike.json")["label"]))
+        # 常驻活动 of 牛杂 keeps what is left.
+        self.assertEqual([entry["value"] for entry in self.doc["entries"] if entry["category"] == "permanent"], ["MiniGame@SecretFront"])
+        # Its tip: it plays until stopped, its limits rarely end it within a day, and what a timer does (DESIGN 10).
+        words = {
+            "zh": ("停止", "满级后自动停止", "储备源石锭达到上限时停止", "开始探索 N 次后停止任务", "一天之内", "强制定时启动", "跳过"),
+            "en": ("Stop", "Stop when max level is achieved", "Stops when invested ingots reach limit", "Stops after starting N times", "within a day", "Force scheduled start", "skipped"),
+        }
+        for lang in ("zh", "en"):
+            for word in words[lang]:
+                self.assertIn(word, rogue["tip"][lang])
         copilot = {field["key"]: field for field in by_value["Copilot"]["fields"]}
         self.assertEqual(list(copilot), ["loop_times", "use_sanity_potion", "formation", "formation_index", "support_unit_usage", "support_unit_name", "add_trust", "ignore_requirements", "user_additional"])
         self.assertEqual((copilot["user_additional"]["kind"], copilot["support_unit_name"].get("options_from")), ("oper_skills", "operators"))

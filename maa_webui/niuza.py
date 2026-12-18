@@ -212,6 +212,8 @@ def merge_entries(catalog: Catalog, activity: list[dict[str, Any]]) -> list[dict
             merged.append(deep_copy(entry))
         used.add(entry["value"])
     merged.extend(deep_copy(entry) for entry in catalog.minigames["entries"] if entry["value"] not in used)
+    for entry in merged:
+        entry["page"] = catalog.page_of(entry.get("category"))
     return merged
 
 

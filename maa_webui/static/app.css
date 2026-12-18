@@ -1591,6 +1591,15 @@ p.field-drops .drop-part {
   margin: 6px 0 0;
 }
 
+/* Which task of the list an entry of 自动战斗 shares its settings with, and on that task in the list (DESIGN 7.4). */
+.niuza-shared {
+  margin: 8px 0 0;
+}
+
+.farm-shared {
+  margin: 0 0 8px;
+}
+
 .niuza-start-note {
   flex: 1 1 auto;
   margin: 0;
@@ -2556,9 +2565,15 @@ pre.webui-log {
     align-items: stretch;
   }
 
+  /* Four tabs share a phone's width: little padding, and a long word wraps instead of being cut. */
   .tab {
     flex: 1 1 0;
+    min-width: 0;
     min-height: 42px;
+    padding: 0 4px;
+    white-space: normal;
+    text-align: center;
+    line-height: 1.2;
   }
 
   .app,

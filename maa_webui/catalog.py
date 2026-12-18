@@ -11,12 +11,13 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
-from .constants import CLIENT_TYPES, COPILOT_TYPES, FIELD_KINDS, INFO_SOURCES, MINIGAME_BUILDS, OPERATOR_KINDS, OPTION_KINDS, OPTION_SOURCES, QUEUE_TASK_TYPES, TASK_TYPES
+from .constants import CLIENT_TYPES, COPILOT_TYPES, FIELD_KINDS, INFO_SOURCES, MINIGAME_BUILDS, NIUZA_PAGES, OPERATOR_KINDS, OPTION_KINDS, OPTION_SOURCES, QUEUE_TASK_TYPES, TASK_TYPES
 from .util import deep_copy, is_number, read_json
 
 FIELD_KEYS = ("key", "kind", "label", "help", "tab", "default", "omit", "options", "options_from", "min", "max", "step", "placeholder", "show_if", "beside", "from")
 TASK_KEYS = ("type", "label", "help", "info", "addable", "weekly_schedule", "defaults", "fields")
-ENTRY_KEYS = ("value", "label", "tip", "category", "build", "check_task", "task_type", "spends_currency", "fields")
+ENTRY_KEYS = ("value", "label", "tip", "category", "build", "check_task", "task_type", "spends_currency", "shared_with_list", "fields")
+CATEGORY_KEYS = ("key", "label", "page")
 STAGE_KEYS = ("value", "label", "tip", "days", "hidden", "drops")
 
 
@@ -38,6 +39,14 @@ class Catalog:
             if entry["value"] == value:
                 return entry
         return None
+
+    def shared_entries(self) -> dict[str, str]:
+        """Task type -> value of the 牛杂 entry that shares the settings of the list's first task of that type (DESIGN 7.4)."""
+        return {entry["task_type"]: entry["value"] for entry in self.minigames["entries"] if entry.get("shared_with_list")}
+
+    def page_of(self, category: Any) -> str:
+        """The page that lists a category's entries (DESIGN 6.2): 牛杂 unless the category names another."""
+        return next((cat["page"] for cat in self.minigames["categories"] if cat["key"] == category), "niuza")
 
     def weekly_types(self) -> frozenset[str]:
         """Task types whose `weekdays` decide whether a queue run includes them (`weekly_schedule`, DESIGN 6.1)."""
@@ -225,6 +234,13 @@ def _load_minigames(path: Path, problems: list[str]) -> dict[str, Any]:
 
     for index, cat in enumerate(doc.get("categories", [])):
         if isinstance(cat, dict) and isinstance(cat.get("key"), str) and _is_i18n(cat.get("label")):
+            cat = dict(cat)
+            for extra in cat:
+                if extra not in CATEGORY_KEYS:
+                    problems.append(f"minigames.json: categories.{cat['key']}: unknown key {extra!r}")
+            if cat.setdefault("page", "niuza") not in NIUZA_PAGES:
+                problems.append(f"minigames.json: categories.{cat['key']}: 'page' must be one of {', '.join(NIUZA_PAGES)} (shown on niuza)")
+                cat["page"] = "niuza"
             result["categories"].append(cat)
         else:
             problems.append(f"minigames.json: categories.{index} must be {{'key', 'label'}} (dropped)")
@@ -238,6 +254,7 @@ def _load_minigames(path: Path, problems: list[str]) -> dict[str, Any]:
             problems.append(f"minigames.json: event_shop_presets.{index} needs 'key', 'label' and a 'keyword' string for each of {', '.join(CLIENT_TYPES)} (dropped)")
 
     seen: set[str] = set()
+    shared_types: set[str] = set()
     for index, entry in enumerate(doc.get("entries", [])):
         where = f"minigames.json: entries.{index}"
         if not isinstance(entry, dict):
@@ -272,10 +289,17 @@ def _load_minigames(path: Path, problems: list[str]) -> dict[str, Any]:
             fatal.append(f"build {build!r} needs 'check_task'")
         if "spends_currency" in entry and not isinstance(entry["spends_currency"], bool):
             fatal.append("'spends_currency' must be true or false")
+        if entry.get("shared_with_list", False) is not False:
+            if entry["shared_with_list"] is not True or build != "task":
+                fatal.append("'shared_with_list' is true or absent, on a build 'task' entry")
+            elif entry.get("task_type") in shared_types:
+                fatal.append(f"another entry already shares the list's {entry.get('task_type')} task")
         if fatal:
             problems.append(f"{where}: {'; '.join(fatal)} (dropped)")
             continue
         seen.add(value)
+        if entry.get("shared_with_list"):
+            shared_types.add(entry["task_type"])
         for extra in entry:
             if extra not in ENTRY_KEYS:
                 problems.append(f"{where}: unknown key {extra!r}")

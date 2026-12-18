@@ -5,8 +5,8 @@
     "en": "Paradox Simulation"
   },
   "help": {
-    "zh": "抄作业已移到 牛杂 →「抄作业 Copilot」。这个任务照旧运行，但不能再在这里修改；不需要时从列表中删除。",
-    "en": "Copilot now lives in Mini games → Copilot. This task still runs, but can no longer be edited here; remove it from the list when it is not needed."
+    "zh": "这个功能已移到「自动战斗」页 →「悖论模拟」。这个任务照旧运行，但不能再在这里修改；不需要时从列表中删除。",
+    "en": "This now lives in the Auto battle tab → Paradox Simulation. This task still runs, but can no longer be edited here; remove it from the list when it is not needed."
   },
   "addable": false,
   "defaults": {},

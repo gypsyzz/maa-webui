@@ -32,7 +32,7 @@ def default_config() -> dict[str, Any]:
         "client_type": "Official",
         "post_action": "none",
         "timers": {"force": False, "items": [{"enabled": False, "time": f"{index * 3:02d}:00"} for index in range(TIMER_COUNT)]},
-        "niuza": {"selected": "SS@Store@Begin", "options": {}},
+        "niuza": {"selected": "SS@Store@Begin", "selected_battle": "Copilot", "options": {}},
         "updates": {"auto": False, "interval_hours": 24},
         "container": {"start": False, "stop": False, "stop_delay_minutes": 6},
         "ui": {"lang": "zh", "theme": "system", "hide_closed_stages": True},
@@ -76,7 +76,7 @@ _SECTIONS: dict[str, tuple[str, ...]] = {
     "instance_options": ("touch_mode", "deployment_with_pause", "adb_lite_enabled", "kill_adb_on_exit"),
     "static_options": ("gpu_ocr",),
     "timers": ("force", "items"),
-    "niuza": ("selected", "options"),
+    "niuza": ("selected", "selected_battle", "options"),
     "updates": ("auto", "interval_hours"),
     "container": ("start", "stop", "stop_delay_minutes"),
     "ui": ("lang", "theme", "hide_closed_stages"),
@@ -127,6 +127,7 @@ def validate_config(config: Any) -> dict[str, Any]:
 
     niuza = config["niuza"]
     _str(niuza["selected"], "niuza.selected")
+    _str(niuza["selected_battle"], "niuza.selected_battle")
     _obj(niuza["options"], "niuza.options")
     for key, value in niuza["options"].items():
         _obj(value, f"niuza.options.{key}")
@@ -196,6 +197,21 @@ def merge_config(current: dict[str, Any], partial: Any) -> dict[str, Any]:
         else:
             merged[key] = deep_copy(value)
     return validate_config(merged)
+
+
+def shared_task(tasks: list[dict[str, Any]], task_type: str) -> dict[str, Any] | None:
+    """The task whose params a shared 牛杂 entry shows (DESIGN 7.4): the list's first of that type, ticked or not."""
+    return next((task for task in tasks if isinstance(task, dict) and task.get("type") == task_type), None)
+
+
+def kept_settings(old: list[dict[str, Any]], new: list[dict[str, Any]], shared: dict[str, str]) -> dict[str, Any]:
+    """For each shared type that `old` has and `new` lacks: entry value -> the params of old's first task of that type."""
+    kept: dict[str, Any] = {}
+    for task_type, value in shared.items():
+        first = shared_task(old, task_type)
+        if first is not None and shared_task(new, task_type) is None and isinstance(first.get("params"), dict):
+            kept[value] = deep_copy(first["params"])
+    return kept
 
 
 def new_task_id(existing: set[str]) -> str:
@@ -298,9 +314,11 @@ def parse_task_file(text: Any) -> tuple[list[dict[str, Any]], list[str]]:
 class Store:
     """In-memory config and queue backed by JSON files. All mutations go through an asyncio lock and are written atomically."""
 
-    def __init__(self, paths: Paths, task_defaults: Callable[[str], dict[str, Any] | None]) -> None:
+    def __init__(self, paths: Paths, task_defaults: Callable[[str], dict[str, Any] | None], shared_entries: Callable[[], dict[str, str]] | None = None) -> None:
         self.paths = paths
         self._task_defaults = task_defaults
+        # Task type -> the 牛杂 entry that shares the settings of the list's first task of that type (DESIGN 7.4).
+        self._shared_entries = shared_entries or dict
         self._config: dict[str, Any] = default_config()
         self._tasks: list[dict[str, Any]] = []
         self._lock = asyncio.Lock()
@@ -446,6 +464,16 @@ class Store:
             return self.queue_doc()
 
     async def _write_tasks(self, tasks: list[dict[str, Any]]) -> None:
+        kept = kept_settings(self._tasks, tasks, self._shared_entries())
+        if kept:
+            # The list's last task of a shared type is going: its params become the entry's own settings (DESIGN 7.4),
+            # written before the list, so that they are in one place or the other whatever happens in between.
+            merged = merge_config(self._config, {"niuza": {"options": kept}})
+            if merged != self._config:
+                await asyncio.to_thread(atomic_write_json, self.paths.config_json, merged)
+                old, self._config = self._config, merged
+                for callback in self.on_config_change:
+                    await callback(deep_copy(old), deep_copy(merged))
         self._tasks = tasks
         await asyncio.to_thread(atomic_write_json, self.paths.queue_json, self._queue_doc())
 

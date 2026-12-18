@@ -15,6 +15,7 @@
   <div class="brand"><img src="{{ prefix }}/static/icon.svg" alt="" width="20" height="20"><span>MAA WebUI</span>{% if selector_url and badge %}<a class="instance-name" href="{{ selector_url }}" title="{{ selector_tip }}">{{ badge }}</a>{% elif name %}<span class="instance-name" title="{{ name }}">{{ name }}</span>{% endif %}</div>
   <nav class="tabs" id="tabs">
     <a class="tab" href="{{ prefix }}/farm" data-view="farm" data-i18n="nav.farm">{{ '一键长草' if lang == 'zh' else 'Farming' }}</a>
+    <a class="tab" href="{{ prefix }}/battle" data-view="battle" data-i18n="nav.battle">{{ '自动战斗' if lang == 'zh' else 'Auto battle' }}</a>
     <a class="tab" href="{{ prefix }}/niuza" data-view="niuza" data-i18n="nav.niuza">{{ '牛杂' if lang == 'zh' else 'Useful Tasks' }}</a>
     <a class="tab" href="{{ prefix }}/settings" data-view="settings" data-i18n="nav.settings">{{ '设置' if lang == 'zh' else 'Settings' }}</a>
   </nav>

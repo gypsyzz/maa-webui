@@ -1,5 +1,7 @@
-// 牛杂: entries by category (left), tip + options + start (middle). The log on the right is the shared panel.
-// The selected entry and each entry's options are saved to config.niuza.
+// 牛杂 and 自动战斗: the 牛杂 entries of one page by category (left), tip + options + start (middle). The log on the right is
+// the shared panel. A category names its page (DESIGN 6.2); each page saves its selected entry under its own key of
+// config.niuza, and each entry's options under config.niuza.options. An entry that shares the list's task (自动肉鸽,
+// DESIGN 7.4) shows and edits that task's params while the list has one.
 
 import {ApiError, errorText, get, post} from "../api.js";
 import {errorText as copilotError, jobRows} from "../copilot.js";
@@ -8,8 +10,13 @@ import {clear, h, icon, iconButton} from "../dom.js";
 import {Form, fieldsOfTab} from "../form.js";
 import {L, bindText, formatTime, onLangChange, t} from "../i18n.js";
 import {clone, isObject} from "../paths.js";
-import {catalog, config, runState, taskSchema} from "../store.js";
+import {countOfType, sharedTask} from "../shared.js";
+import {catalog, config, queue, runState, taskSchema} from "../store.js";
 import {confirmDialog, toast} from "../ui.js";
+import {taskLabel} from "./farm.js";
+
+// The key of config.niuza that holds a page's selected entry (SELECTED_KEYS in maa_webui/constants.py).
+const SELECTED_KEYS = {niuza: "selected", battle: "selected_battle"};
 
 // 合成数量 of a `build: material_synthesis` entry (DESIGN 7.1): 0 when not set.
 function craftCount(entry, options) {
@@ -19,8 +26,11 @@ function craftCount(entry, options) {
 }
 
 export class NiuzaView {
-  constructor() {
+  constructor(page = "niuza") {
+    this.page = page;
+    this.selectedKey = SELECTED_KEYS[page];
     this.entries = null;
+    this.stale = false;
     this.info = {source: "none", fetched_at: null};
     this.loading = false;
     this.working = new Map(); // entry value -> options object the form edits
@@ -28,7 +38,9 @@ export class NiuzaView {
     this.list = h("div", {class: "entry-list"});
     this.refreshButton = iconButton("refresh", "niuza.refresh", () => this.load(true));
     this.infoLine = h("p", {class: "niuza-info"});
-    const left = h("section", {class: "col col-entries"}, h("div", {class: "panel entry-panel"}, h("div", {class: "entry-scroll"}, this.list), h("div", {class: "entry-foot"}, this.infoLine, this.refreshButton)));
+    // The activity list feeds 牛杂 only.
+    const foot = page === "niuza" ? h("div", {class: "entry-foot"}, this.infoLine, this.refreshButton) : null;
+    const left = h("section", {class: "col col-entries"}, h("div", {class: "panel entry-panel"}, h("div", {class: "entry-scroll"}, this.list), foot));
 
     this.detail = h("div", {class: "niuza-detail"});
     this.startButton = h("button", {type: "button", class: "btn btn-start", on: {click: () => this.startOrStop()}});
@@ -37,11 +49,19 @@ export class NiuzaView {
     const footer = h("div", {class: "niuza-start"}, this.startNote, this.startButton);
     const middle = h("section", {class: "col col-niuza"}, h("div", {class: "panel niuza-panel"}, h("div", {class: "niuza-scroll"}, this.detail), footer));
 
-    this.el = h("section", {class: "view view-niuza", dataset: {view: "niuza"}}, left, middle);
+    this.el = h("section", {class: ["view", "view-niuza", `view-${page}`], dataset: {view: page}}, left, middle);
 
     config.on("reload", () => {
       this.working.clear();
       this.render();
+    });
+    // The list's task an entry shares (DESIGN 7.4): the server's list taken (another page saved) shows at once; a
+    // change made in 一键长草 shows when this page is shown again (its own edits change the same params in place).
+    queue.on("reload", () => {
+      if (this.sharesSelected()) this.render();
+    });
+    queue.on("change", () => {
+      if (!this.el.classList.contains("active")) this.stale = true;
     });
     runState.on("run", () => this.renderRun());
     onLangChange(() => this.render());
@@ -50,6 +70,8 @@ export class NiuzaView {
 
   onShow() {
     if (!this.entries && !this.loading) this.load(false);
+    else if (this.stale) this.render();
+    this.stale = false;
   }
 
   async load(force) {
@@ -58,7 +80,7 @@ export class NiuzaView {
     if (!this.entries) bindText(this.infoLine, "msg.loading");
     try {
       const doc = force ? await post("/api/niuza/refresh") : await get("/api/niuza");
-      this.entries = Array.isArray(doc.entries) ? doc.entries : [];
+      this.entries = (Array.isArray(doc.entries) ? doc.entries : []).filter((entry) => (entry.page || "niuza") === this.page);
       this.info = doc;
       if (force && doc.error) toast(doc.error, "warn");
     } catch (error) {
@@ -72,7 +94,7 @@ export class NiuzaView {
   }
 
   get selectedValue() {
-    return (config.doc.niuza && config.doc.niuza.selected) || "";
+    return (config.doc.niuza && config.doc.niuza[this.selectedKey]) || "";
   }
 
   selectedEntry() {
@@ -82,12 +104,27 @@ export class NiuzaView {
 
   select(value) {
     if (value === this.selectedValue) return;
-    config.patch({niuza: {selected: value}});
+    config.patch({niuza: {[this.selectedKey]: value}});
     this.render(true);
   }
 
-  // The options object of an entry: saved one, or defaults (a task's defaults for `build: task`).
+  // The list's task whose params a sharing entry shows, while the list has one (DESIGN 7.4).
+  sharedTaskOf(entry) {
+    return entry && entry.shared_with_list ? sharedTask(queue.tasks, entry.task_type) : null;
+  }
+
+  sharesSelected() {
+    const entry = this.selectedEntry();
+    return Boolean(entry && entry.shared_with_list);
+  }
+
+  // The options object of an entry: the shared task's params, the saved one, or defaults (a task's defaults for `build: task`).
   optionsOf(entry) {
+    const task = this.sharedTaskOf(entry);
+    if (task) {
+      if (!isObject(task.params)) task.params = {};
+      return task.params;
+    }
     if (!this.working.has(entry.value)) {
       const saved = config.doc.niuza && config.doc.niuza.options ? config.doc.niuza.options[entry.value] : undefined;
       let options;
@@ -125,7 +162,7 @@ export class NiuzaView {
       this.list.append(h("p", {class: "empty", i18n: "msg.loading"}));
       return;
     }
-    const categories = catalog.minigames.categories || [];
+    const categories = (catalog.minigames.categories || []).filter((category) => (category.page || "niuza") === this.page);
     const known = new Set(categories.map((category) => category.key));
     const groups = [...categories.map((category) => ({key: category.key, label: L(category.label, category.key)}))];
     for (const entry of this.entries) {
@@ -173,7 +210,10 @@ export class NiuzaView {
 
     let allFields = entry.fields || [];
     if (entry.build === "task") allFields = (taskSchema(entry.task_type) || {}).fields || [];
-    const onChange = () => config.patch({niuza: {options: {[entry.value]: clone(this.optionsOf(entry))}}});
+    const shared = this.sharedTaskOf(entry);
+    if (entry.shared_with_list) this.detail.append(this.sharedLine(entry, shared));
+    // A shared task is saved with the list, as 一键长草 saves it; the other entries with config.niuza.
+    const onChange = shared ? () => queue.changed() : () => config.patch({niuza: {options: {[entry.value]: clone(this.optionsOf(entry))}}});
     if (entry.build === "copilot") {
       const rerender = (full) => {
         if (full) this.renderDetail();
@@ -190,6 +230,15 @@ export class NiuzaView {
       if (advanced.length) box.append(h("h3", {class: "sub-title", i18n: "tab.advanced"}), new Form({fields: advanced, allFields, getParams: () => options, onChange, idPrefix: "nz"}).el);
       this.detail.append(box);
     }
+  }
+
+  // One quiet line: which task of the list the settings are shared with, or that they are kept here (DESIGN 7.4).
+  sharedLine(entry, task) {
+    const type = L((taskSchema(entry.task_type) || {}).label, entry.task_type);
+    const parts = task ? [t("battle.shared", {name: taskLabel(task)})] : [t("battle.own", {type})];
+    const count = countOfType(queue.tasks, entry.task_type);
+    if (task && count > 1) parts.push(t("battle.shared_first", {count, type}));
+    return h("p", {class: "help form-help niuza-shared", text: parts.join(" ")});
   }
 
   renderRun() {
@@ -221,6 +270,8 @@ export class NiuzaView {
     }
     this.startButton.disabled = true;
     try {
+      // A shared task runs from the list as it is stored: its edits are saved first (DESIGN 7.4).
+      if (this.sharedTaskOf(entry) && !(await queue.flush())) return;
       await config.exclusive(async (saved) => {
         if (!saved) return;
         runState.fromResponse(await post("/api/run", {kind: "niuza", value: entry.value, options}));

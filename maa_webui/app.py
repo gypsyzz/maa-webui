@@ -28,7 +28,7 @@ from .util import ApiError, ValidationError, read_json_body, switch_body
 
 log = logging.getLogger("maa_webui")
 
-PAGES = {"/": "farm", "/farm": "farm", "/niuza": "niuza", "/settings": "settings"}
+PAGES = {"/": "farm", "/farm": "farm", "/battle": "battle", "/niuza": "niuza", "/settings": "settings"}
 
 
 def _int_param(value: str | None, name: str) -> int:
@@ -122,7 +122,10 @@ def create_app(settings: Settings | None = None) -> Starlette:
         body = await read_json_body(request)
         if "tasks" not in body:
             raise ValidationError("tasks is required", "tasks")
-        return JSONResponse(await controller.store.set_tasks(body["tasks"], body.get("rev")))
+        doc = await controller.store.set_tasks(body["tasks"], body.get("rev"))
+        # Other open pages take the new list (and with it the settings 自动战斗 shares with it, DESIGN 7.4).
+        controller.runner.notify("queue", {})
+        return JSONResponse(doc)
 
     async def api_queue_import(request: Request) -> Response:
         body = await read_json_body(request)
@@ -131,6 +134,7 @@ def create_app(settings: Settings | None = None) -> Starlette:
             raise ValidationError("mode must be 'append' or 'replace'", "mode")
         tasks, warnings = parse_task_file(body.get("text"))
         doc = await controller.store.import_tasks(tasks, mode)
+        controller.runner.notify("queue", {})
         return JSONResponse({**doc, "warnings": warnings})
 
     # Runs --------------------------------------------------------------------
@@ -239,6 +243,7 @@ def create_app(settings: Settings | None = None) -> Starlette:
     routes = [
         Route("/", page, methods=["GET"]),
         Route("/farm", page, methods=["GET"]),
+        Route("/battle", page, methods=["GET"]),
         Route("/niuza", page, methods=["GET"]),
         Route("/settings", page, methods=["GET"]),
         Route("/api/state", api_state, methods=["GET"]),

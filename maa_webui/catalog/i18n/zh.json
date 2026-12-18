@@ -1,5 +1,6 @@
 {
   "nav.farm": "一键长草",
+  "nav.battle": "自动战斗",
   "nav.niuza": "牛杂",
   "nav.settings": "设置",
   "btn.link_start": "Link Start!",
@@ -390,5 +391,9 @@
   "copilot.err.set_not_supported": "保全派驻一次只运行一个作业，不能使用作业集。",
   "copilot.err.empty_set": "作业集 {id} 是空的。",
   "copilot.err.too_many": "作业列表最多 {max} 项。",
-  "copilot.err.not_configured": "没有设置 prts.plus 的地址（MAA_WEBUI_COPILOT_URL）。"
+  "copilot.err.not_configured": "没有设置 prts.plus 的地址（MAA_WEBUI_COPILOT_URL）。",
+  "battle.shared": "与一键长草任务列表中的任务「{name}」共用设置：在任一处修改都会同时生效。",
+  "battle.shared_first": "列表中有 {count} 个「{type}」任务，共用的是第一个。",
+  "battle.own": "一键长草的任务列表中没有「{type}」任务，这里的设置单独保存；之后添加的第一个「{type}」任务会沿用这些设置，并与这里共用。",
+  "farm.shared": "这个任务的设置与「自动战斗」页的「{entry}」共用：在任一处修改都会同时生效。"
 }

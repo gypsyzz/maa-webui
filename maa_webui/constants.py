@@ -63,6 +63,10 @@ OPERATOR_KINDS: tuple[str, ...] = ("oper_plans", "oper_skills", "oper_support")
 OPTION_SOURCES: tuple[str, ...] = ("stages", "operators", "items")
 # Pieces of information a task's form may show (a schema's `info`, DESIGN 6.1; `GET /api/info/<name>`).
 INFO_SOURCES: tuple[str, ...] = ("permits",)
+# The pages that list 牛杂 entries (DESIGN 6.2, 11): a category names its page; 牛杂 when it names none. Each page keeps
+# its selected entry under its own key of `config.niuza`.
+NIUZA_PAGES: tuple[str, ...] = ("niuza", "battle")
+SELECTED_KEYS: dict[str, str] = {"niuza": "selected", "battle": "selected_battle"}
 MINIGAME_BUILDS: tuple[str, ...] = ("plain", "event_shop", "auto_raise_potential", "secret_front", "material_synthesis", "task", "copilot")
 # The maa-cli task types of 抄作业 Copilot (DESIGN 7.3), each a 牛杂 entry of `build: copilot`.
 COPILOT_TYPES: tuple[str, ...] = ("Copilot", "SSSCopilot", "ParadoxCopilot")
