@@ -87,7 +87,7 @@ class PagesTest(TempDirMixin, unittest.TestCase):
         client = self.client()
         entries = client.get("/api/niuza").json()["entries"]
         battle = [(entry["value"], entry["label"]["zh"], entry["usable"]) for entry in entries if entry["page"] == "battle"]
-        self.assertEqual(battle, [("Copilot", "抄作业", True), ("SSSCopilot", "保全派驻", True), ("ParadoxCopilot", "悖论模拟", True), ("Roguelike", "自动肉鸽", True), ("Reclamation", "生息演算", True), ("StrongholdProtocol@Farm@Begin", "卫戍协议", True)])
+        self.assertEqual(battle, [("Copilot", "理智作业", True), ("SSSCopilot", "保全派驻", True), ("ParadoxCopilot", "悖论模拟", True), ("Roguelike", "自动肉鸽", True), ("Reclamation", "生息演算", True), ("StrongholdProtocol@Farm@Begin", "卫戍协议", True)])
         niuza = [entry for entry in entries if entry["page"] == "niuza"]
         self.assertIn("SS@Store@Begin", [entry["value"] for entry in niuza])
         self.assertEqual([entry["value"] for entry in niuza if entry["category"] == "permanent"], ["MiniGame@SecretFront"])

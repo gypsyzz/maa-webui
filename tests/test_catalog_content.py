@@ -391,7 +391,7 @@ class TaskSchemaTests(unittest.TestCase):
     def test_types_that_cannot_be_added_have_their_line(self) -> None:
         # A list that still holds one shows it read-only (DESIGN 6.1); the copilots say where they live now: the 自动战斗 tab,
         # their own entry (7.3).
-        for name, zh, en in (("Copilot", "抄作业", "Copilot"), ("SSSCopilot", "保全派驻", "SSS"), ("ParadoxCopilot", "悖论模拟", "Paradox Simulation")):
+        for name, zh, en in (("Copilot", "理智作业", "Stage copilot"), ("SSSCopilot", "保全派驻", "SSS"), ("ParadoxCopilot", "悖论模拟", "Paradox Simulation")):
             with self.subTest(task=name):
                 self.assertIn(f"「自动战斗」页 →「{zh}」", self.schemas[name]["help"]["zh"])
                 self.assertIn(f"Auto battle tab → {en}", self.schemas[name]["help"]["en"])
@@ -575,12 +575,12 @@ class MinigameTests(unittest.TestCase):
         self.assertEqual(by_value["Reclamation"]["task_type"], "Reclamation")
         self.assertEqual(by_value["StrongholdProtocol@Farm@Begin"]["task_type"], "StrongholdProtocol")
         # 自动战斗's entries come last: the three 抄作业 ones in the GUI's order, with the GUI's options, then the three game
-        # modes, which share the list's first task of their type (DESIGN 7.4). The first is 抄作业, not 自动战斗, the name of
+        # modes, which share the list's first task of their type (DESIGN 7.4). The first is 理智作业, not 自动战斗, the name of
         # its page.
         battle = ["Copilot", "SSSCopilot", "ParadoxCopilot", "Roguelike", "Reclamation", "StrongholdProtocol@Farm@Begin"]
         self.assertEqual([entry["value"] for entry in self.doc["entries"][-6:]], battle)
         self.assertEqual([entry["category"] for entry in self.doc["entries"][-6:]], ["copilot"] * 3 + ["modes"] * 3)
-        self.assertEqual(by_value["Copilot"]["label"], {"zh": "抄作业", "en": "Copilot"})
+        self.assertEqual(by_value["Copilot"]["label"], {"zh": "理智作业", "en": "Stage copilot"})
         self.assertEqual([(entry["value"], entry["task_type"]) for entry in self.doc["entries"] if entry.get("shared_with_list")], [("Roguelike", "Roguelike"), ("Reclamation", "Reclamation"), ("StrongholdProtocol@Farm@Begin", "StrongholdProtocol")])
         rogue = by_value["Roguelike"]
         self.assertEqual((rogue["category"], rogue["label"]), ("modes", load(TASKS_DIR / "Roguelike.json")["label"]))

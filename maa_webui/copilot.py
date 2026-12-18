@@ -50,7 +50,7 @@ OPERS_MAX = 24
 GROUPS_MAX = 12
 LIST_MAX = 12
 
-ENTRY_LABELS = {"Copilot": "自动战斗", "SSSCopilot": "保全派驻", "ParadoxCopilot": "悖论模拟"}
+ENTRY_LABELS = {"Copilot": "理智作业", "SSSCopilot": "保全派驻", "ParadoxCopilot": "悖论模拟"}
 
 
 class CopilotError(ApiError):
