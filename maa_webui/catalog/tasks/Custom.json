@@ -4,7 +4,7 @@
     "zh": "自定任务",
     "en": "Custom Task"
   },
-  "addable": true,
+  "addable": false,
   "defaults": {
     "task_names": []
   },
@@ -26,14 +26,14 @@
     },
     {
       "key": "params",
-      "kind": "json",
+      "kind": "readonly",
       "label": {
         "zh": "任务附加参数",
         "en": "Extra parameters"
       },
       "help": {
-        "zh": "目前由像素画、自动提升潜能与活动商店任务使用，例如 {\"event_shop\": {\"blacklist\": [\"家具\"]}}、{\"auto_raise_potential\": {\"use_normal_token\": true}}。",
-        "en": "Currently used by pixel paint, auto raise potential and the event shop, e.g. {\"event_shop\": {\"blacklist\": [\"Furniture\"]}} or {\"auto_raise_potential\": {\"use_normal_token\": true}}."
+        "zh": "由任务名对应的任务读取，例如活动商店的黑名单。",
+        "en": "Read by the task the name stands for, such as the event shop's blacklist."
       },
       "tab": "advanced",
       "default": null,

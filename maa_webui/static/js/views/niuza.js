@@ -1,7 +1,9 @@
 // 牛杂: entries by category (left), tip + options + start (middle). The log on the right is the shared panel.
 // The selected entry and each entry's options are saved to config.niuza.
 
-import {errorText, get, post} from "../api.js";
+import {ApiError, errorText, get, post} from "../api.js";
+import {errorText as copilotError, jobRows} from "../copilot.js";
+import {copilotControl} from "../copilotfield.js";
 import {clear, h, icon, iconButton} from "../dom.js";
 import {Form, fieldsOfTab} from "../form.js";
 import {L, bindText, formatTime, onLangChange, t} from "../i18n.js";
@@ -30,7 +32,9 @@ export class NiuzaView {
 
     this.detail = h("div", {class: "niuza-detail"});
     this.startButton = h("button", {type: "button", class: "btn btn-start", on: {click: () => this.startOrStop()}});
-    const footer = h("div", {class: "niuza-start"}, this.startButton);
+    // Why Start cannot be pressed: a 抄作业 entry without a 作业 (DESIGN 7.3).
+    this.startNote = h("p", {class: "niuza-start-note muted", hidden: true, attrs: {"aria-live": "polite"}});
+    const footer = h("div", {class: "niuza-start"}, this.startNote, this.startButton);
     const middle = h("section", {class: "col col-niuza"}, h("div", {class: "panel niuza-panel"}, h("div", {class: "niuza-scroll"}, this.detail), footer));
 
     this.el = h("section", {class: "view view-niuza", dataset: {view: "niuza"}}, left, middle);
@@ -169,9 +173,16 @@ export class NiuzaView {
 
     let allFields = entry.fields || [];
     if (entry.build === "task") allFields = (taskSchema(entry.task_type) || {}).fields || [];
+    const onChange = () => config.patch({niuza: {options: {[entry.value]: clone(this.optionsOf(entry))}}});
+    if (entry.build === "copilot") {
+      const rerender = (full) => {
+        if (full) this.renderDetail();
+        this.renderRun();
+      };
+      this.detail.append(copilotControl(entry, {options: this.optionsOf(entry), save: onChange, rerender}));
+    }
     if (allFields.length) {
       const options = this.optionsOf(entry);
-      const onChange = () => config.patch({niuza: {options: {[entry.value]: clone(this.optionsOf(entry))}}});
       const general = fieldsOfTab(allFields, "general");
       const advanced = fieldsOfTab(allFields, "advanced");
       const box = h("div", {class: "niuza-options"}, h("h3", {class: "sub-title", i18n: "niuza.options"}));
@@ -188,7 +199,10 @@ export class NiuzaView {
     this.startButton.append(h("span", {i18n: idle ? "btn.link_start" : run.state === "stopping" ? "state.stopping" : "btn.stop"}));
     this.startButton.classList.toggle("is-stop", !idle);
     const entry = this.selectedEntry();
-    this.startButton.disabled = run.state === "stopping" || (idle && !(entry && entry.usable));
+    const noJob = Boolean(entry && entry.build === "copilot" && entry.usable && !jobRows(this.optionsOf(entry)).rows.length);
+    this.startButton.disabled = run.state === "stopping" || (idle && (!(entry && entry.usable) || noJob));
+    this.startNote.hidden = !(idle && noJob);
+    this.startNote.textContent = idle && noJob ? t("copilot.start_needs_job") : "";
   }
 
   async startOrStop() {
@@ -212,7 +226,10 @@ export class NiuzaView {
         runState.fromResponse(await post("/api/run", {kind: "niuza", value: entry.value, options}));
       });
     } catch (error) {
-      toast(errorText(error), "error");
+      // A 抄作业 run refused for its 作业 (a file that could not be downloaded again, a 作业 of another kind) says so in
+      // the page's words.
+      const words = entry.build === "copilot" && error instanceof ApiError && error.body && error.body.vars ? copilotError(error.body, Object.fromEntries(this.entries.map((item) => [item.value, item.label]))) : errorText(error);
+      toast(words, "error");
     } finally {
       this.renderRun();
     }

@@ -20,6 +20,13 @@
         "zh": "常驻活动",
         "en": "Permanent Activities"
       }
+    },
+    {
+      "key": "copilot",
+      "label": {
+        "zh": "抄作业 Copilot",
+        "en": "Copilot"
+      }
     }
   ],
   "event_shop_presets": [
@@ -428,6 +435,299 @@
       "category": "permanent",
       "build": "task",
       "task_type": "StrongholdProtocol",
+      "spends_currency": false,
+      "fields": []
+    },
+    {
+      "value": "Copilot",
+      "label": {
+        "zh": "自动战斗",
+        "en": "Copilot"
+      },
+      "tip": {
+        "zh": "使用前请确认作业与关卡类型一致（主线、故事集、SideStory）。\n\n单个作业：请在关卡界面的右下角存在「开始行动」按钮界面启动。\n\n作业列表：请在能看到目标关卡名的界面启动，不支持跨章节导航（主线：同一章节内导航；SideStory：当前页面内导航，普通/EX/S 不能互跳；故事集：当前页面内导航）。遇到理智不足、战斗失败、未能三星结算时将自动中止。\n\n干员若被标记为「特别关注」，可能影响「自动编队」的识别与选择。建议使用「自动编队」时移除关注，或在报错后关闭「自动编队」，根据提示手动补充缺失的干员。",
+        "en": "Before using, please confirm the job matches the stage type (Main Theme, Intermezzi, Side Story).\n\nOne job: start from the screen where the blue \"Start\" button appears in the bottom right corner.\n\nJob list: start from a screen where the target stage name is visible. Cross-chapter navigation is not supported (Main Theme: within the same chapter; Side Story: within the current page, Normal/EX/S cannot jump to each other; Intermezzi: within the current page). Execution stops automatically when sanity is insufficient, a battle fails, or it fails to achieve a 3★ clear.\n\nOperators marked as \"Favorite\" may affect Auto Squad recognition and selection. When using Auto Squad, consider removing favorites, or if errors occur, turn off Auto Squad and add the missing operators by hand as prompted."
+      },
+      "category": "copilot",
+      "build": "copilot",
+      "task_type": "Copilot",
+      "spends_currency": false,
+      "fields": [
+        {
+          "key": "loop_times",
+          "kind": "int",
+          "label": {
+            "zh": "循环次数",
+            "en": "Loop Times"
+          },
+          "help": {
+            "zh": "只对单个作业有效；作业列表忽略此项。",
+            "en": "Only for a single job; a job list ignores it."
+          },
+          "tab": "general",
+          "default": 1,
+          "omit": "never",
+          "min": 1,
+          "max": 9999
+        },
+        {
+          "key": "use_sanity_potion",
+          "kind": "bool",
+          "label": {
+            "zh": "理智不足时使用理智药",
+            "en": "Use Sanity Potions when sanity runs out"
+          },
+          "tab": "general",
+          "default": false,
+          "omit": "never"
+        },
+        {
+          "key": "formation",
+          "kind": "bool",
+          "label": {
+            "zh": "自动编队",
+            "en": "Auto Squad"
+          },
+          "help": {
+            "zh": "自动编队可能无法识别带有「特别关注」标记的干员。作业列表需要自动编队：读取第二个作业时会自动勾选。",
+            "en": "｢Favourite｣ marked Operators may not be recognized. A job list needs it: it is ticked when a second job is loaded."
+          },
+          "tab": "general",
+          "default": false,
+          "omit": "never"
+        },
+        {
+          "key": "formation_index",
+          "kind": "enum",
+          "label": {
+            "zh": "使用编队",
+            "en": "Use formation"
+          },
+          "tab": "general",
+          "default": 0,
+          "omit": "never",
+          "options": [
+            {
+              "value": 0,
+              "label": {
+                "zh": "当前",
+                "en": "Current"
+              }
+            },
+            {
+              "value": 1,
+              "label": {
+                "zh": "1",
+                "en": "1"
+              }
+            },
+            {
+              "value": 2,
+              "label": {
+                "zh": "2",
+                "en": "2"
+              }
+            },
+            {
+              "value": 3,
+              "label": {
+                "zh": "3",
+                "en": "3"
+              }
+            },
+            {
+              "value": 4,
+              "label": {
+                "zh": "4",
+                "en": "4"
+              }
+            }
+          ],
+          "show_if": {
+            "key": "formation",
+            "eq": true
+          }
+        },
+        {
+          "key": "support_unit_usage",
+          "kind": "enum",
+          "label": {
+            "zh": "借助战",
+            "en": "Use Support Unit"
+          },
+          "help": {
+            "zh": "缺一个还能用用，缺两个以上还是换份作业吧",
+            "en": "Missing one operator is manageable, but if two or more are missing, consider switching to a different job."
+          },
+          "tab": "general",
+          "default": 0,
+          "omit": "never",
+          "options": [
+            {
+              "value": 0,
+              "label": {
+                "zh": "不使用助战",
+                "en": "No support unit"
+              }
+            },
+            {
+              "value": 1,
+              "label": {
+                "zh": "补漏",
+                "en": "When Needed"
+              }
+            },
+            {
+              "value": 2,
+              "label": {
+                "zh": "补漏，无缺失时使用指定助战",
+                "en": "When needed, otherwise the named support unit"
+              }
+            },
+            {
+              "value": 3,
+              "label": {
+                "zh": "随机",
+                "en": "Random"
+              }
+            }
+          ],
+          "show_if": {
+            "key": "formation",
+            "eq": true
+          }
+        },
+        {
+          "key": "support_unit_name",
+          "kind": "string",
+          "label": {
+            "zh": "指定助战干员",
+            "en": "Support unit name"
+          },
+          "help": {
+            "zh": "干员中文名；可从列表中选择。",
+            "en": "The operator's Chinese name; pick it from the list."
+          },
+          "tab": "general",
+          "default": "",
+          "omit": "empty",
+          "options_from": "operators",
+          "show_if": {
+            "all": [
+              {
+                "key": "formation",
+                "eq": true
+              },
+              {
+                "key": "support_unit_usage",
+                "eq": 2
+              }
+            ]
+          }
+        },
+        {
+          "key": "add_trust",
+          "kind": "bool",
+          "label": {
+            "zh": "补充低信赖干员",
+            "en": "Add low-trust Operators"
+          },
+          "help": {
+            "zh": "自动编队时以信赖值升序自动填充空余栏位。",
+            "en": "Fill empty slots with operators in ascending trust order."
+          },
+          "tab": "general",
+          "default": false,
+          "omit": "never",
+          "show_if": {
+            "key": "formation",
+            "eq": true
+          }
+        },
+        {
+          "key": "ignore_requirements",
+          "kind": "bool",
+          "label": {
+            "zh": "忽略干员属性要求",
+            "en": "Ignore Operator requirements"
+          },
+          "help": {
+            "zh": "某些作业需要特定技能等级、模组等作为前置条件。勾选此项将跳过这些检查，但可能导致作业无法正常运行。干员精英化等级无法被跳过。",
+            "en": "Some jobs require specific skill levels, Modules or other prerequisites. Enabling this skips these checks, but may cause the job to fail. Operators' Elite level CANNOT be ignored."
+          },
+          "tab": "general",
+          "default": false,
+          "omit": "never",
+          "show_if": {
+            "key": "formation",
+            "eq": true
+          }
+        },
+        {
+          "key": "user_additional",
+          "kind": "oper_skills",
+          "label": {
+            "zh": "追加自定干员",
+            "en": "Add custom Operators"
+          },
+          "help": {
+            "zh": "自动编队时追加的干员与技能；技能 0 为游戏内默认。",
+            "en": "Operators added to the auto squad, with their skill; skill 0 keeps the in-game default."
+          },
+          "tab": "general",
+          "default": [],
+          "omit": "empty",
+          "options_from": "operators",
+          "show_if": {
+            "key": "formation",
+            "eq": true
+          }
+        }
+      ]
+    },
+    {
+      "value": "SSSCopilot",
+      "label": {
+        "zh": "保全派驻",
+        "en": "SSS"
+      },
+      "tip": {
+        "zh": "请先手动编队，在右下角存在「开始部署」按钮界面启动，可配合「循环次数」。",
+        "en": "First create your squad manually, then start from the screen where the \"Start Deployment\" button appears in the bottom right. Can be used with Loop Times."
+      },
+      "category": "copilot",
+      "build": "copilot",
+      "task_type": "SSSCopilot",
+      "spends_currency": false,
+      "fields": [
+        {
+          "key": "loop_times",
+          "kind": "int",
+          "label": {
+            "zh": "循环次数",
+            "en": "Loop Times"
+          },
+          "tab": "general",
+          "default": 1,
+          "omit": "never",
+          "min": 1,
+          "max": 9999
+        }
+      ]
+    },
+    {
+      "value": "ParadoxCopilot",
+      "label": {
+        "zh": "悖论模拟",
+        "en": "Paradox Simulation"
+      },
+      "tip": {
+        "zh": "选好技能后，在技能选择界面存在「开始模拟」按钮界面启动，1/2 星干员（无技能）在右下角存在「开始模拟」按钮界面开始。\n\n作业列表（两个以上作业）：请从干员列表「等级/稀有度」筛选下启动。",
+        "en": "After selecting Skills, start from the Skill selection screen where the \"Start Simulation\" button appears. For 1/2★ Operators (without Skills), start from the screen with the \"Start Simulation\" button in the bottom right.\n\nJob list (two jobs or more): start from the Level/Rarity tab of the Operator list."
+      },
+      "category": "copilot",
+      "build": "copilot",
+      "task_type": "ParadoxCopilot",
       "spends_currency": false,
       "fields": []
     }

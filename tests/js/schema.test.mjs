@@ -175,7 +175,7 @@ test("round trip over every shipped schema: defaults survive params -> form -> p
   }
 });
 
-test("parseFieldText: int, float, list, int_list, json, with ranges", () => {
+test("parseFieldText: int, float, list, int_list, with ranges; no kind parses JSON", () => {
   const int = {key: "n", kind: "int", default: 0, min: 0, max: 10};
   assert.deepEqual(parseFieldText(int, " 7 "), {ok: true, value: 7});
   assert.equal(parseFieldText(int, "7.5").ok, false);
@@ -189,9 +189,8 @@ test("parseFieldText: int, float, list, int_list, json, with ranges", () => {
   assert.deepEqual(parseFieldText({key: "l", kind: "list", default: []}, ""), {ok: true, value: []});
   assert.deepEqual(parseFieldText({key: "i", kind: "int_list", default: []}, "3\n 4 \n"), {ok: true, value: [3, 4]});
   assert.deepEqual(parseFieldText({key: "i", kind: "int_list", default: []}, "3\nx"), {ok: false, error: "form.err_int_line", vars: {line: 2}});
-  assert.deepEqual(parseFieldText({key: "j", kind: "json", default: null}, ""), {ok: true, value: null});
-  assert.deepEqual(parseFieldText({key: "j", kind: "json", default: null}, '{"30011": 10}'), {ok: true, value: {30011: 10}});
-  assert.equal(parseFieldText({key: "j", kind: "json", default: null}, "{bad").ok, false);
+  // The `json` kind is gone (DESIGN 6.1): a field that still names it is text, never parsed.
+  assert.deepEqual(parseFieldText({key: "j", kind: "json", default: null}, '{"30011": 10}'), {ok: true, value: '{"30011": 10}'});
   assert.deepEqual(parseFieldText({key: "s", kind: "string", default: ""}, " keep spaces "), {ok: true, value: " keep spaces "});
 });
 
@@ -201,8 +200,6 @@ test("formatFieldText is the inverse of parseFieldText for well-formed values", 
     [{key: "f", kind: "float", default: 0}, 0.3],
     [{key: "l", kind: "list", default: []}, ["招聘许可", "龙门币"]],
     [{key: "i", kind: "int_list", default: []}, [1, 2, 3]],
-    [{key: "j", kind: "json", default: null}, {a: [1, {b: null}]}],
-    [{key: "j", kind: "json", default: null}, null],
     [{key: "s", kind: "text", default: ""}, "line 1\nline 2"],
   ];
   for (const [field, value] of cases) {

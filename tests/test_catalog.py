@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import asyncio
+import json
 import os
 import time
 import unittest
@@ -10,7 +11,7 @@ from typing import Any
 from support import TempDirMixin, make_catalog, make_fake_maa, make_resource, write_json
 
 from maa_webui.catalog import CatalogLoader, load_catalog, validate_fields
-from maa_webui.constants import TASK_TYPES
+from maa_webui.constants import FIELD_KINDS, TASK_TYPES
 from maa_webui.resource import ResourceIndex
 from maa_webui.settings import Settings
 from maa_webui.updates import MaaInfo
@@ -111,8 +112,9 @@ class CatalogLoaderTest(TempDirMixin, unittest.TestCase):
         self.assertEqual(catalog.order[0], "Fight")
         self.assertIn("StartUp", catalog.order)
 
-    def test_oper_plans_kind(self) -> None:
-        # The 干员培养 plan list (DESIGN 6.5) goes with the operator source, a list default and no options.
+    def test_operator_kinds(self) -> None:
+        # The operator lists (DESIGN 6.5, 6.6) go with the operator source, a list default and no options; a string field
+        # may take the source as suggestions, no other kind.
         root = make_catalog(self.tmp / "catalog")
         label = {"zh": "计划", "en": "Plans"}
         fields = [
@@ -122,16 +124,71 @@ class CatalogLoaderTest(TempDirMixin, unittest.TestCase):
             {"key": "c", "kind": "oper_plans", "label": label, "default": [], "options_from": "operators", "options": [{"value": 1, "label": label}]},
             {"key": "d", "kind": "oper_plans", "label": label, "default": [], "options_from": "stages"},
             {"key": "e", "kind": "string", "label": label, "default": "", "options_from": "operators"},
-            {"key": "f", "kind": "json", "label": label, "default": []},
+            {"key": "f", "kind": "oper_skills", "label": label, "default": [], "options_from": "operators"},
+            {"key": "g", "kind": "oper_support", "label": label, "default": None, "options_from": "operators"},
+            {"key": "h", "kind": "oper_support", "label": label, "default": []},
+            {"key": "i", "kind": "int", "label": label, "default": 0, "options_from": "operators"},
         ]
         write_json(root / "tasks" / "Award.json", {"type": "Award", "label": {"zh": "领取", "en": "Award"}, "addable": True, "defaults": {"plans": []}, "fields": fields})
         catalog = load_catalog(root)
-        self.assertEqual([field["key"] for field in catalog.tasks["Award"]["fields"]], ["plans", "f"])
+        self.assertEqual([field["key"] for field in catalog.tasks["Award"]["fields"]], ["plans", "e", "f"])
         problems = "\n".join(catalog.problems)
-        for key in "abcde":
+        for key in "abcdghi":
             self.assertIn(f"tasks/Award.{key}: ", problems)
-        self.assertIn("kind 'oper_plans' and options_from 'operators' go together (dropped)", problems)
+        self.assertIn("kind 'oper_plans' needs options_from 'operators' (dropped)", problems)
         self.assertIn("kind 'oper_plans' needs a list as 'default' and no 'options'", problems)
+        self.assertIn("tasks/Award.g: kind 'oper_support' needs a list as 'default'", problems)
+        self.assertIn("tasks/Award.i: options_from 'operators' goes with an operator list kind or a string field", problems)
+
+    def test_no_raw_json_field(self) -> None:
+        # No form shows raw JSON (DESIGN 6.1): a field of kind `json` does not load, in a task schema or a 牛杂 entry.
+        root = make_catalog(self.tmp / "catalog")
+        label = {"zh": "参数", "en": "Params"}
+        write_json(root / "tasks" / "Award.json", {"type": "Award", "label": {"zh": "领取", "en": "Award"}, "addable": True, "defaults": {}, "fields": [{"key": "params", "kind": "json", "label": label, "default": None}, {"key": "award", "kind": "bool", "label": label, "default": True}]})
+        doc = json.loads((root / "minigames.json").read_text(encoding="utf-8"))
+        doc["entries"][0]["fields"].append({"key": "raw", "kind": "json", "label": label, "default": None})
+        write_json(root / "minigames.json", doc)
+        catalog = load_catalog(root)
+        self.assertEqual([field["key"] for field in catalog.tasks["Award"]["fields"]], ["award"])
+        self.assertNotIn("raw", [field["key"] for field in catalog.minigames["entries"][0]["fields"]])
+        problems = "\n".join(catalog.problems)
+        self.assertIn("tasks/Award.params: kind 'json' is not offered: no form shows raw JSON", problems)
+        self.assertIn(f"minigames/{doc['entries'][0]['value']}.raw: kind 'json' is not offered", problems)
+        self.assertNotIn("json", FIELD_KINDS)
+
+    def test_drops_and_readonly_kinds(self) -> None:
+        # 指定材料 (DESIGN 6.7) goes with the item source and null as default; a shown-only field has no options.
+        root = make_catalog(self.tmp / "catalog")
+        label = {"zh": "材料", "en": "Material"}
+        fields = [
+            {"key": "drops", "kind": "drops", "label": label, "default": None, "options_from": "items", "omit": "empty"},
+            {"key": "a", "kind": "drops", "label": label, "default": None},
+            {"key": "b", "kind": "drops", "label": label, "default": {}, "options_from": "items"},
+            {"key": "c", "kind": "string", "label": label, "default": "", "options_from": "items"},
+            {"key": "shown", "kind": "readonly", "label": label, "default": None},
+            {"key": "d", "kind": "readonly", "label": label, "default": None, "options_from": "stages"},
+        ]
+        write_json(root / "tasks" / "Award.json", {"type": "Award", "label": {"zh": "领取", "en": "Award"}, "addable": True, "defaults": {}, "fields": fields})
+        catalog = load_catalog(root)
+        self.assertEqual([field["key"] for field in catalog.tasks["Award"]["fields"]], ["drops", "shown"])
+        problems = "\n".join(catalog.problems)
+        self.assertIn("tasks/Award.a: kind 'drops' and options_from 'items' go together", problems)
+        self.assertIn("tasks/Award.b: kind 'drops' needs null as 'default'", problems)
+        self.assertIn("tasks/Award.c: kind 'drops' and options_from 'items' go together", problems)
+        self.assertIn("tasks/Award.d: kind 'readonly' has no 'options' and no 'options_from'", problems)
+
+    def test_copilot_entries(self) -> None:
+        # 抄作业 Copilot (DESIGN 7.3): `build: copilot` with one of the three copilot types and no check_task.
+        root = make_catalog(self.tmp / "catalog")
+        doc = json.loads((root / "minigames.json").read_text(encoding="utf-8"))
+        base = {"label": {"zh": "自动战斗", "en": "Copilot"}, "category": "permanent", "build": "copilot", "fields": []}
+        doc["entries"] += [{**base, "value": "Copilot", "task_type": "Copilot"}, {**base, "value": "X1", "task_type": "Fight"}, {**base, "value": "X2", "task_type": "SSSCopilot", "check_task": "Y"}]
+        write_json(root / "minigames.json", doc)
+        catalog = load_catalog(root)
+        self.assertEqual([entry["value"] for entry in catalog.minigames["entries"] if entry["build"] == "copilot"], ["Copilot"])
+        problems = "\n".join(catalog.problems)
+        self.assertIn("entries.X1: build 'copilot' needs a 'task_type' of Copilot, SSSCopilot, ParadoxCopilot", problems)
+        self.assertIn("entries.X2: build 'copilot' has no 'check_task'", problems)
 
     def test_weekly_schedule_flag(self) -> None:
         root = make_catalog(self.tmp / "catalog")

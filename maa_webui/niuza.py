@@ -223,7 +223,7 @@ def annotate(entries: list[dict[str, Any]], task_names: frozenset[str], cli_type
             reason = "no MAA resource found"
         elif check and not has_task(check, task_names):
             reason = f"task {check!r} is not in the installed resource"
-        elif entry.get("build") == "task" and entry.get("task_type") not in cli_types:
+        elif entry.get("build") in ("task", "copilot") and entry.get("task_type") not in cli_types:
             reason = f"the installed maa-cli does not know task type {entry.get('task_type')!r}"
         entry["usable"] = not reason
         entry["reason"] = reason

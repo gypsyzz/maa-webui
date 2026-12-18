@@ -22,6 +22,9 @@ DEFAULT_STAGE_TABLE_URLS = (
     "https://raw.githubusercontent.com/yuanyan3060/ArknightsGameResource/main/gamedata/excel/stage_table.json",
     "https://raw.githubusercontent.com/Kengxxiao/ArknightsGameData/master/zh_CN/gamedata/excel/stage_table.json",
 )
+# prts.plus, where the 作业 of 抄作业 Copilot come from (DESIGN 7.3): `<url>/copilot/get/<id>` and `<url>/set/get?id=<id>`.
+DEFAULT_COPILOT_URL = "https://prts.maa.plus"
+COPILOT_URL_RE = re.compile(r"https?://[^/?#\s]+(?:/[^?#\s]*)?")
 # Docker's own pattern for container names (a container ID matches it too).
 CONTAINER_NAME_RE = re.compile(r"^[a-zA-Z0-9][a-zA-Z0-9_.-]+$")
 # The web UI's own releases (DESIGN 13): GitHub's answer for the latest release of this repository. Only forks and the
@@ -59,6 +62,16 @@ def release_url_from(text: str | None) -> str:
     if not RELEASE_URL_RE.fullmatch(text.strip()):
         raise SystemExit("MAA_WEBUI_RELEASE_URL: not an http(s) URL ending in /repos/<owner>/<name>/releases/latest")
     return text.strip()
+
+
+def copilot_url_from(text: str | None) -> str:
+    """MAA_WEBUI_COPILOT_URL: unset or empty, prts.plus; else an http(s) URL without query or fragment, its trailing `/` dropped."""
+    if not text or not text.strip():
+        return DEFAULT_COPILOT_URL
+    url = text.strip()
+    if not COPILOT_URL_RE.fullmatch(url):
+        raise SystemExit("MAA_WEBUI_COPILOT_URL: not an http(s) URL without query or fragment")
+    return url.rstrip("/")
 
 
 def service_unit_from(cgroup: str) -> str:
@@ -157,6 +170,11 @@ class Paths:
         return self.data / "logs"
 
     @property
+    def copilot_dir(self) -> Path:
+        """The 作业 of 抄作业 Copilot (DESIGN 7.3), one `<id>.json` each."""
+        return self.data / "copilot"
+
+    @property
     def bundled_maa(self) -> Path:
         return self.data / "bin" / "maa"
 
@@ -220,6 +238,8 @@ class Settings:
     # code, the tests', none, so nothing is asked), the checkout to update, git, and the user unit this process runs in
     # (from /proc/self/cgroup; empty when it is not one of the web UI's units, and then the page cannot update).
     release_url: str = ""
+    # prts.plus for the 作业 of 抄作业 Copilot (DESIGN 7.3); from_env gives the default, built in code (the tests) none.
+    copilot_url: str = ""
     repo_dir: Path = REPO_DIR
     git_bin: str = "git"
     service_unit: str = ""
@@ -279,6 +299,7 @@ class Settings:
             docker_bin=env.get("MAA_WEBUI_DOCKER_BIN") or "docker",
             touch=(env.get("MAA_WEBUI_TOUCH") or "").strip() == "1",
             release_url=release_url_from(env.get("MAA_WEBUI_RELEASE_URL")),
+            copilot_url=copilot_url_from(env.get("MAA_WEBUI_COPILOT_URL")),
             service_unit=own_service_unit(),
         )
 

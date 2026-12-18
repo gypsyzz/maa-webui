@@ -15,12 +15,12 @@ One instance manages one device.
 - **Farming (一键长草):** the task list (enable, drag to reorder, add, rename, duplicate, delete, import a maa-cli task file), a settings form for every task type that mirrors the GUI (General / Advanced), a weekly schedule on Combat, Base, Depot and Operator tasks (Link Start! and timers run them only on the ticked days, in game time with the day changing at 4:00), a live log and a device screenshot. The Auto Recruit form shows the number of recruitment permits as the last Auto Recruit task read it.
 - **Stock crafting (库存合成):** a task of the farming list that scans the depot, then crafts in the workshop every item of the ticked groups (all gold, all purple, 技巧概要·卷3, 卷2) up to the group's target, skipping items at or above it and crafting short ingredients on the way, and makes dual chips in a factory when that box is ticked.
 - **Stage drops and stock:** like the GUI, the Combat stage field shows what a stage drops and how many are in the depot, from this instance's last Depot scan plus the drops of every battle since. For stages whose drop MAA's data does not name as an item (an event stage with only `每理智0.7玉`), the Official and Bilibili clients also look at the game's stage table and show its normal drops: `UR-5: Orirock Cube (Inv: 540, 每理智0.7玉) / Sugar (Inv: 2885)` (a note about 玉 goes with 固源岩 or 装置, which 玉 is made from).
-- **Mini-games (牛杂):** event shop, green and yellow certificate shops, Reclamation Algorithm shop, auto raise potential, missing material synthesis, Phantom crown reroll, Hidden Front, Reclamation Algorithm, Stronghold Protocol, plus the current event's mini-games fetched from the MAA API.
+- **Mini-games (牛杂):** event shop, green and yellow certificate shops, Reclamation Algorithm shop, auto raise potential, missing material synthesis, Phantom crown reroll, Hidden Front, Reclamation Algorithm, Stronghold Protocol, plus the current event's mini-games fetched from the MAA API. Under Copilot: Copilot, SSS and Paradox Simulation take a prts.plus job or job set code (`prts://12345`, `prts://s12345`); the page shows its stage, operators and description, and a set becomes a list to reorder and tick for Challenge Mode.
 - **Settings:** connection, game (client type), timers (8 slots), performance, updates (MAA: maa-cli, MaaCore, resources; WebUI: updates itself from its GitHub releases, installed only on a click; automatic updates update MAA and check for a new web UI version at a set interval, daily by default; off by default), UI language (中文 / English) and theme (follow the system / light / dark), and About (links to this project and to MAA).
 
 What differs from MAA or goes beyond it is listed in [FEATURES.en.md](FEATURES.en.md).
 
-Labels and task parameters follow the GUI, but each form maps directly onto MaaCore's task parameters. The GUI's own logic on top of that is not reproduced: stage fallback by open day, infrastructure plan rotation by time, account switching, the Copilot page, depot and operator recognition result pages, remote control, external notifications, pixel paint.
+Labels and task parameters follow the GUI, but each form maps directly onto MaaCore's task parameters. The GUI's own logic on top of that is not reproduced: stage fallback by open day, infrastructure plan rotation by time, account switching, browsing and rating jobs on prts.plus, video recognition, local job files, depot and operator recognition result pages, remote control, external notifications, pixel paint.
 
 ## Install
 
@@ -75,6 +75,7 @@ Machine-specific settings go into `local.env` (not committed). Restart the servi
 | `MAA_WEBUI_RESOURCE_DIR` | `resource` in maa-cli's data directory | installed MAA resource, read-only |
 | `MAA_WEBUI_ACTIVITY_URL` | `StageActivityV2.json` on the MAA API | current-event list |
 | `MAA_WEBUI_STAGE_TABLE_URLS` | `stage_table.json` of two game data repositories on GitHub | the game's stage table (for stage drops), comma-separated, tried in order; empty: not used |
+| `MAA_WEBUI_COPILOT_URL` | `https://prts.maa.plus` | the prts.plus API that Copilot jobs and job sets are loaded from (`http://` or `https://`) |
 | `MAA_WEBUI_SHARED_CACHE` | `~/.cache/maa-webui` (or `$XDG_CACHE_HOME/maa-webui`) | cache folder shared by all instances of the user |
 | `MAA_WEBUI_NAME` | empty | instance name shown in the tab title and the top bar |
 | `MAA_WEBUI_SLUG` | `main` | the main instance's path behind the gateway, `/main/` (see below) |
@@ -154,6 +155,7 @@ data/
   maa/                 config directory handed to maa-cli (generated before every run)
   state/               maa-cli's state directory (MaaCore debug logs)
   cache/activity.json  cached current-event list
+  copilot/             loaded Copilot jobs, `<id>.json` (pruned)
   logs/                run output, one file per day
   bin/maa              maa-cli, only when the install script downloaded it
   lib/                 the library of the number to craft and stock crafting (built)

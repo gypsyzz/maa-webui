@@ -4,7 +4,11 @@
     "zh": "悖论模拟",
     "en": "Paradox Simulation"
   },
-  "addable": true,
+  "help": {
+    "zh": "抄作业已移到 牛杂 →「抄作业 Copilot」。这个任务照旧运行，但不能再在这里修改；不需要时从列表中删除。",
+    "en": "Copilot now lives in Mini games → Copilot. This task still runs, but can no longer be edited here; remove it from the list when it is not needed."
+  },
+  "addable": false,
   "defaults": {},
   "fields": [
     {
@@ -24,22 +28,18 @@
     },
     {
       "key": "list",
-      "kind": "json",
+      "kind": "readonly",
       "label": {
         "zh": "作业列表",
         "en": "Job List"
       },
       "help": {
-        "zh": "作业列表，与 ｢作业文件｣ 二选一。元素可以是作业路径字符串，或 {\"id\": 标识, \"filename\": 路径}；建议使用绝对路径。",
-        "en": "Job list, used instead of the job file. Items are path strings or {\"id\": tag, \"filename\": path}; prefer absolute paths."
+        "zh": "作业列表，与 ｢作业文件｣ 二选一：每项为一个作业文件。",
+        "en": "Job list, used instead of the job file: one job file each."
       },
       "tab": "general",
       "default": null,
-      "omit": "empty",
-      "placeholder": {
-        "zh": "[\"/path/a.json\"]",
-        "en": "[\"/path/a.json\"]"
-      }
+      "omit": "empty"
     }
   ]
 }

@@ -68,22 +68,19 @@
     },
     {
       "key": "drops",
-      "kind": "json",
+      "kind": "drops",
       "label": {
         "zh": "指定材料",
         "en": "Material"
       },
       "help": {
-        "zh": "指定掉落数量，key 为 item_id（见资源中的 item_index.json），value 为数量；任一达到即停止任务。留空为不指定。",
-        "en": "Target drop counts: key is the item_id (see item_index.json in the resource), value is the quantity; the task stops when any one is reached. Leave empty for none."
+        "zh": "以当前理智作战任务中该材料的掉落数量为目标，达到设定数量后停止。进入的关卡仍由上方「关卡选择」决定。",
+        "en": "Uses the selected material's drop count in this combat task as the target, and stops when the set amount is reached. The stage entered is still the one chosen above."
       },
       "tab": "general",
       "default": null,
       "omit": "empty",
-      "placeholder": {
-        "zh": "{\"30011\": 10}",
-        "en": "{\"30011\": 10}"
-      }
+      "options_from": "items"
     },
     {
       "key": "series",

@@ -74,14 +74,18 @@ async function boot() {
       runState.refresh().catch(() => {});
       refreshOptions("stages");
       refreshOptions("operators");
+      refreshOptions("items");
       refreshInfo("permits");
       queue.sync();
     }
     streamLost = !connected;
   });
-  // An update may have brought a new resource, and with it new operators for the 干员培养 list.
+  // An update may have brought a new resource, and with it new operators for the operator lists and new items for 指定材料.
   runState.on("run", (run, previous) => {
-    if (previous.kind === "update" && previous.state !== "idle" && run.state === "idle") refreshOptions("operators");
+    if (previous.kind === "update" && previous.state !== "idle" && run.state === "idle") {
+      refreshOptions("operators");
+      refreshOptions("items");
+    }
   });
   const mainLog = new LogView(logStore);
   const shot = new ShotPanel();

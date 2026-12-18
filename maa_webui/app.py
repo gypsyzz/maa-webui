@@ -185,6 +185,14 @@ def create_app(settings: Settings | None = None) -> Starlette:
     async def api_niuza_refresh(request: Request) -> Response:
         return JSONResponse(await controller.niuza_api(force=True))
 
+    # 抄作业 Copilot (DESIGN 7.3) ----------------------------------------------
+
+    async def api_copilot_load(request: Request) -> Response:
+        return JSONResponse(await controller.copilot_load(await read_json_body(request)))
+
+    async def api_copilot_summary(request: Request) -> Response:
+        return JSONResponse(await controller.copilot_summary(request.query_params.get("ids")))
+
     # Config ------------------------------------------------------------------
 
     async def api_config_get(request: Request) -> Response:
@@ -248,6 +256,8 @@ def create_app(settings: Settings | None = None) -> Starlette:
         Route("/api/stop", api_stop, methods=["POST"]),
         Route("/api/niuza", api_niuza, methods=["GET"]),
         Route("/api/niuza/refresh", api_niuza_refresh, methods=["POST"]),
+        Route("/api/copilot/load", api_copilot_load, methods=["POST"]),
+        Route("/api/copilot/summary", api_copilot_summary, methods=["GET"]),
         Route("/api/config", api_config_get, methods=["GET"]),
         Route("/api/config", api_config_put, methods=["PUT"]),
         Route("/api/connection/test", api_connection_test, methods=["POST"]),

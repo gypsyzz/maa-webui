@@ -119,13 +119,44 @@ def task_entry(task: dict[str, Any], fields: FieldMap | None = None) -> dict[str
     return entry
 
 
+CUSTOM = "Custom"
+
+
+def nothing_to_do(task: dict[str, Any]) -> str | None:
+    """Why a task of the list would run nothing (section 5): a 自定任务 without a task name (the old form allowed an
+    empty list); None for every other task."""
+    if task.get("type") != CUSTOM:
+        return None
+    params = task.get("params") if isinstance(task.get("params"), dict) else {}
+    names = params.get("task_names")
+    if names is None or (isinstance(names, list) and not any(isinstance(name, str) and name.strip() for name in names)):
+        return "no task name"
+    return None
+
+
+def task_name(task: dict[str, Any]) -> str:
+    return task.get("name") or task["type"]
+
+
+def left_out_note(task: dict[str, Any]) -> str | None:
+    """The note of a task the renderer leaves out because it runs nothing, None for the others."""
+    why = nothing_to_do(task)
+    return None if why is None else f"{task_name(task)}: {why}, nothing to run; left out of this run"
+
+
 def _entries(tasks: list[dict[str, Any]], fields: FieldMap | None, runs: list[stock.StockRun] | None, notes: list[str] | None, infrast: list[tuple[str, dict[str, Any]]] | None = None) -> list[dict[str, Any]]:
     """The maa-cli tasks of `tasks`, a 库存合成 task as its two (DESIGN 7.2), or none with a note when no box can be used.
-    `runs` gets, for each 库存合成 task rendered, which Custom run of the plugin's entry task is its own. `infrast` gets,
-    for each Infrast task rendered, in order, its id and the params sent (the next base plan, 9.6)."""
+    A 自定任务 without a task name is left out with a note. `runs` gets, for each 库存合成 task rendered, which Custom run
+    of the plugin's entry task is its own. `infrast` gets, for each Infrast task rendered, in order, its id and the params
+    sent (the next base plan, 9.6)."""
     entries: list[dict[str, Any]] = []
     ours: list[tuple[int, stock.StockRun]] = []
     for task in tasks:
+        empty = left_out_note(task)
+        if empty is not None:
+            if notes is not None:
+                notes.append(empty)
+            continue
         if task["type"] != stock.TASK_TYPE:
             entries.append(task_entry(task, fields))
             if infrast is not None and task["type"] == baseplan.TASK_TYPE:

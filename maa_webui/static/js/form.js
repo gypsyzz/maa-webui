@@ -4,10 +4,13 @@
 
 import {append, h, icon, nextId} from "./dom.js";
 import {makeSortable, moveItem} from "./drag.js";
+import {dropsControl} from "./dropsfield.js";
 import {L, formatTime, lang, t, weekdayName} from "./i18n.js";
 import {infoText, knownInfo} from "./info.js";
 import {operPlansControl} from "./operfield.js";
+import {operListControl, operatorSuggest} from "./operlistfield.js";
 import {jsonEqual} from "./paths.js";
+import {plainInline, plainLines} from "./readonly.js";
 import {askBefore, enumIndex, fieldMap, fieldValue, fieldVisible, formatFieldText, orderedRows, orderedValue, parseFieldText, toggleMulti, writeDerived, writeField} from "./schema.js";
 import {dropParts, dropStock, stageNote, visibleStages} from "./stages.js";
 import {config, infoDoc, infoEvents, optionEvents, optionsDoc, optionsFrom} from "./store.js";
@@ -29,8 +32,9 @@ function optionLabel(option) {
   return L(option.label, typeof option.value === "string" ? option.value : JSON.stringify(option.value));
 }
 
+// A stored value no option has, as text (DESIGN 6.1): a string as it is, anything else written out, never as JSON.
 function rawText(value) {
-  return typeof value === "string" ? value : JSON.stringify(value);
+  return typeof value === "string" ? value : plainInline(value, true);
 }
 
 // Suggestions for string / list kinds: static `options` plus the dynamic `options_from` source.
@@ -280,6 +284,11 @@ export class Form {
         const placeholder = L(field.placeholder);
         if (placeholder) input.placeholder = placeholder;
         input.addEventListener("input", () => this.write(field, input.value));
+        if (field.options_from === "operators") {
+          const suggest = operatorSuggest(input);
+          add(this.labelFor(id, label, field), h("div", {class: "field-control suggest-wrap"}, input, suggest.button, suggest.list), help);
+          return row;
+        }
         if (field.options_from === "stages") {
           const stages = stageControls(field, input);
           add(this.labelFor(id, label, field), h("div", {class: "field-control suggest-wrap"}, input, stages.button, stages.list), stages.drops, stages.note, stages.toggle, help);
@@ -292,9 +301,8 @@ export class Form {
       }
       case "text":
       case "list":
-      case "int_list":
-      case "json": {
-        const area = h("textarea", {id, class: ["input", field.kind === "json" && "mono"], rows: field.kind === "json" ? 4 : 3, value: formatFieldText(field, this.value(field)), spellcheck: false});
+      case "int_list": {
+        const area = h("textarea", {id, class: "input", rows: 3, value: formatFieldText(field, this.value(field)), spellcheck: false});
         const placeholder = L(field.placeholder) || (field.kind === "list" || field.kind === "int_list" ? t("form.one_per_line") : "");
         if (placeholder) area.placeholder = placeholder;
         const commit = (final) => {
@@ -303,7 +311,7 @@ export class Form {
           if (result.ok) {
             showError(result);
             this.write(field, result.value);
-          } else if (final || field.kind === "json") {
+          } else if (final) {
             showError(result);
           }
         };
@@ -343,6 +351,25 @@ export class Form {
         // The 干员培养 plan list (DESIGN 6.5); help first, since the list below it can be long.
         const control = operPlansControl(field, {id, labelId: `${id}-label`, value: () => this.value(field), write: (value) => this.write(field, value)});
         add(h("div", {class: "field-label", id: `${id}-label`, text: label, title: field.key}), help, control);
+        return row;
+      }
+      case "oper_skills":
+      case "oper_support": {
+        // Operators with a skill or 助战 each (DESIGN 6.6); help first, as for the plan list.
+        const control = operListControl(field, {id, labelId: `${id}-label`, value: () => this.value(field), write: (value) => this.write(field, value)});
+        add(h("div", {class: "field-label", id: `${id}-label`, text: label, title: field.key}), help, control);
+        return row;
+      }
+      case "drops": {
+        // 指定材料 (DESIGN 6.7): one material and its quantity.
+        const drops = dropsControl(field, {id, value: () => this.value(field), write: (value) => this.write(field, value)});
+        add(this.labelFor(id, label, field), drops.control, drops.error, drops.note, help);
+        return row;
+      }
+      case "readonly": {
+        // Shown, never edited: the stored value as plain text.
+        const lines = plainLines(this.value(field));
+        add(h("div", {class: "field-label", text: label, title: field.key}), h("div", {class: "field-control readonly-value"}, lines.length ? lines.map((line) => h("div", {text: line})) : h("span", {class: "muted", text: "—"})), help);
         return row;
       }
       default: {

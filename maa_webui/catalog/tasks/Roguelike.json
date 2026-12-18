@@ -1597,14 +1597,14 @@
     },
     {
       "key": "use_foldartal",
-      "kind": "json",
+      "kind": "enum",
       "label": {
         "zh": "使用密文板",
         "en": "Use Foldartals"
       },
       "help": {
-        "zh": "模式 5 下默认 false，其他模式下默认 true。 留空（null）时按模式取默认值。填 true 或 false 以覆盖。",
-        "en": "Defaults to false in mode 5 and true otherwise. Leave it null to use the per-mode default. Enter true or false to override."
+        "zh": "模式 5（刷坍缩范式）下默认不使用，其他模式下默认使用。",
+        "en": "By default not used in mode 5 (Collapsal Paradigms) and used in the other modes."
       },
       "tab": "advanced",
       "default": null,
@@ -1612,18 +1612,41 @@
       "show_if": {
         "key": "theme",
         "eq": "Sami"
-      }
+      },
+      "options": [
+        {
+          "value": null,
+          "label": {
+            "zh": "默认（按策略）",
+            "en": "Default (by strategy)"
+          }
+        },
+        {
+          "value": true,
+          "label": {
+            "zh": "是",
+            "en": "Yes"
+          }
+        },
+        {
+          "value": false,
+          "label": {
+            "zh": "否",
+            "en": "No"
+          }
+        }
+      ]
     },
     {
       "key": "check_collapsal_paradigms",
-      "kind": "json",
+      "kind": "enum",
       "label": {
         "zh": "检测获取的坍缩范式",
         "en": "Check obtained Collapsal Paradigms"
       },
       "help": {
-        "zh": "模式 5 下默认 true，其他模式下默认 false。 留空（null）时按模式取默认值。填 true 或 false 以覆盖。",
-        "en": "Defaults to true in mode 5 and false otherwise. Leave it null to use the per-mode default. Enter true or false to override."
+        "zh": "模式 5（刷坍缩范式）下默认检测，其他模式下默认不检测。",
+        "en": "By default checked in mode 5 (Collapsal Paradigms) and not in the other modes."
       },
       "tab": "advanced",
       "default": null,
@@ -1631,18 +1654,41 @@
       "show_if": {
         "key": "theme",
         "eq": "Sami"
-      }
+      },
+      "options": [
+        {
+          "value": null,
+          "label": {
+            "zh": "默认（按策略）",
+            "en": "Default (by strategy)"
+          }
+        },
+        {
+          "value": true,
+          "label": {
+            "zh": "是",
+            "en": "Yes"
+          }
+        },
+        {
+          "value": false,
+          "label": {
+            "zh": "否",
+            "en": "No"
+          }
+        }
+      ]
     },
     {
       "key": "double_check_collapsal_paradigms",
-      "kind": "json",
+      "kind": "enum",
       "label": {
         "zh": "坍缩范式检测防漏",
         "en": "Double-check Collapsal Paradigms"
       },
       "help": {
-        "zh": "仅在检测坍缩范式时有效；模式 5 下默认 true，其他模式下默认 false。 留空（null）时按模式取默认值。填 true 或 false 以覆盖。",
-        "en": "Only used while checking Collapsal Paradigms; defaults to true in mode 5 and false otherwise. Leave it null to use the per-mode default. Enter true or false to override."
+        "zh": "仅在检测坍缩范式时有效；模式 5（刷坍缩范式）下默认开启，其他模式下默认关闭。",
+        "en": "Only used while Collapsal Paradigms are checked; by default on in mode 5 (Collapsal Paradigms) and off in the other modes."
       },
       "tab": "advanced",
       "default": null,
@@ -1650,30 +1696,50 @@
       "show_if": {
         "key": "theme",
         "eq": "Sami"
-      }
+      },
+      "options": [
+        {
+          "value": null,
+          "label": {
+            "zh": "默认（按策略）",
+            "en": "Default (by strategy)"
+          }
+        },
+        {
+          "value": true,
+          "label": {
+            "zh": "是",
+            "en": "Yes"
+          }
+        },
+        {
+          "value": false,
+          "label": {
+            "zh": "否",
+            "en": "No"
+          }
+        }
+      ]
     },
     {
       "key": "core_char_list",
-      "kind": "json",
+      "kind": "oper_support",
       "label": {
         "zh": "开局干员列表",
         "en": "Starting operator list"
       },
       "help": {
-        "zh": "按顺序对应开局第 1、2、3 次招募，每项为 {\"name\": 中文干员名, \"use_support\": 是否借助战}，三个位置的干员职业不能相同。填写后忽略上方 ｢开局干员｣ 与 ｢使用助战｣。\n招募只在前几页内翻找指定干员，希望消耗低的干员可能找不到，届时该位置会回退默认策略。\n建议将希望消耗高的干员排在前面。",
-        "en": "Entries map to the 1st, 2nd and 3rd starting recruitment: {\"name\": Chinese operator name, \"use_support\": true/false}; the three must have different classes. When set, ｢Starting Operator｣ and its support option are ignored.\nRecruitment only searches the first few pages, so operators with lower hope cost may not be found, and that position will fall back to the default policy.\nIt is recommended to place operators with higher hope cost first."
+        "zh": "按顺序对应开局第 1、2、3 次招募，最多三名，职业不能相同；勾选「助战」时从助战列表招募。填写后忽略上方「开局干员」与「使用助战」。\n招募只在前几页内翻找指定干员，希望消耗低的干员可能找不到，届时该位置会回退默认策略。建议将希望消耗高的干员排在前面。",
+        "en": "In order, the 1st, 2nd and 3rd starting recruitment, at most three, of different classes; with Support ticked the operator is taken from the support list. When set, Starting Operator and its support option above are ignored.\nRecruitment only searches the first few pages, so operators with a lower hope cost may not be found; that position then falls back to the default policy. Put operators with a higher hope cost first."
       },
       "tab": "advanced",
-      "default": null,
+      "default": [],
       "omit": "empty",
-      "placeholder": {
-        "zh": "[{\"name\": \"干员名\", \"use_support\": false}]",
-        "en": "[{\"name\": \"operator name\", \"use_support\": false}]"
-      },
       "show_if": {
         "key": "mode",
         "ne": 6
-      }
+      },
+      "options_from": "operators"
     },
     {
       "key": "use_support",
@@ -2292,22 +2358,18 @@
     },
     {
       "key": "collectible_mode_core_char_list",
-      "kind": "json",
+      "kind": "oper_support",
       "label": {
         "zh": "准备局开局干员列表",
         "en": "Preparation-run starting operators"
       },
       "help": {
-        "zh": "格式同 ｢开局干员列表｣；留空时准备局使用 ｢开局干员列表｣。GUI 的 ｢快速飞三层｣ 即准备局使用特勤分队、稳扎稳打与机械师。",
-        "en": "Same format as the starting operator list; empty uses that list. The GUI's ｢Fly to Floor 3 quickly｣ is the Special Squad, Slow and Steady roles and the Mechanic."
+        "zh": "准备局的开局干员，格式同「开局干员列表」；留空时准备局使用「开局干员列表」。GUI 的「快速飞三层」即准备局使用特勤分队、稳扎稳打与机械师。",
+        "en": "The preparation run's starting operators, as the starting operator list; empty uses that list. The GUI's Fly to Floor 3 quickly is the Special Squad, Slow and Steady roles and the Mechanic."
       },
       "tab": "advanced",
-      "default": null,
+      "default": [],
       "omit": "empty",
-      "placeholder": {
-        "zh": "[{\"name\": \"干员名\", \"use_support\": false}]",
-        "en": "[{\"name\": \"operator name\", \"use_support\": false}]"
-      },
       "show_if": {
         "all": [
           {
@@ -2319,7 +2381,8 @@
             "eq": 30003
           }
         ]
-      }
+      },
+      "options_from": "operators"
     }
   ]
 }

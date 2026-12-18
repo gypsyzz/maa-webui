@@ -4,7 +4,11 @@
     "zh": "自动战斗",
     "en": "Copilot"
   },
-  "addable": true,
+  "help": {
+    "zh": "抄作业已移到 牛杂 →「抄作业 Copilot」。这个任务照旧运行，但不能再在这里修改；不需要时从列表中删除。",
+    "en": "Copilot now lives in Mini games → Copilot. This task still runs, but can no longer be edited here; remove it from the list when it is not needed."
+  },
+  "addable": false,
   "defaults": {
     "loop_times": 1,
     "use_sanity_potion": false,
@@ -228,7 +232,7 @@
     },
     {
       "key": "copilot_list",
-      "kind": "json",
+      "kind": "readonly",
       "label": {
         "zh": "作业列表",
         "en": "Job List"
@@ -239,34 +243,27 @@
       },
       "tab": "advanced",
       "default": null,
-      "omit": "empty",
-      "placeholder": {
-        "zh": "[{\"filename\": \"/path/a.json\", \"is_raid\": false}]",
-        "en": "[{\"filename\": \"/path/a.json\", \"is_raid\": false}]"
-      }
+      "omit": "empty"
     },
     {
       "key": "user_additional",
-      "kind": "json",
+      "kind": "oper_skills",
       "label": {
         "zh": "追加自定干员",
         "en": "Add custom Operators"
       },
       "help": {
-        "zh": "自定义追加干员列表。每项：name（干员名）、skill（技能 1–3，0 为游戏默认）。",
-        "en": "Extra operators to add. Each item: name (operator name), skill (1–3; 0 keeps the in-game default)."
+        "zh": "自动编队时追加的干员与技能；技能 0 为游戏内默认。",
+        "en": "Operators added to the auto squad, with their skill; skill 0 keeps the in-game default."
       },
       "tab": "advanced",
       "default": [],
       "omit": "empty",
-      "placeholder": {
-        "zh": "[{\"name\": \"干员名\", \"skill\": 1}]",
-        "en": "[{\"name\": \"operator name\", \"skill\": 1}]"
-      },
       "show_if": {
         "key": "formation",
         "eq": true
-      }
+      },
+      "options_from": "operators"
     }
   ]
 }

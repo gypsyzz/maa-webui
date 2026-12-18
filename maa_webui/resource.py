@@ -99,6 +99,7 @@ class ResourceIndex:
         self._items: dict[str, _Cached] = {}
         self._stages = _Cached()
         self._operators = _Cached()
+        self._paradox = _Cached()
         self._waits: dict[str, _Cached] = {}
         self._permits: dict[str, _Cached] = {}
 
@@ -239,6 +240,24 @@ class ResourceIndex:
 
     async def operators(self) -> dict[str, Any]:
         return await asyncio.to_thread(self.operators_sync)
+
+    def paradox_names_sync(self) -> dict[str, dict[str, str]]:
+        """Code name -> the operator's names, from battle_data.json's keys `char_<number>_<code name>` (the hot-update
+        copy first): which operator a 悖论模拟 作业 is for (DESIGN 7.3)."""
+        files = [directory / "battle_data.json" for directory in self._dirs()]
+
+        def build() -> dict[str, dict[str, str]]:
+            doc = self._last_json(files)
+            chars = doc.get("chars") if isinstance(doc, dict) else None
+            names: dict[str, dict[str, str]] = {}
+            for key, char in chars.items() if isinstance(chars, dict) else []:
+                match = re.fullmatch(r"char_[0-9]+_(.+)", key) if isinstance(key, str) else None
+                if match and isinstance(char, dict) and isinstance(char.get("name"), str) and char["name"]:
+                    name_en = char.get("name_en")
+                    names.setdefault(match.group(1), {"zh": char["name"], "en": name_en if isinstance(name_en, str) and name_en else char["name"]})
+            return names
+
+        return self._paradox.get(lambda: _file_signature(files), build)
 
     # Longer waits ------------------------------------------------------------------------------------------------
 

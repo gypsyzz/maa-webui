@@ -70,22 +70,18 @@
     },
     {
       "key": "details",
-      "kind": "json",
+      "kind": "readonly",
       "label": {
         "zh": "详细参数",
         "en": "Details"
       },
       "help": {
-        "zh": "stage 需要 {\"stage_name\": 关卡名}；start 不需要；action 为战斗流程协议中的单个 action。",
-        "en": "stage needs {\"stage_name\": stage}; start needs nothing; action takes one action from the copilot schema."
+        "zh": "stage 时为关卡名，action 时为战斗流程协议中的单个 action。",
+        "en": "The stage name for stage, one action of the copilot schema for action."
       },
       "tab": "general",
       "default": null,
-      "omit": "empty",
-      "placeholder": {
-        "zh": "{\"stage_name\": \"1-7\"}",
-        "en": "{\"stage_name\": \"1-7\"}"
-      }
+      "omit": "empty"
     }
   ]
 }

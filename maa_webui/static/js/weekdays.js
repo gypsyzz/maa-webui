@@ -9,9 +9,11 @@ export function taskWeekdays(task) {
   return Array.isArray(task && task.weekdays) ? task.weekdays : WEEKDAYS.slice();
 }
 
-// The settings tabs of a task of this schema: 周计划 only when the type has a weekly schedule.
+// The settings tabs of a task of this schema: 周计划 only when the type has a weekly schedule; a type that cannot be
+// added any more shows its read-only summary on 常规设置 alone (DESIGN 6.1).
 export function settingsTabs(schema) {
-  return schema && schema.weekly_schedule === true ? ["general", "advanced", "weekdays"] : ["general", "advanced"];
+  const tabs = schema && schema.addable === false ? ["general"] : ["general", "advanced"];
+  return schema && schema.weekly_schedule === true ? [...tabs, "weekdays"] : tabs;
 }
 
 // `days` with `day` ticked (`on`) or not, as a new sorted list.

@@ -7,6 +7,7 @@ import {h, icon, iconButton} from "./dom.js";
 import {makeSortable, moveItem} from "./drag.js";
 import {t} from "./i18n.js";
 import {GOALS, entryName, findOperator, goalChoices, goalText, goalValue, newPlan, operatorRows, planEntries, setGoal} from "./operplans.js";
+import {plainInline} from "./readonly.js";
 import {optionEvents, optionsDoc} from "./store.js";
 import {suggestList} from "./suggest.js";
 import {confirmDialog} from "./ui.js";
@@ -73,8 +74,7 @@ export function operPlansControl(field, {id, labelId, value, write}) {
     const head = h("div", {class: "plan-head"}, grip, h("span", {class: "plan-num", text: `${index + 1}.`}), h("span", {class: "plan-name", text: name, title: name}), remove);
     const row = h("li", {class: ["plan-row", entry.note && "plan-kept"], dataset: {index: String(index)}}, head);
     if (entry.note) {
-      const raw = JSON.stringify(entry.plan);
-      row.append(h("p", {class: "field-note", text: t(`oper.kept.${entry.note}`, entry.vars)}), h("code", {class: "plan-raw mono", text: raw === undefined ? String(entry.plan) : raw, title: JSON.stringify(entry.plan, null, 2) || ""}));
+      row.append(h("p", {class: "field-note", text: t(`oper.kept.${entry.note}`, entry.vars)}), h("code", {class: "plan-raw", text: plainInline(entry.plan, true)}));
     } else {
       row.append(h("div", {class: "plan-goals"}, GOALS.map((goal) => goalSelect(entry, index, goal))));
     }

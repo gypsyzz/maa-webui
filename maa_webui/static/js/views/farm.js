@@ -8,6 +8,7 @@ import {makeSortable, moveItem} from "../drag.js";
 import {Form, fieldsOfTab} from "../form.js";
 import {L, bindText, onLangChange, t, weekdayName} from "../i18n.js";
 import {clone, isObject} from "../paths.js";
+import {readOnlyRows} from "../readonly.js";
 import {catalog, config, queue, runState, taskSchema} from "../store.js";
 import {confirmDialog, openDialog, promptDialog, toast} from "../ui.js";
 import {WEEKDAYS, settingsTabs, setWeekday, taskWeekdays} from "../weekdays.js";
@@ -378,6 +379,7 @@ export class FarmView {
       const allFields = schema ? schema.fields : [];
       const fields = fieldsOfTab(allFields, this.tab);
       if (!schema) this.body.append(h("p", {class: "empty", text: t("farm.no_schema", {type: task.type})}));
+      else if (schema.addable === false) this.body.append(this.readOnly(schema, task));
       else if (!fields.length) this.body.append(h("p", {class: "empty", i18n: allFields.length ? "farm.no_fields_tab" : "farm.no_fields"}));
       else {
         const general = this.tab === "general";
@@ -386,6 +388,17 @@ export class FarmView {
       }
     }
     this.renderRun();
+  }
+
+  // A task of a type that cannot be added any more (DESIGN 6.1): what it sends, as plain text, under one quiet line
+  // that says where the feature lives now (the schema's `help`) or that it can only be removed. Nothing is editable;
+  // the list's rename, tick, order, duplicate and delete work as for any task.
+  readOnly(schema, task) {
+    const rows = readOnlyRows(schema, task.params);
+    const list = h("dl", {class: "readonly-list"});
+    for (const row of rows) list.append(h("dt", {text: row.label, title: row.key}), h("dd", {}, row.lines.length ? row.lines.map((line) => h("div", {text: line})) : h("span", {class: "muted", text: "—"})));
+    const help = L(schema.help);
+    return h("div", {class: "form readonly-form"}, h("p", {class: "help form-help", text: help || t("farm.readonly")}), rows.length ? list : h("p", {class: "empty", i18n: "farm.readonly_empty"}));
   }
 
   // 周计划 (the GUI's 启用周计划; task types with `weekly_schedule`): the game days on which Link Start! and timers run

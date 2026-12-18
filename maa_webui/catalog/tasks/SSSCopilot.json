@@ -4,7 +4,11 @@
     "zh": "保全派驻",
     "en": "SSS"
   },
-  "addable": true,
+  "help": {
+    "zh": "抄作业已移到 牛杂 →「抄作业 Copilot」。这个任务照旧运行，但不能再在这里修改；不需要时从列表中删除。",
+    "en": "Copilot now lives in Mini games → Copilot. This task still runs, but can no longer be edited here; remove it from the list when it is not needed."
+  },
+  "addable": false,
   "defaults": {
     "loop_times": 1
   },

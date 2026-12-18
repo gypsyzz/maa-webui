@@ -11,7 +11,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
-from .constants import CLIENT_TYPES, FIELD_KINDS, INFO_SOURCES, MINIGAME_BUILDS, OPTION_KINDS, OPTION_SOURCES, QUEUE_TASK_TYPES, TASK_TYPES
+from .constants import CLIENT_TYPES, COPILOT_TYPES, FIELD_KINDS, INFO_SOURCES, MINIGAME_BUILDS, OPERATOR_KINDS, OPTION_KINDS, OPTION_SOURCES, QUEUE_TASK_TYPES, TASK_TYPES
 from .util import deep_copy, is_number, read_json
 
 FIELD_KEYS = ("key", "kind", "label", "help", "tab", "default", "omit", "options", "options_from", "min", "max", "step", "placeholder", "show_if", "beside", "from")
@@ -97,7 +97,9 @@ def validate_fields(fields: Any, path: str, problems: list[str]) -> list[dict[st
             fatal.append("'key' must be a non-empty dot path")
         elif key in seen:
             fatal.append("duplicate key")
-        if item.get("kind") not in FIELD_KINDS:
+        if item.get("kind") == "json":
+            fatal.append("kind 'json' is not offered: no form shows raw JSON (DESIGN 6.1)")
+        elif item.get("kind") not in FIELD_KINDS:
             fatal.append(f"'kind' must be one of {', '.join(FIELD_KINDS)}")
         if not _is_i18n(item.get("label")):
             fatal.append("'label' must be {'zh': ..., 'en': ...}")
@@ -111,11 +113,22 @@ def validate_fields(fields: Any, path: str, problems: list[str]) -> list[dict[st
                 fatal.append("'options' must be a list of {'value': scalar, 'label': {'zh', 'en'}, 'ask'?: {'zh', 'en'}}")
             elif any("ask" in opt and (item.get("kind") != "multi" or not _is_i18n(opt["ask"])) for opt in options):
                 fatal.append("an option's 'ask' is {'zh': ..., 'en': ...}, on a multi field")
-        # The 干员培养 plan list (DESIGN 6.5) takes its operators from that source only, and only it can show them.
-        if (item.get("kind") == "oper_plans") != (item.get("options_from") == "operators"):
-            fatal.append("kind 'oper_plans' and options_from 'operators' go together")
-        if item.get("kind") == "oper_plans" and ("default" in item and not isinstance(item["default"], list) or options is not None):
-            fatal.append("kind 'oper_plans' needs a list as 'default' and no 'options'")
+        # The operator lists (DESIGN 6.5, 6.6) take their operators from that source only; a string field may have it as
+        # suggestions, no other kind.
+        kind = item.get("kind")
+        if kind in OPERATOR_KINDS and item.get("options_from") != "operators":
+            fatal.append(f"kind {kind!r} needs options_from 'operators'")
+        if item.get("options_from") == "operators" and kind not in (*OPERATOR_KINDS, "string"):
+            fatal.append("options_from 'operators' goes with an operator list kind or a string field")
+        if kind in OPERATOR_KINDS and ("default" in item and not isinstance(item["default"], list) or options is not None):
+            fatal.append(f"kind {kind!r} needs a list as 'default' and no 'options'")
+        # 指定材料 (DESIGN 6.7): the item source and nothing but it.
+        if (kind == "drops") != (item.get("options_from") == "items"):
+            fatal.append("kind 'drops' and options_from 'items' go together")
+        if kind == "drops" and ("default" in item and item["default"] is not None or options is not None):
+            fatal.append("kind 'drops' needs null as 'default' and no 'options'")
+        if kind == "readonly" and (options is not None or "options_from" in item):
+            fatal.append("kind 'readonly' has no 'options' and no 'options_from'")
         if fatal:
             problems.append(f"{where}: {'; '.join(fatal)} (dropped)")
             continue
@@ -250,6 +263,11 @@ def _load_minigames(path: Path, problems: list[str]) -> dict[str, Any]:
         if build == "task":
             if entry.get("task_type") not in TASK_TYPES:
                 fatal.append("build 'task' needs a maa-cli 'task_type'")
+        elif build == "copilot":
+            if entry.get("task_type") not in COPILOT_TYPES:
+                fatal.append(f"build 'copilot' needs a 'task_type' of {', '.join(COPILOT_TYPES)}")
+            if "check_task" in entry:
+                fatal.append("build 'copilot' has no 'check_task'")
         elif not isinstance(entry.get("check_task"), str) or not entry.get("check_task"):
             fatal.append(f"build {build!r} needs 'check_task'")
         if "spends_currency" in entry and not isinstance(entry["spends_currency"], bool):

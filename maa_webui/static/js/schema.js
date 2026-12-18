@@ -107,14 +107,6 @@ export function parseFieldText(field, text) {
       }
       return {ok: true, value: values};
     }
-    case "json": {
-      if (trimmed === "") return {ok: true, value: null};
-      try {
-        return {ok: true, value: JSON.parse(trimmed)};
-      } catch (error) {
-        return {ok: false, error: "form.err_json", vars: {detail: error.message}};
-      }
-    }
     default:
       return {ok: true, value: raw};
   }
@@ -130,8 +122,6 @@ export function formatFieldText(field, value) {
     case "int_list":
       if (Array.isArray(value)) return value.map((item) => (typeof item === "string" ? item : JSON.stringify(item))).join("\n");
       return value === null || value === undefined ? "" : JSON.stringify(value);
-    case "json":
-      return value === null || value === undefined ? "" : JSON.stringify(value, null, 2);
     default:
       return value === null || value === undefined ? "" : typeof value === "string" ? value : JSON.stringify(value);
   }

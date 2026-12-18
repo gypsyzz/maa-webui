@@ -38,9 +38,12 @@ TASK_TYPES = (
 )
 # The web UI's own task types (DESIGN 7.2), rendered into maa-cli tasks.
 QUEUE_TASK_TYPES = (*TASK_TYPES, "StockCraft")
-NOT_ADDABLE = {"SingleStep", "VideoRecognition"}
+# Shown read-only in a list that still holds one (DESIGN 6.1): the copilots moved to 牛杂 (7.3), 自定任务 needs raw JSON.
+NOT_ADDABLE = {"SingleStep", "VideoRecognition", "Copilot", "SSSCopilot", "ParadoxCopilot", "Custom"}
 CLIENT_TYPES = ("Official", "Bilibili", "txwy", "YoStarEN", "YoStarJP", "YoStarKR")
-KINDS = {"bool", "int", "float", "string", "text", "enum", "multi", "ordered_multi", "list", "int_list", "json", "oper_plans"}
+# No `json`: no form shows raw JSON (DESIGN 6.1).
+KINDS = {"bool", "int", "float", "string", "text", "enum", "multi", "ordered_multi", "list", "int_list", "oper_plans", "oper_skills", "oper_support", "drops", "readonly"}
+OPERATOR_KINDS = {"oper_plans", "oper_skills", "oper_support"}
 OPTION_KINDS = {"enum", "multi", "ordered_multi"}
 SUGGESTION_KINDS = {"string", "list"}
 FIELD_KEYS = {"key", "kind", "label", "help", "tab", "default", "omit", "options", "options_from", "min", "max", "step", "placeholder", "show_if", "beside", "from"}
@@ -48,9 +51,9 @@ TASK_KEYS = {"type", "label", "help", "info", "addable", "weekly_schedule", "def
 # The GUI's 周计划: 理智作战, 基建换班 and 更新数据 (仓库识别 and 干员识别 in maa-cli).
 WEEKLY_SCHEDULE = {"Fight", "Infrast", "Depot", "OperBox"}
 ENTRY_KEYS = {"value", "label", "tip", "category", "build", "check_task", "task_type", "spends_currency", "fields"}
-BUILDS = {"plain", "event_shop", "auto_raise_potential", "secret_front", "material_synthesis", "task"}
-CATEGORIES = ("current_event", "permanent_feature", "permanent")
-OPTION_SOURCES = {"stages", "operators"}
+BUILDS = {"plain", "event_shop", "auto_raise_potential", "secret_front", "material_synthesis", "task", "copilot"}
+CATEGORIES = ("current_event", "permanent_feature", "permanent", "copilot")
+OPTION_SOURCES = {"stages", "operators", "items"}
 
 
 def load(path: Path) -> Any:
@@ -108,10 +111,12 @@ def fits_kind(field: dict[str, Any], value: Any) -> str | None:
         return None if isinstance(value, list) and all(isinstance(v, str) for v in value) else "expected a list of strings"
     if kind == "int_list":
         return None if isinstance(value, list) and all(is_int(v) for v in value) else "expected a list of integers"
-    if kind == "json":
+    if kind == "readonly":
         return None
-    if kind == "oper_plans":
-        return None if isinstance(value, list) and all(isinstance(v, dict) for v in value) else "expected a list of plan objects"
+    if kind in OPERATOR_KINDS:
+        return None if isinstance(value, list) and all(isinstance(v, dict) for v in value) else "expected a list of objects"
+    if kind == "drops":
+        return None if value is None or (isinstance(value, dict) and all(isinstance(k, str) and is_int(v) for k, v in value.items())) else "expected null or {item id: count}"
     return f"unknown kind {kind!r}"
 
 
@@ -180,8 +185,12 @@ def check_fields(fields: Any, where: str) -> list[str]:
                 problems.append(f"{at}: unknown options_from {field['options_from']!r}")
             if field["options_from"] == "stages" and kind not in SUGGESTION_KINDS:
                 problems.append(f"{at}: options_from stages only applies to string and list kinds")
-        if (kind == "oper_plans") != (field.get("options_from") == "operators"):
-            problems.append(f"{at}: kind oper_plans and options_from operators go together")
+        if kind in OPERATOR_KINDS and field.get("options_from") != "operators":
+            problems.append(f"{at}: kind {kind} needs options_from operators")
+        if field.get("options_from") == "operators" and kind not in OPERATOR_KINDS | {"string"}:
+            problems.append(f"{at}: options_from operators goes with an operator list or a string field")
+        if (kind == "drops") != (field.get("options_from") == "items"):
+            problems.append(f"{at}: kind drops and options_from items go together")
         for number_key in ("min", "max", "step"):
             if number_key in field:
                 if kind not in ("int", "float"):
@@ -205,8 +214,8 @@ def check_fields(fields: Any, where: str) -> list[str]:
                     continue
                 if "ask" in opt and (kind != "multi" or not is_i18n(opt["ask"])):
                     problems.append(f"{at}.options[{opt_index}]: 'ask' needs non-empty zh and en, on a multi field")
-                if json_type(opt["value"]) not in ("string", "number", "bool"):
-                    problems.append(f"{at}.options[{opt_index}]: value must be a string, number or boolean")
+                if json_type(opt["value"]) not in ("string", "number", "bool", "null"):
+                    problems.append(f"{at}.options[{opt_index}]: value must be a string, number, boolean or null")
                 if not is_i18n(opt["label"]):
                     problems.append(f"{at}.options[{opt_index}]: label needs non-empty zh and en")
                 if any(same(opt["value"], v) for v in seen_values):
@@ -362,6 +371,44 @@ class TaskSchemaTests(unittest.TestCase):
         self.assertEqual([(field["key"], field["kind"], field.get("options_from"), field["default"]) for field in fields], [("plans", "oper_plans", "operators", [])])
         self.assertEqual(self.schemas["OperProgress"]["defaults"], {"plans": []})
 
+    def test_no_raw_json_anywhere(self) -> None:
+        # No form shows raw JSON (DESIGN 6.1): no field of the catalog has the kind, and no help or placeholder shows a
+        # JSON value to type (a path to a JSON file, as Infrast's plan file, is a path).
+        found = []
+        for path in sorted(CATALOG.rglob("*.json")):
+            text = path.read_text(encoding="utf-8")
+            if '"kind": "json"' in text:
+                found.append(str(path.relative_to(CATALOG)))
+        self.assertEqual(found, [])
+        for name, schema in self.schemas.items():
+            for field in schema["fields"]:
+                for text in [*(field.get("help") or {}).values(), *(field.get("placeholder") or {}).values()]:
+                    with self.subTest(task=name, field=field["key"]):
+                        self.assertNotRegex(text, r"\{\s*\"|\[\s*[{\"]", "a help or placeholder that asks for JSON")
+
+    def test_types_that_cannot_be_added_have_their_line(self) -> None:
+        # A list that still holds one shows it read-only (DESIGN 6.1); the copilots say where they live now (7.3).
+        for name in ("Copilot", "SSSCopilot", "ParadoxCopilot"):
+            with self.subTest(task=name):
+                self.assertIn("抄作业 Copilot", self.schemas[name]["help"]["zh"])
+                self.assertIn("Copilot", self.schemas[name]["help"]["en"])
+        self.assertEqual([field["kind"] for field in self.schemas["Custom"]["fields"]], ["list", "readonly"])
+
+    def test_drops_is_a_material_and_a_number(self) -> None:
+        # 理智作战's 指定材料 (DESIGN 6.7): the item source, nothing chosen by default, dropped when empty, as before.
+        drops = next(field for field in self.schemas["Fight"]["fields"] if field["key"] == "drops")
+        self.assertEqual((drops["kind"], drops["options_from"], drops["default"], drops["omit"]), ("drops", "items", None, "empty"))
+
+    def test_roguelike_fields_say_what_they_hold(self) -> None:
+        # 自动肉鸽: three values that may be unset (MaaCore then decides by mode) and two lists of operators.
+        fields = {field["key"]: field for field in self.schemas["Roguelike"]["fields"]}
+        for key in ("use_foldartal", "check_collapsal_paradigms", "double_check_collapsal_paradigms"):
+            with self.subTest(field=key):
+                self.assertEqual((fields[key]["kind"], [opt["value"] for opt in fields[key]["options"]], fields[key]["default"], fields[key]["omit"]), ("enum", [None, True, False], None, "empty"))
+        for key in ("core_char_list", "collectible_mode_core_char_list"):
+            with self.subTest(field=key):
+                self.assertEqual((fields[key]["kind"], fields[key]["options_from"], fields[key]["default"], fields[key]["omit"]), ("oper_support", "operators", [], "empty"))
+
     def test_stage_fields_use_stage_source(self) -> None:
         stage = next(field for field in self.schemas["Fight"]["fields"] if field["key"] == "stage")
         self.assertEqual(stage["kind"], "string")
@@ -458,6 +505,12 @@ class MinigameTests(unittest.TestCase):
                     self.assertNotIn("check_task", entry)
                     self.assertIn(entry.get("task_type"), self.task_types, "build task needs a task_type with a schema")
                     self.assertEqual(entry["fields"], [], "build task uses the task schema as its form")
+                elif entry["build"] == "copilot":
+                    # 抄作业 Copilot (DESIGN 7.3): its own fields, never the queue schema's file paths.
+                    self.assertNotIn("check_task", entry)
+                    self.assertEqual(entry["task_type"], entry["value"])
+                    self.assertEqual(entry["category"], "copilot")
+                    self.assertFalse({"filename", "copilot_list", "list", "jobs"} & set(field_keys))
                 else:
                     self.assertNotIn("task_type", entry)
                     self.assertTrue(isinstance(entry.get("check_task"), str) and entry["check_task"])
@@ -496,6 +549,9 @@ class MinigameTests(unittest.TestCase):
             "MiniGame@SecretFront": "secret_front",
             "Reclamation": "task",
             "StrongholdProtocol@Farm@Begin": "task",
+            "Copilot": "copilot",
+            "SSSCopilot": "copilot",
+            "ParadoxCopilot": "copilot",
         }
         self.assertEqual(set(by_value), set(expected))
         for value, build in expected.items():
@@ -507,6 +563,13 @@ class MinigameTests(unittest.TestCase):
         self.assertEqual(by_value["MiniGame@SecretFront"]["check_task"], "MiniGame@SecretFront@Begin")
         self.assertEqual(by_value["Reclamation"]["task_type"], "Reclamation")
         self.assertEqual(by_value["StrongholdProtocol@Farm@Begin"]["task_type"], "StrongholdProtocol")
+        # The 抄作业 entries come last, in the GUI's order, with the GUI's options.
+        self.assertEqual([entry["value"] for entry in self.doc["entries"][-3:]], ["Copilot", "SSSCopilot", "ParadoxCopilot"])
+        copilot = {field["key"]: field for field in by_value["Copilot"]["fields"]}
+        self.assertEqual(list(copilot), ["loop_times", "use_sanity_potion", "formation", "formation_index", "support_unit_usage", "support_unit_name", "add_trust", "ignore_requirements", "user_additional"])
+        self.assertEqual((copilot["user_additional"]["kind"], copilot["support_unit_name"].get("options_from")), ("oper_skills", "operators"))
+        self.assertEqual([field["key"] for field in by_value["SSSCopilot"]["fields"]], ["loop_times"])
+        self.assertEqual(by_value["ParadoxCopilot"]["fields"], [])
 
 
 class I18nTests(unittest.TestCase):

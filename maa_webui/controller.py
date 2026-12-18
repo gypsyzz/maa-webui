@@ -14,8 +14,9 @@ from . import __version__, permits, render, stock
 from .baseplan import BasePlans
 from .catalog import CatalogLoader
 from .connection import Adb
-from .constants import DEVICE_RUN_KINDS, INFO_SOURCES, WEBUI_TASK_TYPES
+from .constants import COPILOT_TYPES, DEVICE_RUN_KINDS, INFO_SOURCES, WEBUI_TASK_TYPES
 from .container import Cancelled, Container, ContainerError, adb_for
+from .copilot import CopilotError, Copilots, job_id, jobs_of, referenced_ids, task_params
 from .depot import Depot
 from .installlock import InstallBusy, InstallLock
 from .niuza import ActivitySource, Niuza, build_task
@@ -63,6 +64,8 @@ class Controller:
         # One activity file and cache for the 牛杂 list and the Fight stage suggestions.
         self.activity = ActivitySource(settings.activity_url, self.paths.activity_json, settings.activity_ttl, settings.activity_retry)
         self.niuza = Niuza(self.activity, self.resource)
+        # 抄作业 Copilot (DESIGN 7.3): the 作业 files and prts.plus.
+        self.copilots = Copilots(self.paths.copilot_dir, settings.copilot_url, settings.resource_dirs, self.resource.paradox_names_sync)
         self.synthesis = SynthesisHook(settings)
         # The depot stock (DESIGN 9.4), from maa's output; a change is announced on the event stream for the open pages.
         self.depot = Depot(self.paths.depot_json, self.resource, lambda: self.store.config["client_type"], lambda: self.runner.notify("depot", {}), lambda text: self.runner.log(text, "warn"))
@@ -356,8 +359,10 @@ class Controller:
         if not plan.run:
             raise NothingScheduled(plan)
         tasks, env, prepared, warnings = await self._prepare_stock(plan.run, config, single=False)
-        if not tasks:
-            raise ApiError(400, f"nothing left to run: {'; '.join(warnings)}")
+        # A 自定任务 without a task name runs nothing: the renderer leaves it out, and its note is one warning line (section 5).
+        empty = [note for task in tasks if (note := render.left_out_note(task))]
+        if len(empty) == len(tasks):
+            raise ApiError(400, f"nothing left to run: {'; '.join(warnings + empty)}")
         # 任务完成后: 退出容器 stops the device instead of closing the game; without one it closes the game (DESIGN 5).
         device_stops = self.device(config) is not None
         if config["post_action"] == "exit_container" and not device_stops:
@@ -368,8 +373,8 @@ class Controller:
         if prepared is not None:
             env.update(await self._stock_env(env, runs, single=False))
             prepared.runs = runs
-        label = ", ".join(task_label(task) for task in tasks)
-        return await self._start_maa_run("queue", label, config, run_doc, plan.skipped_line(), env if prepared is not None else None, warnings, prepared, infrast)
+        label = ", ".join(task_label(task) for task in tasks if render.nothing_to_do(task) is None)
+        return await self._start_maa_run("queue", label, config, run_doc, plan.skipped_line(), env if prepared is not None else None, [*warnings, *empty], prepared, infrast)
 
     async def start_task(self, task_id: Any) -> dict[str, Any]:
         if not isinstance(task_id, str) or not task_id:
@@ -379,6 +384,8 @@ class Controller:
         if task is None:
             raise ApiError(404, f"no task with id {task_id!r}", "id")
         config = self.store.config
+        if (why := render.nothing_to_do(task)) is not None:
+            raise ApiError(400, f"{render.task_name(task)}: {why}, nothing to run", "params.task_names")
         tasks, env, prepared, warnings = await self._prepare_stock([task], config, single=True)
         runs: list[stock.StockRun] = []
         infrast: list[tuple[str, dict[str, Any]]] = []
@@ -453,6 +460,8 @@ class Controller:
             raise ApiError(404, f"unknown 牛杂 entry {value!r}", "value")
         if not entry["usable"]:
             raise ApiError(400, f"{value} cannot run: {entry['reason']}", "value")
+        if entry["build"] == "copilot":
+            return await self._start_copilot(entry, options)
         task = build_task(entry, options, config["client_type"], catalog)
         # 合成数量 above 0: the same task, plus the preloaded hook for this run only; refused when it cannot be used.
         env = self.settings.child_env()
@@ -467,6 +476,51 @@ class Controller:
         fields = catalog.fields_by_type() if entry["build"] == "task" else None
         run_doc = render.render_single(config, task, fields)
         return await self._start_maa_run("niuza", value, config, run_doc, note, env)
+
+    async def _start_copilot(self, entry: dict[str, Any], options: dict[str, Any]) -> dict[str, Any]:
+        """A 抄作业 entry (DESIGN 7.3): its 作业 files (a missing one downloaded again), then the task of its type. The
+        options are saved first, as for every entry, so a refused run keeps what the page had."""
+        task_type = entry["task_type"]
+        value = entry["value"]
+        config = (await self.store.update_config({"niuza": {"selected": value, "options": {value: options}}}, check_rev=False))["config"]
+        jobs = jobs_of(options, task_type)
+        try:
+            files = await self.copilots.files(task_type, [row["id"] for row in jobs])
+        except CopilotError as exc:
+            raise exc.at("options.jobs") from None
+        task = {"type": task_type, "params": task_params(task_type, options, entry.get("fields", []), files)}
+        return await self._start_maa_run("niuza", value, config, render.render_single(config, task, None))
+
+    async def _copilot_entry(self, value: Any) -> dict[str, Any]:
+        entry = (await self.catalog.get()).entry(value) if isinstance(value, str) else None
+        if entry is None or entry["build"] != "copilot":
+            raise ValidationError(f"entry must be one of the 抄作业 entries ({', '.join(COPILOT_TYPES)})", "entry")
+        return entry
+
+    async def copilot_load(self, body: dict[str, Any]) -> dict[str, Any]:
+        """POST /api/copilot/load (DESIGN 7.3): `{"entry", "code"}`, exactly. The 作业 of the code are downloaded and
+        kept; the answer has the entry's new rows and what the page shows of each. The folder is pruned afterwards."""
+        for name in body:
+            if name not in ("entry", "code"):
+                raise ValidationError(f"unknown field {name}", name)
+        entry = await self._copilot_entry(body.get("entry"))
+        result = await self.copilots.load(entry["task_type"], body.get("code"))
+        keep = referenced_ids(self.store.config["niuza"]["options"], self.store.tasks) | {int(item) for item in result["items"]}
+        await asyncio.to_thread(self.copilots.prune, keep)
+        return result
+
+    async def copilot_summary(self, text: str | None) -> dict[str, Any]:
+        """GET /api/copilot/summary?ids=1,2: what the page shows of stored 作业; null for one that is not stored."""
+        parts = (text or "").split(",") if text else []
+        numbers = []
+        for part in parts:
+            number = int(part) if part.isascii() and part.isdigit() and len(part) <= 10 else None
+            if number is None or job_id(number) is None:
+                raise ValidationError("ids must be 作业 numbers separated by commas", "ids")
+            numbers.append(number)
+        if not numbers or len(numbers) > 50:
+            raise ValidationError("ids must name 1 to 50 作业", "ids")
+        return await asyncio.to_thread(self.copilots.summaries, list(dict.fromkeys(numbers)))
 
     async def start_update(self, target: Any, automatic: bool = False) -> dict[str, Any]:
         """A run of kind `update`: the target's commands in order (DESIGN section 9)."""
