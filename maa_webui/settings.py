@@ -119,6 +119,11 @@ class Paths:
         return self.data / "depot.json"
 
     @property
+    def permits_json(self) -> Path:
+        """The recruitment permits (DESIGN 9.7): the last reading and when."""
+        return self.data / "permits.json"
+
+    @property
     def maa_config_dir(self) -> Path:
         return self.data / "maa"
 
@@ -133,6 +138,11 @@ class Paths:
     @property
     def maa_state_dir(self) -> Path:
         return self.data / "state"
+
+    @property
+    def maacore_log(self) -> Path:
+        """MaaCore's own log (`debug/asst.log` of maa-cli's state directory), where the permits are read (DESIGN 9.7)."""
+        return self.maa_state_dir / "debug" / "asst.log"
 
     @property
     def cache_dir(self) -> Path:
@@ -167,6 +177,11 @@ class Paths:
     def waits_task_file(self) -> Path:
         """The longer waits for the game's server (DESIGN 5), generated for every run."""
         return self.user_resource_dir / "tasks" / "maa_webui_waits.json"
+
+    @property
+    def permits_task_file(self) -> Path:
+        """The reading of the recruitment permits (DESIGN 9.7), generated for every run with a Recruit task."""
+        return self.user_resource_dir / "tasks" / "maa_webui_permits.json"
 
     @property
     def stock_plans_dir(self) -> Path:

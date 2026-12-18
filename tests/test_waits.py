@@ -11,8 +11,9 @@ from typing import Any
 from unittest import mock
 
 from support import TempDirMixin, make_fake_maa, write_json
+from test_permits import recruit_tasks
 
-from maa_webui import waits
+from maa_webui import permits, stock, waits
 from maa_webui.controller import Controller
 from maa_webui.render import render_profile
 from maa_webui.resource import ResourceIndex
@@ -161,8 +162,16 @@ class GenerateTest(unittest.TestCase):
         own = set(generated) - set(waits.STEPS)
         self.assertFalse(any("@" in name for name in own), "no template inheritance from a task of MaaCore's")
         self.assertTrue(all(waits.PLAIN_NAME.match(name) for name in own))
-        hook = json.loads(TASK_FILE.read_text(encoding="utf-8"))
-        self.assertFalse(set(generated) & set(hook), "maa-cli refuses a user resource whose files share a task")
+        # MaaCore does not load a folder of task files that share a task (TaskData::load), and that folder is maa-cli's
+        # user resource: the three files a run may get never do, whatever each generates.
+        reading = permits.generate({**all_steps(), **recruit_tasks()})
+        self.assertTrue(reading)
+        # The hook's file as a run with 库存合成 has it: its own tasks and one per item.
+        hook = json.loads(stock.task_file(TASK_FILE.read_bytes(), [("30115", 30)], {"30115": {"name": "聚合剂", "rarity": 3, "sort": 1, "formula": {}}}))
+        self.assertIn("MaaWebuiStockFind30115", hook)
+        for first, second in ((generated, hook), (reading, hook), (generated, reading)):
+            self.assertFalse(set(first) & set(second), "maa-cli refuses a user resource whose files share a task")
+        self.assertNotIn(permits.BEGIN, waits.STEPS)
 
 
 class LayersTest(TempDirMixin, unittest.TestCase):

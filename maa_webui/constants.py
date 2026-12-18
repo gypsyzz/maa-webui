@@ -58,6 +58,8 @@ DEFAULT_QUEUE: tuple[tuple[str, bool], ...] = (
 FIELD_KINDS: tuple[str, ...] = ("bool", "int", "float", "string", "text", "enum", "multi", "ordered_multi", "list", "int_list", "json", "oper_plans")
 OPTION_KINDS: tuple[str, ...] = ("enum", "multi", "ordered_multi")
 OPTION_SOURCES: tuple[str, ...] = ("stages", "operators")
+# Pieces of information a task's form may show (a schema's `info`, DESIGN 6.1; `GET /api/info/<name>`).
+INFO_SOURCES: tuple[str, ...] = ("permits",)
 MINIGAME_BUILDS: tuple[str, ...] = ("plain", "event_shop", "auto_raise_potential", "secret_front", "material_synthesis", "task")
 # Update targets: the maa-cli commands of each, run in order in one run (a failed command does not stop the next).
 # `all` is what the automatic update runs: maa-cli itself, then MaaCore and the resource (`maa update` does both).

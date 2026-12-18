@@ -7,7 +7,7 @@ import {applyI18n, initI18n, onLangChange, t} from "./i18n.js";
 import {LogStore, LogView} from "./log.js";
 import {Router, hasSideColumn} from "./router.js";
 import {ShotPanel} from "./shot.js";
-import {catalog, config, loadAbout, loadCatalog, queue, refreshOptions, runState} from "./store.js";
+import {catalog, config, loadAbout, loadCatalog, queue, refreshInfo, refreshOptions, runState, setInfo} from "./store.js";
 import {initTimerSwitch} from "./timers.js";
 import {UPDATE_HASH, initUpdateLabel} from "./updatelabel.js";
 import {FarmView} from "./views/farm.js";
@@ -60,6 +60,10 @@ async function boot() {
   logStore.onStages = () => refreshOptions("stages");
   // The next base plan after a base shift: the new plan_index and rev, without losing unsaved edits.
   logStore.onQueue = () => queue.sync();
+  // The recruitment permits a Recruit task has read, for the open Recruit form.
+  logStore.onPermits = (doc) => {
+    if (doc && typeof doc === "object") setInfo("permits", doc);
+  };
   logStore.onSetupHint = () => runState.refresh().catch(() => {});
   let streamLost = false;
   logStore.statusListeners.add((connected) => {
@@ -70,6 +74,7 @@ async function boot() {
       runState.refresh().catch(() => {});
       refreshOptions("stages");
       refreshOptions("operators");
+      refreshInfo("permits");
       queue.sync();
     }
     streamLost = !connected;

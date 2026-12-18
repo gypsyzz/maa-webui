@@ -48,6 +48,8 @@ export class LogStore {
     source.addEventListener("stages", () => this.onStages && this.onStages());
     // The server has moved a base plan of the task list on (DESIGN 9.6).
     source.addEventListener("queue", () => this.onQueue && this.onQueue());
+    // A Recruit task has read the recruitment permits (DESIGN 9.7): the new number and when.
+    source.addEventListener("permits", (event) => this.onPermits && this.onPermits(parse(event.data)));
     // The first-visit hint has ended: a device has answered, or it was dismissed on another page (DESIGN 11).
     source.addEventListener("setup_hint", () => this.onSetupHint && this.onSetupHint());
     // The label of the top row may have changed: a new web UI release, a failed automatic MAA update (DESIGN 13, 10).

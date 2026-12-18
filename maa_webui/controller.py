@@ -10,11 +10,11 @@ from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from typing import Any
 
-from . import __version__, render, stock
+from . import __version__, permits, render, stock
 from .baseplan import BasePlans
 from .catalog import CatalogLoader
 from .connection import Adb
-from .constants import DEVICE_RUN_KINDS, WEBUI_TASK_TYPES
+from .constants import DEVICE_RUN_KINDS, INFO_SOURCES, WEBUI_TASK_TYPES
 from .container import Cancelled, Container, ContainerError, adb_for
 from .depot import Depot
 from .installlock import InstallBusy, InstallLock
@@ -70,6 +70,9 @@ class Controller:
         # The next base plan after a completed base shift (DESIGN 9.6); open pages hear of the changed queue.
         self.base_plans = BasePlans(self.store, self.paths.maa_config_dir, self.runner.log, lambda: self.runner.notify("queue", {}))
         self.runner.on_child_line.append(self.base_plans.line)
+        # The recruitment permits a Recruit task reads (DESIGN 9.7), from MaaCore's own log; open pages hear the number.
+        self.permits = permits.Permits(self.paths.permits_json, self.paths.maacore_log, lambda doc: self.runner.notify("permits", doc), lambda text: self.runner.log(text, "warn"))
+        self.runner.on_child_line.append(self.permits.line)
         # The stage table's drops (DESIGN 6.4), in a folder shared with every other instance of this user; a new extract
         # fetched here is announced on the event stream, like a changed stock.
         self.stage_drops = StageDrops(settings.stage_table_urls, settings.shared_cache, on_new=lambda: self.runner.notify("stages", {}))
@@ -127,13 +130,14 @@ class Controller:
             directory.mkdir(parents=True, exist_ok=True)
         warnings = self.store.load()
         depot = self.depot.load()
+        permit = self.permits.load()
         notes = self.scheduler.load_state()
         if self.scheduler.setup_hint is None:
             # Decided once: an installation that has started a run before (its maa-cli profile is rendered before every
             # run) does not get the first-visit hint (DESIGN 11).
             self.scheduler.setup_hint = not self.paths.profile_json.exists()
             self.scheduler._write_state()
-        return warnings + ([depot] if depot else []), notes
+        return warnings + [warning for warning in (depot, permit) if warning], notes
 
     async def shutdown(self) -> None:
         await self.stage_drops.close()
@@ -141,12 +145,14 @@ class Controller:
         await self.runner.shutdown()
         await self.depot.flush()
         await self.base_plans.flush()
+        await self.permits.flush()
         # Last: ending a run plans the container's stop, which must reach state.json.
         await self.scheduler.flush()
 
     def _run_finished(self, kind: str | None, exit_code: int | None) -> None:
         self.depot.run_ended()
         self.base_plans.run_ended()
+        self.permits.run_ended()
         if self._handshake is not None:
             with contextlib.suppress(ValueError):
                 self.runner.on_child_line.remove(self._handshake.line)
@@ -236,18 +242,21 @@ class Controller:
     ) -> dict[str, Any]:
         maa = self._maa()
         # maa-cli's user resource and its profile key, for that run only: the longer waits for the game's server (DESIGN
-        # 5) in every run, and the hook's tasks, the 合成数量 page readings (7.1) and 库存合成's (7.2), in a run with the hook.
+        # 5) in every run, the reading of the recruitment permits (9.7) in a queue run or 单次运行 with a Recruit task, and
+        # the hook's tasks, the 合成数量 page readings (7.1) and 库存合成's (7.2), in a run with the hook.
         readings = env is not None and env.get(READINGS_ENV) == "1"
         loads = readings or await self.synthesis.loads_user_resource()
+        recruit = kind in permits.RUN_KINDS and any(task.get("type") == permits.TASK_TYPE for task in run_doc["tasks"])
         self._claim(kind, label, exclusive=False)
         device = self._run_device = self.device(config)
         self._run_exit = kind == "queue" and config["post_action"] == "exit_container" and device is not None
         # Read while the installation lock is held, so no update changes the resource meanwhile.
-        waits = await self._waits(config["client_type"]) if loads else None
-        user_resource = readings or waits is not None
+        waits = await self._generated(self.resource.waits_sync, config["client_type"], "the longer waits for the game's server") if loads else None
+        permit_tasks = await self._generated(self.resource.permits_sync, config["client_type"], "the reading of the recruitment permits") if loads and recruit else None
+        user_resource = readings or waits is not None or permit_tasks is not None
         try:
             synthesis_tasks = (prepared.task_file if prepared is not None else await asyncio.to_thread(task_file)) if readings else None
-            await asyncio.to_thread(render.write_run_files, self.paths, render.render_profile(config, user_resource=user_resource), run_doc, synthesis_tasks, waits)
+            await asyncio.to_thread(render.write_run_files, self.paths, render.render_profile(config, user_resource=user_resource), run_doc, synthesis_tasks, waits, permit_tasks)
             if prepared is not None:
                 self.paths.stock_plans_dir.mkdir(parents=True, exist_ok=True)
         except OSError as exc:
@@ -261,6 +270,7 @@ class Controller:
             self._handshake = stock.Handshake(self.paths.stock_plans_dir, {run.number: run for run in prepared.runs}, lambda: self.resource.item_table_sync(config["client_type"]), lambda: self.depot.scans, lambda: self.depot.items, self.runner.log)
             self.runner.on_child_line.append(self._handshake.line)
         self.base_plans.run_started(infrast or [])
+        self.permits.run_started(permit_tasks is not None)
         names = ", ".join(task_label(task) for task in run_doc["tasks"])
         self.runner.log(f"run ({kind}): {names}")
         argv, env = render.run_argv(maa), env or self.settings.child_env()
@@ -274,12 +284,13 @@ class Controller:
         await self.runner.launch(argv, env=env, cwd=self.paths.data)
         return self.runner.run_obj()
 
-    async def _waits(self, client_type: str) -> bytes | None:
-        """The longer waits' task file (DESIGN 5); None on any problem, and the run starts without it."""
+    async def _generated(self, build: Callable[[str], bytes | None], client_type: str, what: str) -> bytes | None:
+        """A task file generated from the installed resource (the longer waits, DESIGN 5; the reading of the recruitment
+        permits, 9.7); None on any problem, and the run starts without it."""
         try:
-            return await asyncio.to_thread(self.resource.waits_sync, client_type)
+            return await asyncio.to_thread(build, client_type)
         except Exception:
-            log.exception("cannot generate the longer waits for the game's server; the run starts without them")
+            log.exception("cannot generate %s; the run starts without it", what)
             return None
 
     async def _prepare_and_launch(self, device: str, config: dict[str, Any], argv: list[str], env: dict[str, str], user_resource: bool) -> None:
@@ -603,6 +614,12 @@ class Controller:
         if self.device(config) == "waydroid":
             self.waydroid.forget()
         return await self.off_note(config)
+
+    def info(self, name: str) -> dict[str, Any]:
+        """GET /api/info/<name>: a piece of information a task's form shows (a schema's `info`, DESIGN 6.1)."""
+        if name not in INFO_SOURCES:
+            raise ApiError(404, f"unknown information {name!r}")
+        return self.permits.doc()
 
     async def catalog_api(self) -> dict[str, Any]:
         catalog = await self.catalog.get()

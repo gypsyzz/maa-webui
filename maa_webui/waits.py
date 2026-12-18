@@ -213,22 +213,32 @@ def generate(tasks: dict[str, dict[str, Any]], late: dict[str, set[str]] | None 
     return generated
 
 
-def task_file(dirs: list[Path], client_type: str) -> bytes | None:
-    """The task file for maa-cli's user resource, from the resource folders (the installed one and its hot update, in
-    maa-cli's order) and the client's own; None when no step qualifies or a task file cannot be read, so the run starts
-    without it."""
+def load(dirs: list[Path], client_type: str) -> tuple[dict[str, dict[str, Any]], dict[str, set[str]]]:
+    """The tasks as MaaCore has them for the client type, from the resource folders (the installed one and its hot
+    update, in maa-cli's order) and the client's own, and the fields of each task that the client's own folders set
+    (`late`: maa-cli loads those after the user resource). Raises OSError or ValueError for a file MaaCore could not load."""
     tasks: dict[str, dict[str, Any]] = {}
     late: dict[str, set[str]] = {}
+    for layer in dirs:
+        merge(tasks, read_layer(layer))
+    for layer in client_layers(dirs, client_type):
+        own = read_layer(layer)
+        merge(tasks, own)
+        for name, task in own.items():
+            late.setdefault(name, set()).update(task)
+    return tasks, late
+
+
+def encode(generated: dict[str, dict[str, Any]]) -> bytes | None:
+    return json.dumps(generated, ensure_ascii=False, indent=1).encode("utf-8") if generated else None
+
+
+def task_file(dirs: list[Path], client_type: str) -> bytes | None:
+    """The task file for maa-cli's user resource; None when no step qualifies or a task file cannot be read, so the run
+    starts without it."""
     try:
-        for layer in dirs:
-            merge(tasks, read_layer(layer))
-        for layer in client_layers(dirs, client_type):
-            own = read_layer(layer)
-            merge(tasks, own)
-            for name, task in own.items():
-                late.setdefault(name, set()).update(task)
+        tasks, late = load(dirs, client_type)
     except (OSError, ValueError) as exc:
         log.warning("cannot read the resource's tasks, so runs do not wait longer for the game's server: %s", exc)
         return None
-    generated = generate(tasks, late)
-    return json.dumps(generated, ensure_ascii=False, indent=1).encode("utf-8") if generated else None
+    return encode(generate(tasks, late))

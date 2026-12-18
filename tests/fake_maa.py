@@ -25,6 +25,10 @@ Environment:
   FAKE_MAA_ERRORS  JSON list of positions (from 0) in the task file whose chain ends with `<type> Error`
   FAKE_MAA_GATE, FAKE_MAA_GATE_TYPE  a file and a task type: each task of that type waits after its Start line until
                    the file exists (at most 10 s; SIGTERM ends the wait like any other)
+  FAKE_MAA_PERMITS JSON list, one per Recruit task, of {"text", "score", "taps"} or null: written to MaaCore's own log
+                   (`$MAA_STATE_DIR/debug/asst.log`) as MaaCore v6.23.4 writes its callbacks: the chain's start, the
+                   reading of the recruitment permits (none for null or without "text"), "taps" RecruitConfirm taps
+                   and the chain's end, before maa-cli's `Recruit Completed` (DESIGN 9.7)
 """
 
 from __future__ import annotations
@@ -137,6 +141,33 @@ def stock_plan(number: int) -> None:
         line("INFO", f"stock crafting: crafted {units} [{item}] ({units}/{units})")
 
 
+def asst_log(what: str, message: dict[str, Any]) -> None:
+    """One callback in MaaCore's own log, as Assistant::append_callback writes it; maa-cli prints none of these."""
+    path = Path(os.environ.get("MAA_STATE_DIR", ".")) / "debug" / "asst.log"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    now = time.time()
+    stamp = time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(now)) + f".{int(now % 1 * 1000):03d}"
+    with open(path, "a", encoding="utf-8") as handle:
+        handle.write(f"[{stamp}][TRC][Px{os.getpid()}][Tx1] ProcessTask::run | enter\n")
+        handle.write(f"[{stamp}][INF][Px{os.getpid()}][Tx1] Assistant::append_callback | {what} {json.dumps(message, ensure_ascii=False, separators=(',', ':'))}\n")
+
+
+def recruit_chain(taskid: int, spec: Any, error: bool) -> None:
+    """What MaaCore logs of a Recruit chain that reads the permits (its task file, DESIGN 9.7) and confirms `taps` slots."""
+    spec = spec if isinstance(spec, dict) else {}
+    head = {"taskchain": "Recruit", "taskid": taskid, "uuid": "fake-uuid"}
+    sub = {"class": "asst::ProcessTask", "subtask": "ProcessTask", **head}
+    asst_log("TaskChainStart", head)
+    if spec.get("text") is not None:
+        result = {"rect": [790, 24, 87, 30], "score": spec.get("score", 0.999993), "text": spec["text"]}
+        details = {"action": "DoNothing", "algorithm": "OcrDetect", "exec_times": 1, "max_times": 2147483647, "result": result, "task": "MaaWebuiPermitsCount"}
+        asst_log("SubTaskStart", {**sub, "details": details, "first": ["RecruitBegin"], "pre_task": "MaaWebuiPermitsPage"})
+    for _ in range(int(spec.get("taps", 0))):
+        details = {"action": "ClickSelf", "algorithm": "MatchTemplate", "exec_times": 1, "max_times": 2147483647, "result": {"rect": [888, 556, 182, 51], "score": 0.980917, "template": "RecruitConfirm.png"}, "task": "RecruitConfirm"}
+        asst_log("SubTaskStart", {**sub, "details": details, "first": ["RecruitConfirm"], "pre_task": ""})
+    asst_log("TaskChainError" if error else "TaskChainCompleted", head)
+
+
 def on_term(signum: int, frame: object) -> None:
     line("ERROR", "Interrupted by user!")
     sys.exit(1)
@@ -180,6 +211,7 @@ def main() -> int:
         fights = json.loads(os.environ.get("FAKE_MAA_DROPS") or "[]")
         errors = json.loads(os.environ.get("FAKE_MAA_ERRORS") or "[]")
         gate = Path(os.environ["FAKE_MAA_GATE"]) if os.environ.get("FAKE_MAA_GATE") else None
+        permits = json.loads(os.environ.get("FAKE_MAA_PERMITS") or "[]")
         summaries = []
         for position, task in enumerate(doc.get("tasks", [])):
             chain = task.get("type")
@@ -200,6 +232,8 @@ def main() -> int:
                 summaries.append(fights.pop(0))
                 for battle in summaries[-1]:
                     line("INFO", "Drops: " + drops_text(battle))
+            if chain == "Recruit" and permits:
+                recruit_chain(position + 1, permits.pop(0), position in errors)
             if position in errors:
                 line("ERROR", f"{chain} Error")
             else:

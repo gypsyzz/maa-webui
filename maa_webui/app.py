@@ -102,13 +102,16 @@ def create_app(settings: Settings | None = None) -> Starlette:
         stream = event_stream(controller.runner, after, request.is_disconnected, boot=request.query_params.get("boot"))
         return StreamingResponse(stream, media_type="text/event-stream", headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"})
 
-    # Catalog and options -----------------------------------------------------
+    # Catalog, options and information ----------------------------------------
 
     async def api_catalog(request: Request) -> Response:
         return JSONResponse(await controller.catalog_api())
 
     async def api_options(request: Request) -> Response:
         return JSONResponse(await get_options(request.path_params["source"], controller.stages, controller.resource))
+
+    async def api_info(request: Request) -> Response:
+        return JSONResponse(controller.info(request.path_params["name"]))
 
     # Queue -------------------------------------------------------------------
 
@@ -237,6 +240,7 @@ def create_app(settings: Settings | None = None) -> Starlette:
         Route("/api/log/stream", api_log_stream, methods=["GET"]),
         Route("/api/catalog", api_catalog, methods=["GET"]),
         Route("/api/options/{source}", api_options, methods=["GET"]),
+        Route("/api/info/{name}", api_info, methods=["GET"]),
         Route("/api/queue", api_queue_get, methods=["GET"]),
         Route("/api/queue", api_queue_put, methods=["PUT"]),
         Route("/api/queue/import", api_queue_import, methods=["POST"]),

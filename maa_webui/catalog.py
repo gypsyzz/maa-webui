@@ -11,11 +11,11 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
-from .constants import CLIENT_TYPES, FIELD_KINDS, MINIGAME_BUILDS, OPTION_KINDS, OPTION_SOURCES, QUEUE_TASK_TYPES, TASK_TYPES
+from .constants import CLIENT_TYPES, FIELD_KINDS, INFO_SOURCES, MINIGAME_BUILDS, OPTION_KINDS, OPTION_SOURCES, QUEUE_TASK_TYPES, TASK_TYPES
 from .util import deep_copy, is_number, read_json
 
-FIELD_KEYS = ("key", "kind", "label", "help", "tab", "default", "omit", "options", "options_from", "min", "max", "step", "placeholder", "show_if", "beside")
-TASK_KEYS = ("type", "label", "help", "addable", "weekly_schedule", "defaults", "fields")
+FIELD_KEYS = ("key", "kind", "label", "help", "tab", "default", "omit", "options", "options_from", "min", "max", "step", "placeholder", "show_if", "beside", "from")
+TASK_KEYS = ("type", "label", "help", "info", "addable", "weekly_schedule", "defaults", "fields")
 ENTRY_KEYS = ("value", "label", "tip", "category", "build", "check_task", "task_type", "spends_currency", "fields")
 STAGE_KEYS = ("value", "label", "tip", "days", "hidden", "drops")
 
@@ -107,8 +107,10 @@ def validate_fields(fields: Any, path: str, problems: list[str]) -> list[dict[st
         if item.get("kind") in OPTION_KINDS and options is None:
             fatal.append(f"kind {item.get('kind')!r} needs 'options'")
         if options is not None:
-            if not isinstance(options, list) or not all(isinstance(opt, dict) and set(opt) == {"value", "label"} and _is_i18n(opt["label"]) and (opt["value"] is None or isinstance(opt["value"], (str, int, float, bool))) for opt in options):
-                fatal.append("'options' must be a list of {'value': scalar, 'label': {'zh', 'en'}}")
+            if not isinstance(options, list) or not all(isinstance(opt, dict) and {"value", "label"} <= set(opt) <= {"value", "label", "ask"} and _is_i18n(opt["label"]) and (opt["value"] is None or isinstance(opt["value"], (str, int, float, bool))) for opt in options):
+                fatal.append("'options' must be a list of {'value': scalar, 'label': {'zh', 'en'}, 'ask'?: {'zh', 'en'}}")
+            elif any("ask" in opt and (item.get("kind") != "multi" or not _is_i18n(opt["ask"])) for opt in options):
+                fatal.append("an option's 'ask' is {'zh': ..., 'en': ...}, on a multi field")
         # The 干员培养 plan list (DESIGN 6.5) takes its operators from that source only, and only it can show them.
         if (item.get("kind") == "oper_plans") != (item.get("options_from") == "operators"):
             fatal.append("kind 'oper_plans' and options_from 'operators' go together")
@@ -135,8 +137,13 @@ def validate_fields(fields: Any, path: str, problems: list[str]) -> list[dict[st
                 problems.append(f"{where}: {number_key!r} must be a number")
         kept.append(item)
     keys = {item["key"] for item in kept}
+    by_key = {item["key"]: item for item in kept}
     boxes: dict[str, str] = {}
     for item in kept:
+        source = by_key.get(item["from"]) if isinstance(item.get("from"), str) else None
+        if "from" in item and (item["kind"] != "multi" or source is None or source is item or source["kind"] != "multi" or "from" in source):
+            problems.append(f"{path}.{item['key']}: 'from' derives a multi field from another multi field of the same form, which is not derived itself (ignored)")
+            del item["from"]
         if "show_if" in item:
             _check_condition(item["show_if"], f"{path}.{item['key']}.show_if", keys, problems)
         tab = item.get("tab", "general")
@@ -177,6 +184,9 @@ def _load_task(path: Path, problems: list[str]) -> dict[str, Any] | None:
     schema = dict(schema)
     if "help" in schema and not _is_i18n(schema["help"]):
         problems.append(f"tasks/{path.name}: 'help' must be {{'zh': ..., 'en': ...}}")
+    if "info" in schema and schema["info"] not in INFO_SOURCES:
+        problems.append(f"tasks/{path.name}: unknown info {schema['info']!r} (dropped)")
+        del schema["info"]
     if not isinstance(schema.get("weekly_schedule", False), bool):
         problems.append(f"tasks/{path.name}: 'weekly_schedule' must be true or false (treated as false)")
     schema["weekly_schedule"] = schema.get("weekly_schedule") is True

@@ -27,8 +27,9 @@ export function toast(message, level = "info", timeout) {
 
 // Dialogs ------------------------------------------------------------------------------------------------------
 
-// openDialog({titleKey | title, body: Node, buttons: [{key, value, primary, danger, action}]}) -> Promise<value | null>.
-// `action` may be async; returning false keeps the dialog open (e.g. to show an error inside it).
+// openDialog({titleKey | title, body: Node, buttons: [{key, value, primary, danger, action, focus}]}) -> Promise<value | null>.
+// `action` may be async; returning false keeps the dialog open (e.g. to show an error inside it). `focus`: the button
+// that has the focus when the dialog opens (else `initialFocus`, else the browser's first focusable element).
 export function openDialog({title, titleKey, body, buttons, wide = false, initialFocus}) {
   return new Promise((resolve) => {
     const dialog = h("dialog", {class: ["dialog", wide && "dialog-wide"]});
@@ -37,8 +38,10 @@ export function openDialog({title, titleKey, body, buttons, wide = false, initia
     else heading.textContent = title || "";
     const footer = h("div", {class: "dialog-buttons"});
     let result = null;
+    let focused = initialFocus;
     for (const spec of buttons || [{key: "btn.confirm", value: true, primary: true}]) {
       const button = h("button", {type: "button", class: ["btn", spec.primary && "btn-primary", spec.danger && "btn-danger"], i18n: spec.key});
+      if (spec.focus) focused = button;
       button.addEventListener("click", async () => {
         if (spec.action) {
           button.disabled = true;
@@ -64,13 +67,20 @@ export function openDialog({title, titleKey, body, buttons, wide = false, initia
     });
     document.body.append(dialog);
     dialog.showModal();
-    if (initialFocus) initialFocus.focus();
+    if (focused) focused.focus();
   });
 }
 
-export async function confirmDialog({titleKey, message, okKey = "btn.confirm", danger = false}) {
+// `safe`: which button is the safe default. "ok" (the default): the confirming button is the prominent one. "cancel":
+// 取消 is, and has the focus when the dialog opens, so Enter and Escape both cancel; the confirming button is plain.
+export async function confirmDialog({title, titleKey, message, okKey = "btn.confirm", danger = false, safe = "ok"}) {
   const body = h("p", {class: "dialog-message", text: message});
-  const value = await openDialog({titleKey, body, buttons: [{key: "btn.cancel", value: false}, {key: okKey, value: true, primary: !danger, danger}]});
+  const cancelFirst = safe === "cancel";
+  const buttons = [
+    {key: "btn.cancel", value: false, primary: cancelFirst, focus: cancelFirst},
+    {key: okKey, value: true, primary: !cancelFirst && !danger, danger},
+  ];
+  const value = await openDialog({title, titleKey, body, buttons});
   return value === true;
 }
 

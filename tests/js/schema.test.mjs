@@ -8,8 +8,10 @@ import test from "node:test";
 
 import {
   applyFormValues,
+  askBefore,
   conditionTrue,
   configPatch,
+  derivedValue,
   enumIndex,
   fieldMap,
   fieldValue,
@@ -22,6 +24,7 @@ import {
   orderedValue,
   parseFieldText,
   toggleMulti,
+  writeDerived,
   writeField,
 } from "../../maa_webui/static/js/schema.js";
 
@@ -218,6 +221,50 @@ test("multi keeps option order and unknown values; enum values keep their type",
   assert.equal(enumIndex(series, "0"), 1);
   assert.equal(enumIndex(series, true), 2);
   assert.equal(enumIndex(series, 1), -1);
+});
+
+test("Recruit on the shipped schema: one row of 自动确认 boxes, 选择 derived from it (4★ and above, never 3★)", () => {
+  const schema = loadTask("Recruit");
+  const byKey = fieldMap(schema.fields);
+  const confirm = byKey.get("confirm");
+  const select = byKey.get("select");
+  assert.equal(select.from, "confirm");
+  assert.equal(confirm.from, undefined);
+  for (const [chosen, expected] of [
+    [[3, 4], [4]],
+    [[3], []],
+    [[], []],
+    [[6, 3, 5], [5, 6]],
+    [[3, 4, 5, 6], [4, 5, 6]],
+    [[4, 4, 99], [4]],
+    [null, []],
+  ]) {
+    assert.deepEqual(derivedValue(select, chosen), expected, JSON.stringify(chosen));
+  }
+  assert.deepEqual(derivedValue(select, confirm.default), select.default, "the defaults follow the rule");
+  assert.deepEqual(derivedValue(select, schema.defaults.confirm), schema.defaults.select);
+  // The form writes 自动确认 and keeps the stored 选择 in step, whatever it was; other keys stay.
+  const params = {confirm: [3, 4], select: [3, 4, 6], times: 4};
+  writeField(params, confirm, toggleMulti(confirm, params.confirm, 5, true));
+  writeDerived(params, byKey, confirm);
+  assert.deepEqual(params, {confirm: [3, 4, 5], select: [4, 5], times: 4});
+  writeField(params, confirm, toggleMulti(confirm, params.confirm, 4, false));
+  writeDerived(params, byKey, confirm);
+  assert.deepEqual(params, {confirm: [3, 5], select: [5], times: 4});
+  const times = byKey.get("times");
+  writeDerived(params, byKey, times);
+  assert.deepEqual(params.select, [5], "another field changes nothing");
+});
+
+test("an option's ask: only ticking that option asks, not unticking, not an option already chosen, not the others", () => {
+  const confirm = fieldMap(loadTask("Recruit").fields).get("confirm");
+  const ask = askBefore(confirm, [3, 4], 6, true);
+  assert.deepEqual(ask, {zh: "出现「高级资深干员」(6★)时，MAA 会自动选择 Tag 并确认招募。", en: "When a Top Operator tag (6★) appears, MAA selects the tags and confirms the recruitment by itself."});
+  assert.equal(askBefore(confirm, [3, 4, 6], 6, false), null, "unticking");
+  assert.equal(askBefore(confirm, [3, 4, 6], 6, true), null, "a task that has it already");
+  assert.equal(askBefore(confirm, [3, 4], 5, true), null, "the other boxes");
+  assert.equal(askBefore(confirm, null, 6, true), ask);
+  assert.equal(askBefore({key: "x", kind: "multi", options: [{value: 1, label: label("1")}]}, [], 1, true), null);
 });
 
 test("ordered_multi: stored order first, then the rest; unknown values kept", () => {

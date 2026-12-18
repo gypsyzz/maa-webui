@@ -9,7 +9,7 @@ from maa_webui import render
 from maa_webui.baseplan import BaseShift, base_shift
 from maa_webui.catalog import load_catalog
 from maa_webui.settings import PACKAGE_DIR, Paths
-from maa_webui.store import default_config, merge_config
+from maa_webui.store import default_config, merge_config, parse_task_file
 from maa_webui.util import get_path, json_equal, remove_path, set_path
 
 
@@ -338,6 +338,42 @@ class ShippedCatalogTest(unittest.TestCase):
         single: list[tuple[str, dict]] = []
         render.render_single(config, tasks[5], catalog.fields_by_type(), infrast=single)
         self.assertEqual([(task_id, base_shift(task_id, params)) for task_id, params in single], [("c", BaseShift("c", "/plans/three.json", 2))])
+
+
+class DerivedTest(unittest.TestCase):
+    """`from` (DESIGN 6.1): Recruit's `select` is sent as the GUI builds it from `confirm`, whatever is stored."""
+
+    def setUp(self) -> None:
+        self.catalog = load_catalog(PACKAGE_DIR / "catalog")
+        self.fields = self.catalog.fields_by_type()
+
+    def sent(self, params: dict) -> dict:
+        return render.task_entry({"id": "r", "type": "Recruit", "name": "", "enabled": True, "params": params}, self.fields)["params"]
+
+    def test_select_follows_confirm(self) -> None:
+        defaults = self.catalog.task_defaults("Recruit")
+        assert defaults is not None
+        self.assertEqual((self.sent(defaults)["confirm"], self.sent(defaults)["select"]), ([3, 4], [4]), "the default")
+        for confirm, select in (([3], []), ([], []), ([3, 4, 5, 6], [4, 5, 6]), ([6, 5, 3], [5, 6]), ([4, 4, 7], [4]), ("broken", [])):
+            with self.subTest(confirm=confirm):
+                sent = self.sent({**defaults, "confirm": confirm, "select": [3, 4, 5, 6]})
+                self.assertEqual((sent["confirm"], sent["select"]), (confirm, select), "a stored select that disagrees is sent by the rule")
+        without_select = {key: value for key, value in defaults.items() if key != "select"}
+        self.assertEqual(self.sent({**without_select, "confirm": [3, 5]})["select"], [5])
+        without_confirm = {key: value for key, value in defaults.items() if key != "confirm"}
+        self.assertEqual(self.sent({**without_confirm, "select": [6]})["select"], [4], "an absent confirm is its default")
+        stored = {**defaults, "confirm": [3, 6], "select": [3]}
+        self.sent(stored)
+        self.assertEqual(stored["select"], [3], "the stored task is not changed by rendering")
+
+    def test_an_imported_maa_cli_task(self) -> None:
+        tasks, _ = parse_task_file(json.dumps({"tasks": [{"type": "Recruit", "params": {"select": [3, 4], "confirm": [3, 4, 5], "times": 4}}]}))
+        self.assertEqual(tasks[0]["params"]["select"], [3, 4], "kept as given")
+        run = render.render_queue(merge_config(default_config(), {}), [{**tasks[0], "id": "i", "enabled": True}], self.fields)
+        self.assertEqual(run["tasks"][0]["params"], {"select": [4, 5], "confirm": [3, 4, 5], "times": 4})
+
+    def test_other_task_types_untouched(self) -> None:
+        self.assertEqual(render.task_entry({"id": "c", "type": "Custom", "name": "", "params": {"select": [3], "confirm": [3]}}, self.fields)["params"], {"select": [3], "confirm": [3]})
 
 
 class WriteFilesTest(TempDirMixin, unittest.TestCase):

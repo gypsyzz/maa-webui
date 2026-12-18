@@ -142,6 +142,41 @@ class CatalogLoaderTest(TempDirMixin, unittest.TestCase):
         self.assertEqual(catalog.weekly_types(), frozenset({"Fight", "Infrast"}))
         self.assertTrue(catalog.to_api()["tasks"]["Fight"]["weekly_schedule"])
 
+    def test_derived_fields_and_options_that_ask(self) -> None:
+        root = make_catalog(self.tmp / "catalog")
+        options = [{"value": value, "label": {"zh": str(value), "en": str(value)}} for value in (3, 4, 5, 6)]
+        ask = {"zh": "确定？", "en": "Sure?"}
+        fields = [
+            {"key": "confirm", "kind": "multi", "label": {"zh": "确认", "en": "Confirm"}, "default": [3, 4], "options": [*options[:3], {**options[3], "ask": ask}]},
+            {"key": "select", "kind": "multi", "label": {"zh": "选择", "en": "Select"}, "default": [4], "from": "confirm", "options": options[1:]},
+            {"key": "loop", "kind": "multi", "label": {"zh": "a", "en": "a"}, "default": [], "from": "loop", "options": options},
+            {"key": "chain", "kind": "multi", "label": {"zh": "b", "en": "b"}, "default": [], "from": "select", "options": options},
+            {"key": "text", "kind": "string", "label": {"zh": "c", "en": "c"}, "default": "", "from": "confirm"},
+            {"key": "missing", "kind": "multi", "label": {"zh": "d", "en": "d"}, "default": [], "from": "nope", "options": options},
+            {"key": "bad_ask", "kind": "multi", "label": {"zh": "e", "en": "e"}, "default": [], "options": [{**options[0], "ask": "sure?"}]},
+            {"key": "enum_ask", "kind": "enum", "label": {"zh": "f", "en": "f"}, "default": 3, "options": [{**options[0], "ask": ask}]},
+        ]
+        write_json(root / "tasks" / "Recruit.json", {"type": "Recruit", "label": {"zh": "公招", "en": "Recruit"}, "addable": True, "defaults": {}, "fields": fields})
+        catalog = load_catalog(root)
+        kept = {field["key"]: field for field in catalog.tasks["Recruit"]["fields"]}
+        self.assertEqual(kept["select"]["from"], "confirm")
+        self.assertEqual(kept["confirm"]["options"][3]["ask"], ask)
+        for key in ("loop", "chain", "text", "missing"):
+            self.assertNotIn("from", kept[key], key)
+            self.assertIn(f"tasks/Recruit.{key}: 'from' derives a multi field", "\n".join(catalog.problems))
+        self.assertNotIn("bad_ask", kept)
+        self.assertNotIn("enum_ask", kept)
+        self.assertIn("an option's 'ask' is", "\n".join(catalog.problems))
+
+    def test_info_of_a_form(self) -> None:
+        root = make_catalog(self.tmp / "catalog")
+        write_json(root / "tasks" / "Recruit.json", {"type": "Recruit", "label": {"zh": "公招", "en": "Recruit"}, "info": "permits", "addable": True, "defaults": {}, "fields": []})
+        write_json(root / "tasks" / "Mall.json", {"type": "Mall", "label": {"zh": "信用", "en": "Mall"}, "info": "credit", "addable": True, "defaults": {}, "fields": []})
+        catalog = load_catalog(root)
+        self.assertEqual(catalog.tasks["Recruit"]["info"], "permits")
+        self.assertNotIn("info", catalog.tasks["Mall"])
+        self.assertIn("tasks/Mall.json: unknown info 'credit' (dropped)", catalog.problems)
+
     def test_loader_reloads_on_change(self) -> None:
         root = make_catalog(self.tmp / "catalog")
         loader = CatalogLoader(root)

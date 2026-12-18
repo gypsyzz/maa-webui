@@ -8,7 +8,7 @@ from typing import Any
 
 from . import baseplan, stock
 from .settings import Paths
-from .util import atomic_write_bytes, atomic_write_json, deep_copy, get_path, has_path, json_equal, remove_path
+from .util import atomic_write_bytes, atomic_write_json, deep_copy, get_path, has_path, json_equal, remove_path, set_path
 
 PROFILE_SECTIONS = ("connection", "instance_options")
 
@@ -72,8 +72,33 @@ def is_omitted(field: dict[str, Any], value: Any) -> bool:
     return False
 
 
+def derived_value(field: dict[str, Any], source: Any) -> list[Any]:
+    """`from` (DESIGN 6.1): the values of the source field that are among this field's options, in option order.
+    Mirrors derivedValue in static/js/schema.js."""
+    chosen = source if isinstance(source, list) else []
+    return [deep_copy(option["value"]) for option in field.get("options") or [] if any(json_equal(item, option["value"]) for item in chosen)]
+
+
+def with_derived(params: dict[str, Any], fields: list[dict[str, Any]]) -> dict[str, Any]:
+    """Params with every field that has `from` set from its source (the stored value, else the source's default),
+    whatever is stored, so a task saved or imported with another value is sent by the rule too."""
+    by_key = {item["key"]: item for item in fields}
+    result = params
+    for item in fields:
+        source = by_key.get(item["from"]) if isinstance(item.get("from"), str) else None
+        if source is None or source is item:
+            continue
+        value = get_path(params, source["key"]) if has_path(params, source["key"]) else source.get("default")
+        if result is params:
+            result = deep_copy(params)
+        set_path(result, item["key"], derived_value(item, value))
+    return result
+
+
 def sent_params(params: dict[str, Any], fields: list[dict[str, Any]]) -> dict[str, Any]:
-    """Params without the ones whose catalog field is hidden by `show_if` and without values the form would drop (`omit`). Conditions and values are read from the unpruned params."""
+    """Params with the fields derived by `from`, without the ones whose catalog field is hidden by `show_if` and without
+    values the form would drop (`omit`). Conditions and values are read from the unpruned params."""
+    params = with_derived(params, fields)
     by_key = {item["key"]: item for item in fields}
     result = deep_copy(params)
     for item in fields:
@@ -145,13 +170,13 @@ def render_single(config: dict[str, Any], entry: dict[str, Any], fields: FieldMa
     return {"client_type": config["client_type"], "tasks": _entries([entry], fields, runs, notes, infrast)}
 
 
-def write_run_files(paths: Paths, profile: dict[str, Any], run: dict[str, Any], synthesis_tasks: bytes | None = None, waits: bytes | None = None) -> None:
-    """The profile and task file of a run; `synthesis_tasks` (DESIGN 7.1, 7.2) and `waits` (5) are written into maa-cli's
-    user resource for that run, and a file a run does not get is removed. The plans of 库存合成 (7.2) of an earlier run
-    are removed."""
+def write_run_files(paths: Paths, profile: dict[str, Any], run: dict[str, Any], synthesis_tasks: bytes | None = None, waits: bytes | None = None, permits: bytes | None = None) -> None:
+    """The profile and task file of a run; `synthesis_tasks` (DESIGN 7.1, 7.2), `waits` (5) and `permits` (9.7) are
+    written into maa-cli's user resource for that run, and a file a run does not get is removed. The plans of 库存合成
+    (7.2) of an earlier run are removed."""
     paths.maa_state_dir.mkdir(parents=True, exist_ok=True)
     stock.clear_plans(paths.stock_plans_dir)
-    for target, content in ((paths.synthesis_task_file, synthesis_tasks), (paths.waits_task_file, waits)):
+    for target, content in ((paths.synthesis_task_file, synthesis_tasks), (paths.waits_task_file, waits), (paths.permits_task_file, permits)):
         if content is not None:
             atomic_write_bytes(target, content)
         else:

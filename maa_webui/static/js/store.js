@@ -152,6 +152,38 @@ export function refreshOptions(source) {
   optionEvents.emit("stale", source);
 }
 
+// Pieces of information that task forms show (a schema's `info`, DESIGN 6.1): GET /api/info/<name>, fetched when a form
+// first shows one, set from the event stream when it changes (`permits`, 9.7) and fetched again after the stream has
+// reconnected. `change` (name, doc) tells the open forms.
+const infoCache = new Map(); // name -> promise of the doc
+export const infoEvents = new Emitter();
+
+export function infoDoc(name) {
+  if (!infoCache.has(name)) {
+    const promise = get(`/api/info/${encodeURIComponent(name)}`).catch((error) => {
+      if (infoCache.get(name) === promise) infoCache.delete(name);
+      console.warn(`info ${name}: ${errorText(error)}`);
+      return null;
+    });
+    infoCache.set(name, promise);
+  }
+  return infoCache.get(name);
+}
+
+export function setInfo(name, doc) {
+  infoCache.set(name, Promise.resolve(doc));
+  infoEvents.emit("change", name, doc);
+}
+
+// Fetch again what a form has asked for before (after the event stream has reconnected).
+export function refreshInfo(name) {
+  if (!infoCache.has(name)) return;
+  infoCache.delete(name);
+  infoDoc(name).then((doc) => {
+    if (doc) infoEvents.emit("change", name, doc);
+  });
+}
+
 // The links of 设置 → 关于 and of 软件更新 (GET /api/about, DESIGN 11), loaded once with the page; none when that fails.
 export const about = {version: "", project: [], maa: [], changelog: {}};
 

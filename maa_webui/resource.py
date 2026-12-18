@@ -1,5 +1,5 @@
 """Read-only views of the installed MAA resource: task names, version.json, item names, the stages' main drops, the
-operators of battle_data.json and the longer waits generated from its tasks.
+operators of battle_data.json, and the longer waits and the reading of the recruitment permits generated from its tasks.
 
 Scans are cached and redone only when a file or directory under the scanned trees changes (mtime/size signature).
 """
@@ -14,7 +14,7 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
-from . import waits
+from . import permits, waits
 from .operators import operator_options
 from .util import read_json
 
@@ -51,6 +51,12 @@ def _file_signature(paths: list[Path]) -> tuple[Any, ...]:
         except OSError:
             items.append((str(path), -1, -1))
     return tuple(items)
+
+
+def _layers_signature(dirs: list[Path], client_type: str) -> tuple[Any, ...]:
+    """The task files of every layer MaaCore loads for the client type (DESIGN 5)."""
+    layers = [*dirs, *waits.client_layers(dirs, client_type)]
+    return _tree_signature([layer / "tasks" for layer in layers]) + _file_signature([layer / "tasks.json" for layer in layers])
 
 
 class _Cached:
@@ -94,6 +100,7 @@ class ResourceIndex:
         self._stages = _Cached()
         self._operators = _Cached()
         self._waits: dict[str, _Cached] = {}
+        self._permits: dict[str, _Cached] = {}
 
     # Task names ------------------------------------------------------------
 
@@ -239,7 +246,10 @@ class ResourceIndex:
         """The task file of the longer waits for the game's server (DESIGN 5) for the client type, None without one;
         generated again when a task file of the resource changes."""
         dirs = self._dirs()
-        layers = [*dirs, *waits.client_layers(dirs, client_type)]
-        folders = [layer / "tasks" for layer in layers]
-        files = [layer / "tasks.json" for layer in layers]
-        return self._waits.setdefault(client_type, _Cached()).get(lambda: _tree_signature(folders) + _file_signature(files), lambda: waits.task_file(dirs, client_type))
+        return self._waits.setdefault(client_type, _Cached()).get(lambda: _layers_signature(dirs, client_type), lambda: waits.task_file(dirs, client_type))
+
+    def permits_sync(self, client_type: str) -> bytes | None:
+        """The task file that reads the recruitment permits (DESIGN 9.7) for the client type, None without one; generated
+        again when a task file of the resource changes."""
+        dirs = self._dirs()
+        return self._permits.setdefault(client_type, _Cached()).get(lambda: _layers_signature(dirs, client_type), lambda: permits.task_file(dirs, client_type))

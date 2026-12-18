@@ -146,6 +146,30 @@ export function toggleMulti(field, current, optionValue, checked) {
   return [...chosen, ...unknown];
 }
 
+// `ask` of a `multi` option (DESIGN 6.1): the text to confirm before that option is ticked; null when the change asks
+// nothing (unticking, an option already chosen, an option without one).
+export function askBefore(field, current, optionValue, checked) {
+  if (!checked) return null;
+  if (Array.isArray(current) && current.some((item) => jsonEqual(item, optionValue))) return null;
+  const option = (field.options || []).find((item) => jsonEqual(item.value, optionValue));
+  return option && option.ask ? option.ask : null;
+}
+
+// `from` (DESIGN 6.1): the value of a field derived from another `multi` field, its source's values that are among its
+// own options, in option order. Mirrors render.derived_value.
+export function derivedValue(field, source) {
+  const chosen = Array.isArray(source) ? source : [];
+  return (field.options || []).map((option) => option.value).filter((value) => chosen.some((item) => jsonEqual(item, value))).map(clone);
+}
+
+// After `source` was written: write every field of `byKey` derived from it, in place, so the stored task stays in step.
+export function writeDerived(params, byKey, source) {
+  for (const field of byKey.values()) {
+    if (field !== source && field.from === source.key) writeField(params, field, derivedValue(field, fieldValue(source, params)));
+  }
+  return params;
+}
+
 // `ordered_multi`: rows to show, chosen values first in their stored order (unknown ones too), then the rest in option order.
 export function orderedRows(field, current) {
   const list = Array.isArray(current) ? current : [];

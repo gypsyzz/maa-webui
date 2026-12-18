@@ -4,6 +4,7 @@
     "zh": "自动公招",
     "en": "Auto Recruit"
   },
+  "info": "permits",
   "addable": true,
   "defaults": {
     "refresh": true,
@@ -66,8 +67,8 @@
         "en": "Tag levels to confirm"
       },
       "help": {
-        "zh": "会去点击确认的 Tag 等级。若仅公招计算，可全部不选。",
-        "en": "Tag levels to confirm. Leave all unchecked for tag calculation only."
+        "zh": "3 星不选 Tag，直接确认招募；4 星及以上先选择 Tag 再确认。未勾选的星级留给你处理。",
+        "en": "3★ is confirmed without selecting tags; 4★ and above have their tags selected, then confirmed. A level that is not ticked is left for you."
       },
       "tab": "general",
       "default": [
@@ -102,6 +103,10 @@
           "label": {
             "zh": "自动确认 6 星",
             "en": "Auto confirm 6★"
+          },
+          "ask": {
+            "zh": "出现「高级资深干员」(6★)时，MAA 会自动选择 Tag 并确认招募。",
+            "en": "When a Top Operator tag (6★) appears, MAA selects the tags and confirms the recruitment by itself."
           }
         }
       ]
@@ -113,23 +118,13 @@
         "zh": "点选 Tag 的星级",
         "en": "Tag levels to select"
       },
-      "help": {
-        "zh": "会去点击标签的 Tag 等级。",
-        "en": "Tag levels for which tags are clicked."
-      },
       "tab": "general",
       "default": [
         4
       ],
       "omit": "never",
+      "from": "confirm",
       "options": [
-        {
-          "value": 3,
-          "label": {
-            "zh": "3 星",
-            "en": "3★"
-          }
-        },
         {
           "value": 4,
           "label": {

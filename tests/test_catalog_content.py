@@ -43,8 +43,8 @@ CLIENT_TYPES = ("Official", "Bilibili", "txwy", "YoStarEN", "YoStarJP", "YoStarK
 KINDS = {"bool", "int", "float", "string", "text", "enum", "multi", "ordered_multi", "list", "int_list", "json", "oper_plans"}
 OPTION_KINDS = {"enum", "multi", "ordered_multi"}
 SUGGESTION_KINDS = {"string", "list"}
-FIELD_KEYS = {"key", "kind", "label", "help", "tab", "default", "omit", "options", "options_from", "min", "max", "step", "placeholder", "show_if", "beside"}
-TASK_KEYS = {"type", "label", "help", "addable", "weekly_schedule", "defaults", "fields"}
+FIELD_KEYS = {"key", "kind", "label", "help", "tab", "default", "omit", "options", "options_from", "min", "max", "step", "placeholder", "show_if", "beside", "from"}
+TASK_KEYS = {"type", "label", "help", "info", "addable", "weekly_schedule", "defaults", "fields"}
 # The GUI's 周计划: 理智作战, 基建换班 and 更新数据 (仓库识别 and 干员识别 in maa-cli).
 WEEKLY_SCHEDULE = {"Fight", "Infrast", "Depot", "OperBox"}
 ENTRY_KEYS = {"value", "label", "tip", "category", "build", "check_task", "task_type", "spends_currency", "fields"}
@@ -200,9 +200,11 @@ def check_fields(fields: Any, where: str) -> list[str]:
                 continue
             seen_values: list[Any] = []
             for opt_index, opt in enumerate(options):
-                if not isinstance(opt, dict) or set(opt) != {"value", "label"}:
-                    problems.append(f"{at}.options[{opt_index}]: must be {{'value', 'label'}}")
+                if not isinstance(opt, dict) or not {"value", "label"} <= set(opt) <= {"value", "label", "ask"}:
+                    problems.append(f"{at}.options[{opt_index}]: must be {{'value', 'label'}} and an optional 'ask'")
                     continue
+                if "ask" in opt and (kind != "multi" or not is_i18n(opt["ask"])):
+                    problems.append(f"{at}.options[{opt_index}]: 'ask' needs non-empty zh and en, on a multi field")
                 if json_type(opt["value"]) not in ("string", "number", "bool"):
                     problems.append(f"{at}.options[{opt_index}]: value must be a string, number or boolean")
                 if not is_i18n(opt["label"]):
@@ -227,6 +229,16 @@ def check_fields(fields: Any, where: str) -> list[str]:
     for key in keys:
         if any(other.startswith(key + ".") for other in key_set):
             problems.append(f"{where}.{key}: is also the parent of another field key")
+    by_key = {field["key"]: field for field in fields if isinstance(field, dict) and isinstance(field.get("key"), str)}
+    for field in fields:
+        if isinstance(field, dict) and "from" in field:
+            # A field derived from another (DESIGN 6.1): both multi, the source not derived itself, and the default by the rule.
+            source = by_key.get(field["from"]) if isinstance(field["from"], str) else None
+            at = f"{where}.{field.get('key')}.from"
+            if field.get("kind") != "multi" or source is None or source is field or source.get("kind") != "multi" or "from" in source:
+                problems.append(f"{at}: must name another multi field, not derived itself")
+            elif field.get("default") != [opt["value"] for opt in field.get("options", []) if opt["value"] in source.get("default", [])]:
+                problems.append(f"{at}: the default does not follow the rule")
     for field in fields:
         if isinstance(field, dict) and "show_if" in field:
             at = f"{where}.{field.get('key')}.show_if"
@@ -323,6 +335,22 @@ class TaskSchemaTests(unittest.TestCase):
         for name, schema in self.schemas.items():
             with self.subTest(task=name):
                 self.assertEqual(check_defaults(schema.get("defaults", {}), schema.get("fields", []), name), [])
+
+    def test_derived_fields_follow_their_rule_in_the_task_defaults(self) -> None:
+        for name, schema in self.schemas.items():
+            fields = {field["key"]: field for field in schema.get("fields", [])}
+            for field in fields.values():
+                if "from" in field:
+                    with self.subTest(task=name, field=field["key"]):
+                        chosen = schema["defaults"].get(field["from"], fields[field["from"]]["default"])
+                        self.assertEqual(schema["defaults"].get(field["key"], field["default"]), [opt["value"] for opt in field["options"] if opt["value"] in chosen])
+
+    def test_recruit_confirms_and_selects_as_the_gui(self) -> None:
+        # One row of 自动确认 boxes; 选择 is derived (RecruitTaskUserControlModel: 3★ confirm only, 4★ to 6★ both).
+        fields = {field["key"]: field for field in self.schemas["Recruit"]["fields"]}
+        self.assertEqual([opt["value"] for opt in fields["confirm"]["options"]], [3, 4, 5, 6])
+        self.assertEqual((fields["select"]["from"], [opt["value"] for opt in fields["select"]["options"]]), ("confirm", [4, 5, 6]))
+        self.assertEqual([opt["value"] for opt in fields["confirm"]["options"] if "ask" in opt], [6], "only 6★ asks first")
 
     def test_no_deprecated_fields(self) -> None:
         problems = [problem for name, schema in self.schemas.items() for problem in deprecated_labels(schema.get("fields", []), name)]

@@ -380,7 +380,8 @@ export class FarmView {
       if (!schema) this.body.append(h("p", {class: "empty", text: t("farm.no_schema", {type: task.type})}));
       else if (!fields.length) this.body.append(h("p", {class: "empty", i18n: allFields.length ? "farm.no_fields_tab" : "farm.no_fields"}));
       else {
-        this.form = new Form({fields, allFields, getParams: () => queue.find(task.id)?.params || {}, onChange: () => queue.changed(), idPrefix: `task-${task.id}`, help: this.tab === "general" ? schema.help : null});
+        const general = this.tab === "general";
+        this.form = new Form({fields, allFields, getParams: () => queue.find(task.id)?.params || {}, onChange: () => queue.changed(), idPrefix: `task-${task.id}`, help: general ? schema.help : null, info: general ? schema.info : null});
         this.body.append(this.form.el);
       }
     }

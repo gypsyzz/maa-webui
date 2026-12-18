@@ -5,12 +5,14 @@
 import {append, h, icon, nextId} from "./dom.js";
 import {makeSortable, moveItem} from "./drag.js";
 import {L, formatTime, lang, t, weekdayName} from "./i18n.js";
+import {infoText, knownInfo} from "./info.js";
 import {operPlansControl} from "./operfield.js";
 import {jsonEqual} from "./paths.js";
-import {enumIndex, fieldMap, fieldValue, fieldVisible, formatFieldText, orderedRows, orderedValue, parseFieldText, toggleMulti, writeField} from "./schema.js";
+import {askBefore, enumIndex, fieldMap, fieldValue, fieldVisible, formatFieldText, orderedRows, orderedValue, parseFieldText, toggleMulti, writeDerived, writeField} from "./schema.js";
 import {dropParts, dropStock, stageNote, visibleStages} from "./stages.js";
-import {config, optionEvents, optionsDoc, optionsFrom} from "./store.js";
+import {config, infoDoc, infoEvents, optionEvents, optionsDoc, optionsFrom} from "./store.js";
 import {suggestList} from "./suggest.js";
+import {confirmDialog} from "./ui.js";
 
 const HELP_INLINE_MAX = 90;
 
@@ -132,10 +134,28 @@ function stageControls(field, input) {
   return {button: suggest.button, list: suggest.list, drops, note, toggle};
 }
 
+// A schema's `info` (DESIGN 6.1): one quiet line at the top of the form, empty and hidden until there is something to
+// say, and changed in place when the server tells (store.js), so the form is never rebuilt for it.
+function infoLine(name) {
+  if (!knownInfo(name)) return null;
+  const line = h("p", {class: "help form-info", hidden: true, attrs: {"aria-live": "polite"}});
+  const render = (doc) => {
+    const text = infoText(name, doc);
+    line.hidden = !text;
+    line.textContent = text;
+  };
+  infoDoc(name).then(render);
+  const off = infoEvents.on("change", (changed, doc) => {
+    if (!line.isConnected) off(); // this form is gone
+    else if (changed === name) render(doc);
+  });
+  return line;
+}
+
 export class Form {
   // fields: the fields to show; allFields: every field of the same form (for show_if); getParams(): the live object;
-  // help: a text about the whole form, above its first field.
-  constructor({fields, allFields, getParams, onChange, idPrefix = "f", help = null}) {
+  // help: a text about the whole form, above its first field; info: the name of a piece of information shown above it.
+  constructor({fields, allFields, getParams, onChange, idPrefix = "f", help = null, info = null}) {
     this.fields = fields;
     this.byKey = fieldMap(allFields || fields);
     this.getParams = getParams;
@@ -145,9 +165,12 @@ export class Form {
     // Field key -> shows the stored value again in place (refreshField).
     this.syncs = new Map();
     this.el = h("div", {class: "form"});
+    const line = info ? infoLine(info) : null;
+    if (line) this.el.append(line);
     const intro = L(help);
     if (intro) this.el.append(h("p", {class: "help form-help", text: intro}));
     for (const field of fields) {
+      if (field.from) continue; // derived from another field (`from`), written with it, never shown
       const row = this.renderField(field);
       // `beside`: in the row of the tick box it belongs to, its help and error under that row.
       const box = field.beside ? this.rows.find((other) => other.field.key === field.beside && other.field.kind === "bool") : null;
@@ -167,7 +190,9 @@ export class Form {
   }
 
   write(field, value) {
-    writeField(this.getParams(), field, value);
+    const params = this.getParams();
+    writeField(params, field, value);
+    writeDerived(params, this.byKey, field);
     this.refreshVisibility();
     this.onChange(field);
   }
@@ -294,7 +319,17 @@ export class Form {
         (field.options || []).forEach((option) => {
           const chosen = this.value(field);
           const box = h("input", {type: "checkbox", checked: Array.isArray(chosen) && chosen.some((value) => jsonEqual(value, option.value))});
-          box.addEventListener("change", () => this.write(field, toggleMulti(field, this.value(field), option.value, box.checked)));
+          box.addEventListener("change", async () => {
+            // An option with `ask` is ticked only once the reader has confirmed it; 取消, the default, leaves it unticked.
+            const ask = askBefore(field, this.value(field), option.value, box.checked);
+            if (ask) {
+              box.checked = false;
+              const ok = await confirmDialog({title: optionLabel(option), message: L(ask), okKey: "btn.enable", safe: "cancel"});
+              if (!ok || !box.isConnected) return;
+              box.checked = true;
+            }
+            this.write(field, toggleMulti(field, this.value(field), option.value, box.checked));
+          });
           group.append(h("label", {class: "check"}, box, h("span", {text: optionLabel(option)})));
         });
         add(h("div", {class: "field-label", id: `${id}-label`, text: label, title: field.key}), h("div", {class: "field-control", attrs: {role: "group", "aria-labelledby": `${id}-label`}}, group), help);
