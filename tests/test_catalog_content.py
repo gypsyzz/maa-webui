@@ -499,10 +499,12 @@ class MinigameTests(unittest.TestCase):
                 self.assertTrue(value)
                 self.assertNotIn("PixelPaint", value)
                 self.assertLessEqual(set(entry), ENTRY_KEYS, "unknown entry keys")
-                for required in ("value", "label", "tip", "category", "build", "spends_currency", "fields"):
+                for required in ("value", "label", "category", "build", "spends_currency", "fields"):
                     self.assertIn(required, entry)
                 self.assertTrue(is_i18n(entry["label"]))
-                self.assertTrue(is_i18n(entry["tip"]))
+                # A tip is the GUI's own text where it has one; an entry may go without (自动肉鸽), and then shows no box.
+                if "tip" in entry:
+                    self.assertTrue(is_i18n(entry["tip"]))
                 self.assertIn(entry["category"], CATEGORIES)
                 self.assertNotEqual(entry["category"], "current_event", "current_event entries come from the activity file")
                 self.assertIn(entry["build"], BUILDS)
@@ -586,14 +588,8 @@ class MinigameTests(unittest.TestCase):
         self.assertEqual((rogue["category"], rogue["label"]), ("modes", load(TASKS_DIR / "Roguelike.json")["label"]))
         # 常驻活动 of 牛杂 keeps what is left.
         self.assertEqual([entry["value"] for entry in self.doc["entries"] if entry["category"] == "permanent"], ["MiniGame@SecretFront"])
-        # Its tip: it plays until stopped, its limits rarely end it within a day, and what a timer does (DESIGN 10).
-        words = {
-            "zh": ("停止", "满级后自动停止", "储备源石锭达到上限时停止", "开始探索 N 次后停止任务", "一天之内", "强制定时启动", "跳过"),
-            "en": ("Stop", "Stop when max level is achieved", "Stops when invested ingots reach limit", "Stops after starting N times", "within a day", "Force scheduled start", "skipped"),
-        }
-        for lang in ("zh", "en"):
-            for word in words[lang]:
-                self.assertIn(word, rogue["tip"][lang])
+        # It has no tip, so the page shows no box above its options.
+        self.assertNotIn("tip", rogue)
         copilot = {field["key"]: field for field in by_value["Copilot"]["fields"]}
         self.assertEqual(list(copilot), ["loop_times", "use_sanity_potion", "formation", "formation_index", "support_unit_usage", "support_unit_name", "add_trust", "ignore_requirements", "user_additional"])
         self.assertEqual((copilot["user_additional"]["kind"], copilot["support_unit_name"].get("options_from")), ("oper_skills", "operators"))

@@ -205,8 +205,9 @@ export class NiuzaView {
     if (entry.expire) meta.push(t("niuza.until", {time: formatTime(entry.expire)}));
     if (entry.minimum_required) meta.push(t("niuza.minimum", {version: entry.minimum_required}));
     if (meta.length) this.detail.append(h("p", {class: "muted niuza-meta", text: meta.join(" · ")}));
+    // An entry without a tip has no box.
     const tip = L(entry.tip);
-    this.detail.append(h("div", {class: "tip", text: tip || t("niuza.no_tip")}));
+    if (tip) this.detail.append(h("div", {class: "tip", text: tip}));
 
     let allFields = entry.fields || [];
     if (entry.build === "task") allFields = (taskSchema(entry.task_type) || {}).fields || [];

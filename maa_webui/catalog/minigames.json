@@ -714,10 +714,6 @@
         "zh": "自动肉鸽",
         "en": "Auto I.S."
       },
-      "tip": {
-        "zh": "开始后会一直玩下去，直到点「停止」。设置中的上限（满级后自动停止、储备源石锭达到上限时停止、开始探索 N 次后停止任务等）一天之内通常达不到。\n\n定时执行只运行一键长草的任务列表（其中勾选的自动肉鸽任务随列表运行），从不启动这里的运行。这里运行时到了定时：勾选了「强制定时启动」，定时会停止它并运行任务列表，之后不会再继续这次运行；没有勾选，这次定时跳过，它继续运行。任务列表当天没有要运行的任务时，定时什么也不做。",
-        "en": "Once started it keeps playing until you press Stop. Its own limits in the settings (Stop when max level is achieved, Stops when invested ingots reach limit, Stops after starting N times and the like) are rarely reached within a day.\n\nTimers only run the Farming list (an Auto I.S. task ticked there runs with it); they never start this run. When a timer comes due while this runs: with Force scheduled start ticked, the timer stops it and runs the list, and this run is not resumed afterwards; unticked, that timed start is skipped and this keeps playing. When nothing in the list is to run that day, the timer does nothing."
-      },
       "category": "modes",
       "build": "task",
       "task_type": "Roguelike",
