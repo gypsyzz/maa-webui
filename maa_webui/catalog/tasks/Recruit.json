@@ -150,14 +150,14 @@
     },
     {
       "key": "recruitment_time.3",
-      "kind": "int",
+      "kind": "duration",
       "label": {
-        "zh": "3 星招募时限（分钟）",
-        "en": "3★ recruitment time (minutes)"
+        "zh": "3 星招募时限",
+        "en": "3★ recruitment time"
       },
       "help": {
-        "zh": "希望设置的招募时限，单位为分钟，60–540，默认 540（09:00:00）。",
-        "en": "Desired recruitment time in minutes, 60–540; default 540 (09:00:00)."
+        "zh": "1:00–9:00，以 10 分钟为单位。",
+        "en": "1:00–9:00, in steps of 10 minutes."
       },
       "tab": "general",
       "default": 540,
@@ -168,14 +168,14 @@
     },
     {
       "key": "recruitment_time.4",
-      "kind": "int",
+      "kind": "duration",
       "label": {
-        "zh": "4 星招募时限（分钟）",
-        "en": "4★ recruitment time (minutes)"
+        "zh": "4 星招募时限",
+        "en": "4★ recruitment time"
       },
       "help": {
-        "zh": "希望设置的招募时限，单位为分钟，60–540，默认 540（09:00:00）。",
-        "en": "Desired recruitment time in minutes, 60–540; default 540 (09:00:00)."
+        "zh": "1:00–9:00，以 10 分钟为单位。",
+        "en": "1:00–9:00, in steps of 10 minutes."
       },
       "tab": "general",
       "default": 540,
@@ -626,14 +626,14 @@
     },
     {
       "key": "recruitment_time.5",
-      "kind": "int",
+      "kind": "duration",
       "label": {
-        "zh": "5 星招募时限（分钟）",
-        "en": "5★ recruitment time (minutes)"
+        "zh": "5 星招募时限",
+        "en": "5★ recruitment time"
       },
       "help": {
-        "zh": "希望设置的招募时限，单位为分钟，60–540，默认 540（09:00:00）。",
-        "en": "Desired recruitment time in minutes, 60–540; default 540 (09:00:00)."
+        "zh": "1:00–9:00，以 10 分钟为单位。",
+        "en": "1:00–9:00, in steps of 10 minutes."
       },
       "tab": "advanced",
       "default": 540,
@@ -644,14 +644,14 @@
     },
     {
       "key": "recruitment_time.6",
-      "kind": "int",
+      "kind": "duration",
       "label": {
-        "zh": "6 星招募时限（分钟）",
-        "en": "6★ recruitment time (minutes)"
+        "zh": "6 星招募时限",
+        "en": "6★ recruitment time"
       },
       "help": {
-        "zh": "希望设置的招募时限，单位为分钟，60–540，默认 540（09:00:00）。",
-        "en": "Desired recruitment time in minutes, 60–540; default 540 (09:00:00)."
+        "zh": "1:00–9:00，以 10 分钟为单位。",
+        "en": "1:00–9:00, in steps of 10 minutes."
       },
       "tab": "advanced",
       "default": 540,

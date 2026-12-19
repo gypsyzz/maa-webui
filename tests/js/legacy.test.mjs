@@ -9,7 +9,7 @@ import test from "node:test";
 import {DROP_MAX, dropsValue, keptText, readDrops} from "../../maa_webui/static/js/drops.js";
 import {initI18n} from "../../maa_webui/static/js/i18n.js";
 import {canAdd, newItem, readItems, sameClass, setExtra, skillChoices} from "../../maa_webui/static/js/operlist.js";
-import {plainInline, plainLines, readOnlyRows} from "../../maa_webui/static/js/readonly.js";
+import {plainInline, plainLines, readOnlyRows, valueLines} from "../../maa_webui/static/js/readonly.js";
 import {enumIndex, parseFieldText} from "../../maa_webui/static/js/schema.js";
 import {settingsTabs} from "../../maa_webui/static/js/weekdays.js";
 
@@ -85,6 +85,9 @@ test("plain text, never JSON: lists one item per line, objects key: value", () =
   assert.deepEqual(plainLines(null), []);
   assert.equal(plainInline([{filename: "/p/a.json", is_raid: true}]), "(filename: /p/a.json; is_raid: true)");
   assert.equal(plainLines(Array.from({length: 100}, (_, index) => index)).length, 61);
+  // Minutes read as hours:minutes; a stored value that is no such number as it is.
+  assert.deepEqual(valueLines({key: "t", kind: "duration"}, 460), ["7:40"]);
+  assert.deepEqual(valueLines({key: "t", kind: "duration"}, "soon"), ["soon"]);
   assert.ok(plainLines("x".repeat(1000))[0].length <= 300);
 });
 

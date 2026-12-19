@@ -42,7 +42,7 @@ QUEUE_TASK_TYPES = (*TASK_TYPES, "StockCraft")
 NOT_ADDABLE = {"SingleStep", "VideoRecognition", "Copilot", "SSSCopilot", "ParadoxCopilot", "Custom"}
 CLIENT_TYPES = ("Official", "Bilibili", "txwy", "YoStarEN", "YoStarJP", "YoStarKR")
 # No `json`: no form shows raw JSON (DESIGN 6.1).
-KINDS = {"bool", "int", "float", "string", "text", "enum", "multi", "ordered_multi", "list", "int_list", "oper_plans", "oper_skills", "oper_support", "drops", "readonly"}
+KINDS = {"bool", "int", "float", "duration", "string", "text", "enum", "multi", "ordered_multi", "list", "int_list", "oper_plans", "oper_skills", "oper_support", "drops", "readonly"}
 OPERATOR_KINDS = {"oper_plans", "oper_skills", "oper_support"}
 OPTION_KINDS = {"enum", "multi", "ordered_multi"}
 SUGGESTION_KINDS = {"string", "list"}
@@ -96,6 +96,8 @@ def fits_kind(field: dict[str, Any], value: Any) -> str | None:
         return None if is_int(value) else "expected an integer"
     if kind == "float":
         return None if json_type(value) == "number" else "expected a number"
+    if kind == "duration":
+        return None if is_int(value) and value >= 0 else "expected minutes, a whole number from 0"
     if kind in ("string", "text"):
         return None if isinstance(value, str) else "expected a string"
     if kind == "enum":
@@ -195,10 +197,17 @@ def check_fields(fields: Any, where: str) -> list[str]:
             problems.append(f"{at}: kind drops and options_from items go together")
         for number_key in ("min", "max", "step"):
             if number_key in field:
-                if kind not in ("int", "float"):
-                    problems.append(f"{at}: {number_key} only applies to int and float")
+                if kind not in ("int", "float", "duration"):
+                    problems.append(f"{at}: {number_key} only applies to int, float and duration")
                 elif json_type(field[number_key]) != "number":
                     problems.append(f"{at}: {number_key} must be a number")
+                elif kind == "duration" and (not is_int(field[number_key]) or field[number_key] < (1 if number_key == "step" else 0)):
+                    problems.append(f"{at}: {number_key} of a duration is whole minutes")
+        if kind == "duration" and is_int(field.get("step")) and field["step"] > 0:
+            # What the form can store: `min` and `max` (a time outside them becomes one of the two) and the default are times the step allows.
+            for number_key in ("min", "max", "default"):
+                if is_int(field.get(number_key)) and field[number_key] % field["step"]:
+                    problems.append(f"{at}: {number_key} is not a multiple of step")
         options = field.get("options")
         if kind in OPTION_KINDS and (not isinstance(options, list) or not options):
             problems.append(f"{at}: kind {kind} needs non-empty options")
@@ -362,6 +371,18 @@ class TaskSchemaTests(unittest.TestCase):
         self.assertEqual([opt["value"] for opt in fields["confirm"]["options"]], [3, 4, 5, 6])
         self.assertEqual((fields["select"]["from"], [opt["value"] for opt in fields["select"]["options"]]), ("confirm", [4, 5, 6]))
         self.assertEqual([opt["value"] for opt in fields["confirm"]["options"] if "ask" in opt], [6], "only 6★ asks first")
+
+    def test_recruit_times_are_hours_and_minutes(self) -> None:
+        # The GUI's hour and minute boxes (RecruitTaskUserControlModel.ChooseLevel3Time): 1:00 to 9:00 in steps of 10 minutes,
+        # stored in minutes as MaaCore takes them.
+        fields = {field["key"]: field for field in self.schemas["Recruit"]["fields"]}
+        for star in "3456":
+            with self.subTest(star=star):
+                field = fields[f"recruitment_time.{star}"]
+                self.assertEqual((field["kind"], field["default"], field["min"], field["max"], field["step"], field.get("omit", "never")), ("duration", 540, 60, 540, 10, "never"))
+                self.assertNotIn("分钟）", field["label"]["zh"])
+                self.assertNotIn("minutes", field["label"]["en"])
+                self.assertEqual(self.schemas["Recruit"]["defaults"]["recruitment_time"][star], 540)
 
     def test_no_deprecated_fields(self) -> None:
         problems = [problem for name, schema in self.schemas.items() for problem in deprecated_labels(schema.get("fields", []), name)]

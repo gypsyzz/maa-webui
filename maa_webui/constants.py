@@ -56,7 +56,7 @@ DEFAULT_QUEUE: tuple[tuple[str, bool], ...] = (
 )
 
 # No kind shows raw JSON (DESIGN 6.1): a value the form cannot express is shown as plain text and kept as it is.
-FIELD_KINDS: tuple[str, ...] = ("bool", "int", "float", "string", "text", "enum", "multi", "ordered_multi", "list", "int_list", "oper_plans", "oper_skills", "oper_support", "drops", "readonly")
+FIELD_KINDS: tuple[str, ...] = ("bool", "int", "float", "duration", "string", "text", "enum", "multi", "ordered_multi", "list", "int_list", "oper_plans", "oper_skills", "oper_support", "drops", "readonly")
 OPTION_KINDS: tuple[str, ...] = ("enum", "multi", "ordered_multi")
 # Kinds of a list of operators, each with the operator source (DESIGN 6.5, 6.6).
 OPERATOR_KINDS: tuple[str, ...] = ("oper_plans", "oper_skills", "oper_support")

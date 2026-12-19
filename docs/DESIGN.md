@@ -196,7 +196,7 @@ Field:
 | `omit` | no | when to drop the key on save: `never` (default), `empty` (empty string, empty list, `null`), `default` (equal to `default`). The renderer drops the same keys from stored params (section 5) |
 | `options` | for `enum`, `multi`, `ordered_multi` | `[{"value": …, "label": {"zh": …, "en": …}, "ask"?: {"zh": …, "en": …}}]`; on `string` / `list` kinds they are suggestions. An `enum` option's `value` may be `null`: with `omit: empty` it is the choice that leaves the key out (自动肉鸽's 默认（按策略）, MaaCore's own default by mode). `ask`, on a `multi` option only: ticking it opens a confirmation with this text and the option's label as title, 开启 / 取消 (Enable / Cancel), 取消 the prominent button with the focus, so Enter and Escape cancel; cancelling leaves it unticked. Unticking, a task loaded with it ticked and the other options ask nothing |
 | `options_from` | no | name of a dynamic option source (`GET /api/options/<name>`), suggestions for `string` / `list` kinds. Defined sources: `stages` (6.4), which also adds a checkbox and a note under a `string` field; `operators` (6.5), which the operator kinds (`oper_plans`, `oper_skills`, `oper_support`) need, and which on a `string` field gives the operator search of 6.6 for one operator (the Chinese name is stored: 指定助战干员); `items` (6.7), which goes with `drops` and no other kind |
-| `min`, `max`, `step` | no | for `int` / `float` |
+| `min`, `max`, `step` | no | for `int` / `float`; for `duration` in minutes |
 | `placeholder` | no | `{"zh": …, "en": …}` |
 | `show_if` | no | condition on other fields of the same task |
 | `beside` | no | for `int` / `float`: the key of a `bool` field before it in the same tab. The number stands in that tick box's row, its help and error under the row (库存合成's targets) |
@@ -209,6 +209,7 @@ Kinds:
 | `bool` | checkbox | `true` / `false` |
 | `int` | number input | integer |
 | `float` | number input | number |
+| `duration` | an hour box and a minute box, each with an up and a down arrow, as the GUI's boxes for 招募时限. The arrows, and the arrow keys in a box, go one hour or one `step` of minutes up or down and roll over at the ends as in the GUI (`RecruitTaskUserControlModel.ChooseLevel3Time`): below `min` to `max`, above `max` to `min`. A typed time goes down to a multiple of `step`, minutes from 60 carry into the hours, and outside the limits it is clipped to the nearer one (9 typed over the 8 of 8:30 is 9:00). So what is stored is always a time the field allows and the control has no error: a box left empty or holding no number shows the stored time again once it is left. A whole time typed or pasted into one box (`7:40`, also with the colon of a Chinese keyboard, `7：40`) counts for both. 自动公招's 招募时限: 1:00 to 9:00 in steps of 10 minutes | integer, the minutes |
 | `string` | one-line input, datalist when it has options (the stage field: a list of its own, 6.4) | string |
 | `text` | multi-line input | string |
 | `enum` | select | the chosen option `value` (string, number or boolean) |

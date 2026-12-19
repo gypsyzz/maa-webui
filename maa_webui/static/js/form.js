@@ -2,7 +2,7 @@
 // schema.writeField, which applies `omit`) and never touches other keys of the params object. `show_if` is
 // re-evaluated after every change. Labels follow the current language (L falls back to the other one, then the key).
 
-import {append, h, icon, nextId} from "./dom.js";
+import {append, h, icon, iconButton, nextId} from "./dom.js";
 import {makeSortable, moveItem} from "./drag.js";
 import {dropsControl} from "./dropsfield.js";
 import {L, formatTime, lang, t, weekdayName} from "./i18n.js";
@@ -11,7 +11,7 @@ import {operPlansControl} from "./operfield.js";
 import {operListControl, operatorSuggest} from "./operlistfield.js";
 import {jsonEqual} from "./paths.js";
 import {plainInline, plainLines} from "./readonly.js";
-import {askBefore, enumIndex, fieldMap, fieldValue, fieldVisible, formatFieldText, orderedRows, orderedValue, parseFieldText, toggleMulti, writeDerived, writeField} from "./schema.js";
+import {askBefore, clipDuration, durationParts, enumIndex, fieldMap, fieldValue, fieldVisible, formatFieldText, orderedRows, orderedValue, parseFieldText, readDuration, rollDuration, toggleMulti, writeDerived, writeField} from "./schema.js";
 import {dropParts, dropStock, stageNote, visibleStages} from "./stages.js";
 import {config, infoDoc, infoEvents, optionEvents, optionsDoc, optionsFrom} from "./store.js";
 import {suggestList} from "./suggest.js";
@@ -206,7 +206,7 @@ export class Form {
   }
 
   // Show the stored value of `key` again after something else changed it (the next base plan, DESIGN 9.6), without
-  // rebuilding the form, so another field being typed in keeps its text and focus. Number fields only; false otherwise.
+  // rebuilding the form, so another field being typed in keeps its text and focus. Number and duration fields only; false otherwise.
   refreshField(key) {
     const sync = this.syncs.get(key);
     if (!sync) return false;
@@ -247,6 +247,56 @@ export class Form {
           this.write(field, field.options[Number(select.value)].value);
         });
         add(this.labelFor(id, label, field), h("div", {class: "field-control"}, select), help);
+        return row;
+      }
+      case "duration": {
+        // Hours and minutes in two boxes that roll as the GUI's do (DESIGN 6.1): the arrows beside a box, and the arrow
+        // keys in it, go one hour or one `step` of minutes up or down and roll over at the ends; a typed time outside
+        // the limits is clipped to them. What is stored is always a time the field allows, so there is no error to show.
+        const stored = () => {
+          const value = this.value(field);
+          return Number.isSafeInteger(value) && value >= 0 ? value : null;
+        };
+        const box = (boxId, labelKey) => h("input", {type: "text", id: boxId, class: "input input-spin", inputMode: "numeric", autocomplete: "off", spellcheck: false, maxLength: 9, i18nLabel: labelKey});
+        const hours = box(id, "form.hours");
+        const minutes = box(nextId(this.idPrefix), "form.minutes");
+        const show = () => {
+          [hours.value, minutes.value] = durationParts(stored());
+        };
+        const set = (value) => {
+          if (value !== null && value !== stored()) this.write(field, value);
+        };
+        const step = (delta) => {
+          set(rollDuration(field, (stored() ?? clipDuration(field, typeof field.default === "number" ? field.default : 0)) + delta));
+          show();
+        };
+        const part = (input, delta, upKey, downKey) => {
+          // Typing stores every time the boxes spell, without touching their text; leaving a box shows the time as stored.
+          input.addEventListener("input", () => set(readDuration(field, hours.value, minutes.value)));
+          input.addEventListener("change", show);
+          input.addEventListener("keydown", (event) => {
+            if (event.key !== "ArrowUp" && event.key !== "ArrowDown") return;
+            event.preventDefault();
+            step(event.key === "ArrowUp" ? delta : -delta);
+          });
+          return h("span", {class: "duration-part"}, input, iconButton("up", upKey, () => step(delta)), iconButton("down", downKey, () => step(-delta)));
+        };
+        show();
+        this.syncs.set(field.key, () => {
+          // A time being typed that is not one yet stays.
+          if ((document.activeElement === hours || document.activeElement === minutes) && readDuration(field, hours.value, minutes.value) === null) return;
+          show();
+        });
+        const labelEl = this.labelFor(id, label, field);
+        labelEl.id = `${id}-label`;
+        const control = h(
+          "div",
+          {class: "field-control duration", attrs: {role: "group", "aria-labelledby": labelEl.id}},
+          part(hours, 60, "form.hours_up", "form.hours_down"),
+          h("span", {class: "duration-colon", text: ":", attrs: {"aria-hidden": "true"}}),
+          part(minutes, typeof field.step === "number" && field.step > 0 ? field.step : 1, "form.minutes_up", "form.minutes_down"),
+        );
+        add(labelEl, control, help);
         return row;
       }
       case "int":

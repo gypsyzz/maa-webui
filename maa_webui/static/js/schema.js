@@ -73,6 +73,55 @@ export function applyFormValues(params, fields, values) {
 }
 
 const INT_RE = /^[-+]?\d+$/;
+const DIGITS_RE = /^\d{1,4}$/;
+// A whole time in one box, with the colon of either keyboard: `7:40`, `7：40`.
+const WHOLE_TIME_RE = /^(\d{1,4})\s*[:：]\s*(\d{1,4})$/;
+
+// `duration` (DESIGN 6.1): minutes, shown as hours and minutes. The texts of the two boxes, `540` -> `["9", "00"]`;
+// empty for a stored value that is no whole number of minutes from 0.
+export function durationParts(minutes) {
+  if (!Number.isSafeInteger(minutes) || minutes < 0) return ["", ""];
+  return [String(Math.floor(minutes / 60)), String(minutes % 60).padStart(2, "0")];
+}
+
+// Minutes as one text (`540` -> `9:00`); a value that is no such number is written as it is.
+export function formatDuration(minutes) {
+  const [hours, rest] = durationParts(minutes);
+  if (hours) return `${hours}:${rest}`;
+  return minutes === null || minutes === undefined ? "" : typeof minutes === "string" ? minutes : JSON.stringify(minutes);
+}
+
+// A time the field allows, from any number of minutes (`min`, `max` and `step` are in minutes too), so a duration has
+// no error to show. Between `min` and `max` it goes down to a multiple of `step`. Outside them, `roll` says which way:
+// an arrow rolls over, as in the GUI (RecruitTaskUserControlModel.ChooseLevel3Time: below `min` to `max`, above `max`
+// to `min`); a typed time is clipped to the nearer of the two, so 9 typed over the 8 of 8:30 is 9:00 and not 1:00.
+function allowedDuration(field, minutes, roll) {
+  const step = typeof field.step === "number" && field.step > 0 ? field.step : 1;
+  const min = typeof field.min === "number" ? field.min : 0;
+  const max = typeof field.max === "number" ? field.max : null;
+  if (minutes < min) return roll && max !== null ? max : min;
+  if (max !== null && minutes > max) return roll ? min : max;
+  return Math.max(min, Math.floor(minutes / step) * step);
+}
+
+export function rollDuration(field, minutes) {
+  return allowedDuration(field, minutes, true);
+}
+
+export function clipDuration(field, minutes) {
+  return allowedDuration(field, minutes, false);
+}
+
+// The texts of the two boxes as minutes, clipped; null while they are no time (a box empty or not a number). Minutes
+// from 60 carry into the hours, as in the GUI. A whole time typed or pasted into one box counts for both.
+export function readDuration(field, hoursText, minutesText) {
+  const hours = String(hoursText ?? "").trim();
+  const minutes = String(minutesText ?? "").trim();
+  const whole = WHOLE_TIME_RE.exec(hours) || WHOLE_TIME_RE.exec(minutes);
+  if (whole) return clipDuration(field, Number(whole[1]) * 60 + Number(whole[2]));
+  if (!DIGITS_RE.test(hours) || !DIGITS_RE.test(minutes)) return null;
+  return clipDuration(field, Number(hours) * 60 + Number(minutes));
+}
 
 function rangeError(field, number) {
   if (typeof field.min === "number" && number < field.min) return {ok: false, error: "form.err_min", vars: {min: field.min}};

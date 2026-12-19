@@ -4,7 +4,7 @@
 
 import {L, t} from "./i18n.js";
 import {getPath, hasPath, isObject} from "./paths.js";
-import {fieldMap, fieldVisible, isOmitted} from "./schema.js";
+import {fieldMap, fieldVisible, formatDuration, isOmitted} from "./schema.js";
 
 const LINE_MAX = 300;
 const LINES_MAX = 60;
@@ -67,6 +67,8 @@ export function valueLines(field, value) {
       return Array.isArray(value) ? value.map((item) => cut(operatorLine(item, "skill"))) : plainLines(value);
     case "oper_support":
       return Array.isArray(value) ? value.map((item) => cut(operatorLine(item, "use_support"))) : plainLines(value);
+    case "duration":
+      return Number.isSafeInteger(value) && value >= 0 ? [formatDuration(value)] : plainLines(value);
     case "drops":
       return isObject(value) ? Object.entries(value).map(([item, count]) => `${item} × ${plainInline(count, true)}`) : plainLines(value);
     default:

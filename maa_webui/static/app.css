@@ -709,6 +709,26 @@ textarea.input {
   max-width: 160px;
 }
 
+/* A duration (DESIGN 6.1): an hour box and a minute box, each with its two arrows. */
+.duration {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 6px;
+}
+
+.duration-part {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+}
+
+.input-spin {
+  width: 52px;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+}
+
 .timer-time {
   display: inline-flex;
   align-items: center;

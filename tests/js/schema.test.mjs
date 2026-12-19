@@ -9,13 +9,16 @@ import test from "node:test";
 import {
   applyFormValues,
   askBefore,
+  clipDuration,
   conditionTrue,
   configPatch,
   derivedValue,
+  durationParts,
   enumIndex,
   fieldMap,
   fieldValue,
   fieldVisible,
+  formatDuration,
   formatFieldText,
   formValues,
   isOmitted,
@@ -23,6 +26,8 @@ import {
   orderedRows,
   orderedValue,
   parseFieldText,
+  readDuration,
+  rollDuration,
   toggleMulti,
   writeDerived,
   writeField,
@@ -192,6 +197,37 @@ test("parseFieldText: int, float, list, int_list, with ranges; no kind parses JS
   // The `json` kind is gone (DESIGN 6.1): a field that still names it is text, never parsed.
   assert.deepEqual(parseFieldText({key: "j", kind: "json", default: null}, '{"30011": 10}'), {ok: true, value: '{"30011": 10}'});
   assert.deepEqual(parseFieldText({key: "s", kind: "string", default: ""}, " keep spaces "), {ok: true, value: " keep spaces "});
+});
+
+test("duration: two boxes of hours and minutes, stored as minutes; arrows roll over as in the GUI, a typed time is clipped", () => {
+  const field = {key: "recruitment_time.3", kind: "duration", default: 540, min: 60, max: 540, step: 10};
+  // Between min and max: down to a multiple of step. Outside: an arrow rolls over to the other end (the GUI's rule), a typed time is clipped.
+  for (const [minutes, rolled, clipped] of [[60, 60, 60], [540, 540, 540], [460, 460, 460], [465, 460, 460], [69, 60, 60], [539, 530, 530], [59, 540, 60], [50, 540, 60], [0, 540, 60], [-10, 540, 60], [541, 60, 540], [550, 60, 540], [600, 60, 540], [6000, 60, 540]]) {
+    assert.deepEqual([rollDuration(field, minutes), clipDuration(field, minutes)], [rolled, clipped], String(minutes));
+  }
+  // What the arrows do: one hour or one step from the stored time, through the same rule.
+  const arrow = (from, delta) => durationParts(rollDuration(field, from + delta)).join(":");
+  assert.deepEqual([arrow(480, 60), arrow(540, 60), arrow(510, 60), arrow(60, -60), arrow(90, -60), arrow(120, -60)], ["9:00", "1:00", "1:00", "9:00", "9:00", "1:00"], "hours");
+  assert.deepEqual([arrow(110, 10), arrow(530, 10), arrow(540, 10), arrow(120, -10), arrow(60, -10)], ["2:00", "9:00", "1:00", "1:50", "9:00"], "minutes carry into the hours");
+  // Typing: every time the two boxes spell, clipped; minutes from 60 carry; null while a box is no number.
+  for (const [hours, minutes, value] of [["9", "00", 540], ["09", "0", 540], [" 7 ", "40", 460], ["7", "45", 460], ["7", "4", 420], ["1", "60", 120], ["8", "75", 540], ["9", "30", 540], ["12", "00", 540], ["0", "30", 60], ["0", "0", 60]]) {
+    assert.equal(readDuration(field, hours, minutes), value, `${hours}:${minutes}`);
+  }
+  for (const [hours, minutes] of [["", "00"], ["9", ""], ["", ""], ["x", "00"], ["9", "a0"], ["-1", "00"], ["1.5", "00"], ["9", "0.5"], ["12345", "00"], [null, undefined]]) {
+    assert.equal(readDuration(field, hours, minutes), null, `${hours}:${minutes}`);
+  }
+  // A whole time in one box, with either colon, counts for both.
+  for (const [hours, minutes, value] of [["7:40", "00", 460], ["7：40", "", 460], ["3 ： 50", "10", 230], ["9", "2:30", 150], ["12：30", "00", 540], ["0:20", "00", 60]]) {
+    assert.equal(readDuration(field, hours, minutes), value, `${hours}|${minutes}`);
+  }
+  // Without limits: from 0, in whole minutes, nothing to roll over to at the top.
+  const free = {key: "d", kind: "duration", default: 0};
+  assert.deepEqual([rollDuration(free, 0), rollDuration(free, 6007), rollDuration(free, -5), clipDuration(free, -5), readDuration(free, "100", "07")], [0, 6007, 0, 0, 6007]);
+  // Stored minutes as the texts of the boxes and as one text; a stored value that is no such number shows empty boxes.
+  assert.deepEqual([0, 5, 60, 65, 540, 6007].map(durationParts), [["0", "00"], ["0", "05"], ["1", "00"], ["1", "05"], ["9", "00"], ["100", "07"]]);
+  assert.deepEqual([null, undefined, "9h", -10, 1.5, true].map(durationParts), Array(6).fill(["", ""]));
+  assert.deepEqual([0, 5, 60, 465, 540].map(formatDuration), ["0:00", "0:05", "1:00", "7:45", "9:00"]);
+  assert.deepEqual([null, undefined, "", "9h", -10, 1.5, true].map(formatDuration), ["", "", "", "9h", "-10", "1.5", "true"]);
 });
 
 test("formatFieldText is the inverse of parseFieldText for well-formed values", () => {
