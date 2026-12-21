@@ -2,7 +2,7 @@
 // Reconnects with backoff and resumes after the last seen `seq`, so nothing is lost or shown twice. A new `boot`
 // (server restarted, seq starts again at 1) clears the log and takes it from the beginning.
 
-import {h, icon, iconButton} from "./dom.js";
+import {h, icon} from "./dom.js";
 import {bindText} from "./i18n.js";
 import {at} from "./prefix.js";
 
@@ -127,10 +127,11 @@ export class LogView {
     this.scroller = h("div", {class: "log-scroll", tabIndex: 0, attrs: {role: "log", "aria-live": "off"}}, this.empty, this.list);
     this.scroller.addEventListener("scroll", () => this.onScroll(), {passive: true});
     this.jump = h("button", {type: "button", class: "log-jump", hidden: true, on: {click: () => this.toBottom()}}, icon("arrowDown", 14), h("span", {i18n: "log.jump"}));
-    this.status = h("span", {class: "log-status", hidden: true});
+    this.status = h("span", {class: "log-status", hidden: true, i18nTitle: "log.reconnecting"});
     bindText(this.status, "log.reconnecting");
     const title = h("h2", {class: "panel-title", i18n: titleKey});
-    const clearButton = iconButton("clear", "log.clear_view", () => this.clearView());
+    // Labelled, like 返回键 of the screenshot panel: an icon alone was not recognised. This page's view only.
+    const clearButton = h("button", {type: "button", class: "btn btn-small log-clear", i18nTitle: "log.clear_view", on: {click: () => this.clearView()}}, icon("clear", 12), h("span", {i18n: "log.clear"}));
     this.el = h("section", {class: ["log-panel", compact && "log-compact"]}, h("div", {class: "panel-head"}, title, this.status, h("span", {class: "spacer"}), clearButton), h("div", {class: "log-body"}, this.scroller, this.jump));
     store.statusListeners.add((connected) => (this.status.hidden = connected));
     store.views.add(this);

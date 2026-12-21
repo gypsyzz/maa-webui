@@ -1647,9 +1647,22 @@ p.field-drops .drop-part {
   background: var(--bg);
 }
 
+/* The head row stays one line: the status gives way (ellipsis, its full text as tooltip), never the title or 清空. */
+.log-panel .panel-title {
+  flex: none;
+}
+
 .log-status {
+  min-width: 0;
+  overflow: hidden;
   font-size: 12px;
   color: var(--warn);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.log-clear {
+  flex: none;
 }
 
 .log-body {
