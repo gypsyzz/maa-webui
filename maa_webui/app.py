@@ -155,6 +155,16 @@ def create_app(settings: Settings | None = None) -> Starlette:
     async def api_stop(request: Request) -> Response:
         return JSONResponse(await controller.runner.stop())
 
+    async def api_pause(request: Request) -> Response:
+        """暂停 / 继续 the running task (DESIGN 9.8): exactly `{"paused": true}` or `{"paused": false}`."""
+        body = await read_json_body(request)
+        for name in body:
+            if name != "paused":
+                raise ValidationError(f"unknown field {name}", name)
+        if not isinstance(body.get("paused"), bool):
+            raise ValidationError("paused must be true or false", "paused")
+        return JSONResponse(controller.runner.pause() if body["paused"] else controller.runner.resume())
+
     async def api_update(request: Request) -> Response:
         body = await read_json_body(request)
         return JSONResponse(await controller.start_update(body.get("target")))
@@ -259,6 +269,7 @@ def create_app(settings: Settings | None = None) -> Starlette:
         Route("/api/queue/import", api_queue_import, methods=["POST"]),
         Route("/api/run", api_run, methods=["POST"]),
         Route("/api/stop", api_stop, methods=["POST"]),
+        Route("/api/pause", api_pause, methods=["POST"]),
         Route("/api/niuza", api_niuza, methods=["GET"]),
         Route("/api/niuza/refresh", api_niuza_refresh, methods=["POST"]),
         Route("/api/copilot/load", api_copilot_load, methods=["POST"]),

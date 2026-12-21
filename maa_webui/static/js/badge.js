@@ -26,12 +26,14 @@ export function initBadge(el) {
 
   const render = () => {
     const run = runState.run;
-    el.dataset.state = run.state;
-    state.textContent = t(`state.${run.state}`);
+    // A paused run is still `running` on the server (DESIGN 9.8); the badge says 已暂停.
+    const shown = run.paused === true ? "paused" : run.state;
+    el.dataset.state = shown;
+    state.textContent = t(`state.${shown}`);
     const idle = run.state === "idle";
     time.textContent = idle ? "" : elapsed(run.started_at);
     time.hidden = idle;
-    const lines = [t(`state.${run.state}`)];
+    const lines = [t(`state.${shown}`)];
     if (idle && run.ended_at && run.exit_code !== null && run.exit_code !== undefined) lines.push(t("badge.last_exit", {code: run.exit_code}));
     if (runState.nextTimer) lines.push(t("badge.next_timer", {time: new Date(runState.nextTimer).toLocaleString([], {hour12: false})}));
     el.title = lines.join("\n");

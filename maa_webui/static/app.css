@@ -404,7 +404,8 @@ a.instance-name:hover {
   box-shadow: 0 0 0 3px var(--success-soft);
 }
 
-.run-badge[data-state="stopping"] .dot {
+.run-badge[data-state="stopping"] .dot,
+.run-badge[data-state="paused"] .dot {
   background: var(--warn);
 }
 
@@ -1735,6 +1736,7 @@ p.field-drops .drop-part {
 
 .shot-panel {
   flex: none;
+  container-type: inline-size;
 }
 
 .shot-panel:not(.open) .panel-head {
@@ -1757,11 +1759,6 @@ p.field-drops .drop-part {
 
 .shot-toggle[aria-expanded="true"] .icon {
   transform: rotate(90deg);
-}
-
-.shot-time {
-  font-size: 12px;
-  font-variant-numeric: tabular-nums;
 }
 
 .shot-body {
@@ -1842,13 +1839,107 @@ p.field-drops .drop-part {
   }
 }
 
-.shot-hint {
-  margin: 6px 4px 0;
-  font-size: 12px;
+/* The head row: toggle, 暂停 / 继续, the hint in the free width, 返回键, 仅查看, refresh. Its height never changes and it
+   never wraps, so neither does the picture's place: the hint has at most two lines, within the height of the refresh
+   button. */
+.shot-head {
+  gap: 6px;
 }
 
+.shot-toggle {
+  flex: none;
+}
+
+.shot-head > .check {
+  flex: none;
+  white-space: nowrap;
+}
+
+.shot-note {
+  display: flex;
+  align-items: center;
+  flex: 1 1 0;
+  min-width: 0;
+}
+
+.shot-hint {
+  display: -webkit-box;
+  margin: 0;
+  font-size: 12px;
+  line-height: 14px;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
+}
+
+.shot-hint[hidden],
+.shot-panel:not(.open) .shot-hint:not(.error-text) {
+  display: none;
+}
+
+.shot-pause,
+.shot-back {
+  flex: none;
+}
+
+.shot-pause-left {
+  font-variant-numeric: tabular-nums;
+}
+
+.shot-pause[hidden],
+.shot-pause-left[hidden],
 .shot-back[hidden] {
   display: none;
+}
+
+/* A panel of the three columns or of a phone: the pause button shows only its text. */
+@container (max-width: 440px) {
+  .shot-pause > .icon {
+    display: none;
+  }
+}
+
+/* Short of room, when the row would overflow or a hint would be cut (shot.js, fit), in this order: less space around
+   and inside the controls, less still, then the title's text is hidden whole, never cut (it stays the toggle's name).
+   Only then is a hint cut to two lines. 返回键 keeps its ◁ and its text. */
+.shot-head.tight {
+  gap: 4px;
+  padding-left: 8px;
+  padding-right: 8px;
+}
+
+.shot-head.tight .shot-toggle {
+  gap: 4px;
+  padding: 2px;
+}
+
+.shot-head.tight > .check,
+.shot-head.tight .shot-pause,
+.shot-head.tight .shot-back {
+  gap: 4px;
+}
+
+.shot-head.tight .shot-pause,
+.shot-head.tight .shot-back {
+  padding-left: 6px;
+  padding-right: 6px;
+}
+
+.shot-head.tighter {
+  gap: 3px;
+  padding-left: 6px;
+  padding-right: 6px;
+}
+
+.shot-head.no-title .shot-toggle .panel-title {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
 }
 
 /* 牛杂 ------------------------------------------------------------------------------------------------------------- */

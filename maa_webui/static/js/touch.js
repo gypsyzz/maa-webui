@@ -1,5 +1,5 @@
 // Touch input on the screenshot (DESIGN 9.3): where a pointer lands on the picture, what a gesture sends, and when
-// nothing may be sent. No DOM here; tests/js/touch.test.mjs runs it under node.
+// nothing may be sent; and the panel's 暂停 / 继续 button (9.8). No DOM here; tests/js/touch.test.mjs runs it under node.
 
 export const MOVE_SLOP_PX = 8; // displayed pixels a press may move and still be a tap or a long press
 export const LONG_PRESS_MS = 500; // held this long without moving: a long press
@@ -37,14 +37,33 @@ export function gestureAction(start, end, moved, heldMs) {
   return {action: "swipe", x1: start.x, y1: start.y, x2: end.x, y2: end.y, duration_ms: duration};
 }
 
-// A run that uses the device (any kind but an update) blocks touch input.
+// A run that uses the device (any kind but an update) blocks touch input, unless it is paused (DESIGN 9.8).
 export function runBlocks(run) {
-  return Boolean(run && run.state && run.state !== "idle" && run.kind !== "update");
+  return Boolean(run && run.state && run.state !== "idle" && run.kind !== "update" && run.paused !== true);
+}
+
+// The 暂停 / 继续 button shows while a task runs (an update is never paused), paused or not.
+export function pauseShown(run) {
+  return Boolean(run && run.state === "running" && run.kind !== "update");
+}
+
+// When a paused run continues by itself, on the page's own clock `now` (performance.now()): the server counts
+// `resume_in` (seconds) when it builds the run object, so the page never compares its clock with the server's. null when
+// the run is not paused.
+export function resumeDeadline(run, now) {
+  if (!run || run.paused !== true || typeof run.resume_in !== "number" || !Number.isFinite(run.resume_in)) return null;
+  return now + Math.max(0, run.resume_in) * 1000;
+}
+
+// The time left until `deadline` as M:SS, whole seconds rounded up, never below 0:00.
+export function leftText(deadline, now) {
+  const seconds = Math.max(0, Math.ceil((deadline - now) / 1000));
+  return `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")}`;
 }
 
 // Why a pointer action on the picture sends nothing, or null when it may be sent:
 //   "off"        touch input is not allowed by the server (MAA_WEBUI_TOUCH), or 仅查看 is ticked: the picture is only a picture
-//   "running"    a task is running: nothing is sent, a hint says why
+//   "running"    a task is running and not paused: nothing is sent, a hint says why
 //   "stale"      the picture is older than MAX_AGE_MS or the last refresh failed: the click refreshes it instead
 // `needsPicture` false (the back key): an old picture does not matter.
 export function blockReason({enabled, viewOnly, run, pictureAt, failed, now}, needsPicture = true) {

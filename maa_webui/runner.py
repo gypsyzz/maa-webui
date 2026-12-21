@@ -1,4 +1,4 @@
-"""One maa-cli child at a time: process group, merged output, log ring, log files, subscribers, SIGTERM/SIGKILL (DESIGN section 9)."""
+"""One maa-cli child at a time: process group, merged output, log ring, log files, subscribers, SIGTERM/SIGKILL, pause (DESIGN section 9)."""
 
 from __future__ import annotations
 
@@ -12,10 +12,11 @@ import secrets
 import shlex
 import signal
 import sys
+import time
 from collections import deque
 from collections.abc import AsyncIterator, Awaitable, Callable, Sequence
 from dataclasses import asdict, dataclass
-from datetime import datetime
+from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Any, TextIO
 
@@ -73,12 +74,14 @@ class Subscriber:
 
 
 class Runner:
-    def __init__(self, logs_dir: Path, ring_size: int = 5000, stop_timeout: float = 20.0, read_grace: float = 2.0) -> None:
+    def __init__(self, logs_dir: Path, ring_size: int = 5000, stop_timeout: float = 20.0, read_grace: float = 2.0, pause_limit: float = 300.0) -> None:
         self.logs_dir = logs_dir
         # Random id of this server process: `seq` restarts at 1 with every process, so clients compare `boot` first.
         self.boot = secrets.token_hex(8)
         self.stop_timeout = stop_timeout
         self.read_grace = read_grace
+        # How long a pause lasts at most (DESIGN 9.8); then maa continues by itself.
+        self.pause_limit = pause_limit
         self._ring: deque[LogLine] = deque(maxlen=ring_size)
         self._seq = 0
         self._subscribers: set[Subscriber] = set()
@@ -97,6 +100,10 @@ class Runner:
         self.stop_event = asyncio.Event()
         self._kill_task: asyncio.Task[None] | None = None
         self._supervisor: asyncio.Task[None] | None = None
+        # While paused: when the pause ends by itself, on the monotonic clock and as a local time, and the timer that ends it.
+        self._paused_until: float | None = None
+        self._resume_at: datetime | None = None
+        self._resume_timer: asyncio.TimerHandle | None = None
         self._idle = asyncio.Event()
         self._idle.set()
         self.on_finished: list[Callable[[str | None, int | None], Awaitable[None] | None]] = []
@@ -106,6 +113,8 @@ class Runner:
     # State -------------------------------------------------------------------
 
     def run_obj(self) -> dict[str, Any]:
+        # `resume_in` is counted when the object is built, so a page counts down without comparing its clock with the server's.
+        left = None if self._paused_until is None else round(max(0.0, self._paused_until - time.monotonic()), 1)
         return {
             "state": self.state,
             "kind": self.kind,
@@ -113,11 +122,18 @@ class Runner:
             "started_at": iso(self.started_at),
             "ended_at": iso(self.ended_at),
             "exit_code": self.exit_code,
+            "paused": left is not None,
+            "resume_at": iso(self._resume_at),
+            "resume_in": left,
         }
 
     @property
     def idle(self) -> bool:
         return self.state == "idle"
+
+    @property
+    def paused(self) -> bool:
+        return self._paused_until is not None
 
     @property
     def stopped(self) -> bool:
@@ -324,6 +340,9 @@ class Runner:
             if self._kill_task is not None:
                 self._kill_task.cancel()
                 self._kill_task = None
+            if self._end_pause():
+                # Ended while paused (killed from outside): what may be left of its group does not stay frozen.
+                self._signal_group(proc, signal.SIGCONT)
             if returncode is None:
                 self.log("lost track of the maa process", "error")
             elif returncode == 0:
@@ -372,9 +391,13 @@ class Runner:
             os.killpg(proc.pid, signum)
 
     def _begin_stop(self, proc: asyncio.subprocess.Process) -> None:
+        paused = self._end_pause()
         self._set_state("stopping")
-        self.log("stopping: SIGTERM to the maa process group", "warn")
+        self.log("stopping: SIGTERM to the maa process group" + (", then SIGCONT (it was paused)" if paused else ""), "warn")
         self._signal_group(proc, signal.SIGTERM)
+        if paused:
+            # A stopped process acts on SIGTERM only once it continues; sent first, the signal is waiting when it wakes up.
+            self._signal_group(proc, signal.SIGCONT)
         self._kill_task = asyncio.create_task(self._escalate(proc))
 
     async def _escalate(self, proc: asyncio.subprocess.Process) -> None:
@@ -383,6 +406,63 @@ class Runner:
         except TimeoutError:
             self.log(f"maa did not exit within {self.stop_timeout:g} s; sending SIGKILL", "warn")
             self._signal_group(proc, signal.SIGKILL)
+
+    # Pause (DESIGN 9.8) -------------------------------------------------------------
+
+    def _pause_refused(self) -> str | None:
+        if self.state == "idle":
+            return "no task is running"
+        if self.kind == "update":
+            return "an update cannot be paused"
+        if self.state == "stopping":
+            return "the task is being stopped"
+        if self.state != "running" or self._proc is None:
+            return "maa has not started yet"
+        return None
+
+    def pause(self) -> dict[str, Any]:
+        """SIGSTOP to the group of a running maa: maa-cli, MaaCore and their adb children stand still until resume(),
+        a stop or `pause_limit`. Pausing again changes nothing and keeps the deadline. 409 when nothing can be paused."""
+        if self.paused:
+            return self.run_obj()
+        reason = self._pause_refused()
+        if reason is not None:
+            raise ApiError(409, f"cannot pause: {reason}")
+        assert self._proc is not None
+        self._signal_group(self._proc, signal.SIGSTOP)
+        self._paused_until = time.monotonic() + self.pause_limit
+        self._resume_at = now_local() + timedelta(seconds=self.pause_limit)
+        self._resume_timer = asyncio.get_running_loop().call_later(self.pause_limit, self._continue, True)
+        self.log(f"paused (SIGSTOP); maa continues by itself at {self._resume_at:%H:%M:%S} at the latest")
+        self._publish("state", self.run_obj())
+        return self.run_obj()
+
+    def resume(self) -> dict[str, Any]:
+        """SIGCONT to the paused group; a run that is not paused is left as it is."""
+        if self.paused:
+            self._continue(False)
+        return self.run_obj()
+
+    def _continue(self, by_itself: bool) -> None:
+        if not self._end_pause():
+            return
+        if self._proc is not None:
+            self._signal_group(self._proc, signal.SIGCONT)
+        if by_itself:
+            limit = f"{self.pause_limit / 60:g} min" if self.pause_limit >= 60 else f"{self.pause_limit:g} s"
+            self.log(f"continued by itself: a pause lasts at most {limit}", "warn")
+        else:
+            self.log("continued (SIGCONT)")
+        self._publish("state", self.run_obj())
+
+    def _end_pause(self) -> bool:
+        """Forget the pause and cancel its automatic end; whether there was one. Sends no signal."""
+        if self._paused_until is None:
+            return False
+        if self._resume_timer is not None:
+            self._resume_timer.cancel()
+        self._paused_until = self._resume_at = self._resume_timer = None
+        return True
 
     async def stop(self) -> dict[str, Any]:
         if self.state in ("idle", "stopping"):

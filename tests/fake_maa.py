@@ -7,6 +7,7 @@ Each task of a run is MaaCore's task chain of its type, printed as maa-cli 0.7.8
 Environment:
   FAKE_MAA_SLEEP   seconds between lines (default 0.05)
   FAKE_MAA_HOLD    seconds to keep running after the tasks (default 0)
+  FAKE_MAA_TICK    seconds between `tick N` lines while it holds (default: none), to see that it stands still while paused
   FAKE_MAA_MODE    `normal`, `ignore-term` (SIGTERM is ignored, so only SIGKILL ends it) or `fail` (exit code 1)
   FAKE_MAA_RECORD  file to append one JSON line per call to: argv, the MAA_* environment and the rendered files
   FAKE_MAA_CORE_VERSION  MaaCore version printed by `version` (default v0.0.0-fake)
@@ -244,8 +245,15 @@ def main() -> int:
         sys.stdout.flush()
         print("Summary: all tasks done", file=sys.stderr, flush=True)
         deadline = time.monotonic() + hold
+        tick = float(os.environ.get("FAKE_MAA_TICK") or 0)
+        ticks = 0
+        next_tick = time.monotonic() + tick
         while time.monotonic() < deadline:
-            time.sleep(0.05)
+            time.sleep(min(0.05, tick) if tick else 0.05)
+            if tick and time.monotonic() >= next_tick:
+                ticks += 1
+                line("INFO", f"tick {ticks}")
+                next_tick = time.monotonic() + tick
         if mode == "fail":
             line("ERROR", "Some error occurred during running task!")
             return 1

@@ -4,7 +4,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import {LONG_PRESS_MS, MAX_AGE_MS, blockReason, gestureAction, runBlocks, toImagePoint} from "../../maa_webui/static/js/touch.js";
+import {LONG_PRESS_MS, MAX_AGE_MS, blockReason, gestureAction, leftText, pauseShown, resumeDeadline, runBlocks, toImagePoint} from "../../maa_webui/static/js/touch.js";
 
 const picture = {width: 1280, height: 720};
 
@@ -59,4 +59,45 @@ test("rules: 仅查看, server switch, running task, old picture", () => {
   assert.equal(blockReason({...ok, failed: true, run: {state: "running", kind: "task"}}), "running");
   assert.equal(runBlocks(null), false);
   assert.equal(runBlocks({state: "idle", kind: "task"}), false);
+});
+
+test("a paused run does not block clicks (DESIGN 9.8)", () => {
+  const now = 1_000_000;
+  const paused = {state: "running", kind: "queue", paused: true, resume_in: 120};
+  assert.equal(runBlocks(paused), false);
+  assert.equal(runBlocks({...paused, paused: false}), true);
+  const ok = {enabled: true, viewOnly: false, run: paused, pictureAt: now - 2000, failed: false, now};
+  assert.equal(blockReason(ok), null); // taps and swipes as when idle
+  assert.equal(blockReason({...ok, pictureAt: now - MAX_AGE_MS - 1}), "stale"); // never on an old picture
+  assert.equal(blockReason({...ok, viewOnly: true}), "off"); // 仅查看 still wins
+  assert.equal(blockReason({...ok, enabled: false}), "off");
+  assert.equal(blockReason({...ok, run: {...paused, paused: false}}), "running");
+});
+
+test("the pause button: when it shows, and its countdown", () => {
+  for (const kind of ["queue", "task", "niuza"]) {
+    assert.equal(pauseShown({state: "running", kind, paused: false}), true);
+    assert.equal(pauseShown({state: "running", kind, paused: true, resume_in: 3}), true);
+    for (const state of ["idle", "starting", "stopping"]) assert.equal(pauseShown({state, kind, paused: false}), false);
+  }
+  assert.equal(pauseShown({state: "running", kind: "update", paused: false}), false);
+  assert.equal(pauseShown(null), false);
+
+  // The deadline is on the page's own clock: the server's time of day plays no part.
+  assert.equal(resumeDeadline({state: "running", paused: true, resume_in: 272.4, resume_at: "1999-01-01T00:00:00+00:00"}, 5000), 5000 + 272400);
+  assert.equal(resumeDeadline({state: "running", paused: true, resume_in: -1}, 5000), 5000);
+  assert.equal(resumeDeadline({state: "running", paused: false, resume_in: null}, 5000), null);
+  assert.equal(resumeDeadline({state: "running", paused: true, resume_in: null}, 5000), null);
+  assert.equal(resumeDeadline({state: "running", paused: true, resume_in: Number.NaN}, 5000), null);
+  assert.equal(resumeDeadline({state: "running"}, 5000), null);
+  assert.equal(resumeDeadline(null, 5000), null);
+
+  assert.equal(leftText(300_000, 0), "5:00");
+  assert.equal(leftText(272_400, 0), "4:33"); // whole seconds rounded up
+  assert.equal(leftText(272_000, 0), "4:32");
+  assert.equal(leftText(10_000, 1), "0:10");
+  assert.equal(leftText(59_001, 0), "1:00");
+  assert.equal(leftText(500, 0), "0:01");
+  assert.equal(leftText(0, 0), "0:00");
+  assert.equal(leftText(0, 4000), "0:00"); // past the deadline: 0:00 until the server's state event
 });

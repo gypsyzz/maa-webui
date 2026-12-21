@@ -56,7 +56,7 @@ class Controller:
         self.paths = settings.paths
         self.catalog = CatalogLoader(settings.catalog_dir)
         self.resource = ResourceIndex(settings.resource_dirs)
-        self.runner = Runner(self.paths.logs_dir, ring_size=settings.ring_size, stop_timeout=settings.stop_timeout)
+        self.runner = Runner(self.paths.logs_dir, ring_size=settings.ring_size, stop_timeout=settings.stop_timeout, pause_limit=settings.pause_limit)
         # Shared with every other instance that uses the same maa-cli, MaaCore and resource (DESIGN 9.1).
         self.install_lock = InstallLock(settings.resource_dir)
         self.store = Store(self.paths, lambda task_type: self.catalog.get_sync().task_defaults(task_type), lambda: self.catalog.get_sync().shared_entries())
@@ -620,11 +620,12 @@ class Controller:
         return result
 
     async def touch(self, body: dict[str, Any]) -> dict[str, Any]:
-        """POST /api/touch (DESIGN 9.3): a tap, a swipe or the back key, never while a task or the start or stop of the container or Waydroid runs."""
+        """POST /api/touch (DESIGN 9.3): a tap, a swipe or the back key, never while a task (unless it is paused, 9.8) or the
+        start or stop of the container or Waydroid runs."""
         if not self.settings.touch:
             raise ApiError(403, "touch input is off; set MAA_WEBUI_TOUCH=1 in local.env to allow it")
-        if not self.runner.idle and self.runner.kind != "update":
-            raise ApiError(409, "a task is running; touch input is possible again when it has ended")
+        if not self.runner.idle and self.runner.kind != "update" and not self.runner.paused:
+            raise ApiError(409, "a task is running; touch input is possible again when it has ended or is paused")
         if self.container.lock.locked():
             raise ApiError(409, "the device's container is being started or stopped")
         if self.waydroid.lock.locked():

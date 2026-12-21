@@ -147,6 +147,35 @@ class ControllerTouchTest(TempDirMixin, unittest.IsolatedAsyncioTestCase):
         self.assertEqual((ctx.exception.status, ctx.exception.message), (409, "the device's container is being started or stopped"))
         self.assertEqual(sum(1 for call in self.adb_calls() if "input" in call), 1)
 
+    async def test_allowed_while_the_run_is_paused(self) -> None:
+        await self.controller.screenshot()
+        await self.controller.start_task(self.controller.store.tasks[1]["id"])
+        runner = self.controller.runner
+        while not any(line.text == "Connected" for line in runner.lines_after(0)):
+            await asyncio.sleep(0.02)
+        with self.assertRaises(ApiError) as ctx:
+            await self.controller.touch({"action": "tap", "x": 10, "y": 20})
+        self.assertEqual((ctx.exception.status, ctx.exception.message), (409, "a task is running; touch input is possible again when it has ended or is paused"))
+        runner.pause()
+        await self.controller.touch({"action": "tap", "x": 10, "y": 20})
+        await self.controller.touch({"action": "key", "key": "back"})
+        async with self.controller.container.lock:  # the other rules stay
+            with self.assertRaises(ApiError) as ctx:
+                await self.controller.touch({"action": "key", "key": "back"})
+        self.assertEqual(ctx.exception.status, 409)
+        runner.resume()
+        with self.assertRaises(ApiError) as ctx:
+            await self.controller.touch({"action": "tap", "x": 10, "y": 20})
+        self.assertEqual(ctx.exception.status, 409)
+        runner.pause()
+        await runner.stop()  # stopping: not paused any more
+        with self.assertRaises(ApiError) as ctx:
+            await self.controller.touch({"action": "tap", "x": 10, "y": 20})
+        self.assertEqual(ctx.exception.status, 409)
+        await asyncio.wait_for(runner.wait_idle(), 10)
+        inputs = [call for call in self.adb_calls() if "input" in call]
+        self.assertEqual(inputs, [["-s", ADDRESS, "shell", "input", "tap", "10", "20"], ["-s", ADDRESS, "shell", "input", "keyevent", "4"]])
+
     async def test_device_gone(self) -> None:
         await self.controller.screenshot()
         write_json(self.device, {"running": False, "boot_at": None})

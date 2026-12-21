@@ -198,6 +198,49 @@ class ForcedTimerTest(TempDirMixin, unittest.IsolatedAsyncioTestCase):
         self.assertTrue(controller.runner.idle)
 
 
+class PausedRunTimerTest(TempDirMixin, unittest.IsolatedAsyncioTestCase):
+    """A timer that comes due while a run is paused (DESIGN 9.8): no rule of its own, as for any active run."""
+
+    async def asyncSetUp(self) -> None:
+        self.make_tmp()
+        self.controller = Controller(self.make_settings(extra_env={"FAKE_MAA_SLEEP": "0.01", "FAKE_MAA_HOLD": "30", "FAKE_MAA_RECORD": str(self.tmp / "record.jsonl")}))
+        await self.controller.startup()
+        self.addAsyncCleanup(asyncio.wait_for, self.controller.shutdown(), 15)
+
+    async def paused_task(self, force: bool) -> None:
+        items = [{"enabled": True, "time": "07:00"}] + [{"enabled": False, "time": "00:00"}] * 7
+        await self.controller.store.update_config({"timers": {"force": force, "items": items}}, check_rev=False)
+        await self.controller.start_task(self.controller.store.tasks[1]["id"])
+        for _ in range(250):  # let the fake install its SIGTERM handler
+            if any(line.text == "Connected" for line in self.controller.runner.lines_after(0)):
+                break
+            await asyncio.sleep(0.02)
+        self.assertTrue(self.controller.runner.pause()["paused"])
+
+    def texts(self) -> list[str]:
+        return [line.text for line in self.controller.runner.lines_after(0)]
+
+    async def test_forced_timer_stops_the_paused_run_and_starts_the_queue(self) -> None:
+        await self.paused_task(force=True)
+        self.assertTrue(await asyncio.wait_for(self.controller.scheduler.tick(local(7, 0)), 15))
+        run = self.controller.runner.run_obj()
+        self.assertEqual((run["state"], run["kind"], run["paused"]), ("running", "queue", False))
+        texts = self.texts()
+        self.assertIn("timer 07:00: stopping the current run to start the task queue", texts)
+        self.assertIn("stopping: SIGTERM to the maa process group, then SIGCONT (it was paused)", texts)
+        self.assertIn("Interrupted by user!", texts)  # woke up into the SIGTERM, well before the SIGKILL after stop_timeout
+        self.assertNotIn("sending SIGKILL", " ".join(texts))
+        self.assertIn("timer 07:00: closing the game, then starting the task queue", texts)
+
+    async def test_timer_without_force_leaves_the_paused_run_alone(self) -> None:
+        await self.paused_task(force=False)
+        self.assertTrue(await asyncio.wait_for(self.controller.scheduler.tick(local(7, 0)), 15))
+        run = self.controller.runner.run_obj()
+        self.assertEqual((run["state"], run["kind"], run["paused"]), ("running", "task", True))
+        self.assertEqual(self.texts()[-1], "timer 07:00: skipped, a run is active")
+        self.assertEqual(len([record for record in self.records() if "run" in record]), 1)  # no queue run
+
+
 class ForcedStartTest(TempDirMixin, unittest.IsolatedAsyncioTestCase):
     """Timed starts and `timers.force` through the fake maa: the order of the tasks in run.json (DESIGN sections 5 and 10)."""
 

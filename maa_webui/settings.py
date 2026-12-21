@@ -248,6 +248,7 @@ class Settings:
     catalog_dir: Path = PACKAGE_DIR / "catalog"
     # Tunables that are not part of the environment contract; tests shorten them.
     stop_timeout: float = 20.0
+    pause_limit: float = 300.0
     scheduler_interval: float = 20.0
     command_timeout: float = 15.0
     versions_ttl: float = 300.0

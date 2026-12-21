@@ -3,6 +3,7 @@ from __future__ import annotations
 import asyncio
 import json
 import os
+import signal
 import time
 import unittest
 from pathlib import Path
@@ -12,6 +13,7 @@ from support import TempDirMixin, make_fake_maa
 from maa_webui import render
 from maa_webui.runner import Busy, Runner, event_stream, parse_level, strip_ansi
 from maa_webui.settings import Paths
+from maa_webui.util import ApiError
 
 
 class ParsingTest(unittest.TestCase):
@@ -159,6 +161,138 @@ class RunnerTest(TempDirMixin, unittest.IsolatedAsyncioTestCase):
         await asyncio.wait_for(self.runner.shutdown(), 10)
         self.assertTrue(self.runner.idle)
         self.assertEqual(self.runner.exit_code, 1)
+
+    # Pause (DESIGN 9.8) ----------------------------------------------------------------------------------------------
+
+    async def wait_for_process(self, pid: int, stopped: bool, timeout: float = 5.0) -> None:
+        """Until the kernel shows the process stopped (`T`) or not; signals are delivered asynchronously."""
+        deadline = time.monotonic() + timeout
+        while (Path(f"/proc/{pid}/stat").read_text().rsplit(")", 1)[1].split()[0] == "T") != stopped:
+            if time.monotonic() > deadline:
+                self.fail(f"process {pid} is {'not ' if stopped else ''}stopped")
+            await asyncio.sleep(0.01)
+
+    def ticks(self) -> list[int]:
+        return [int(line.text.split()[1]) for line in self.runner.lines_after(0) if line.text.startswith("tick ")]
+
+    def state_events(self, subscriber: object) -> list[dict[str, object]]:
+        queue = subscriber.queue  # type: ignore[attr-defined]
+        events = []
+        while not queue.empty():
+            event, data = queue.get_nowait()
+            if event == "state":
+                events.append(data)
+        return events
+
+    async def test_pause_freezes_maa_until_continue(self) -> None:
+        await self.start(["Fight"], FAKE_MAA_HOLD="30", FAKE_MAA_TICK="0.02")
+        await self.wait_for_text("tick 2")
+        subscriber = self.runner.subscribe()
+        pid = self.runner._proc.pid  # type: ignore[union-attr]
+        run = self.runner.pause()
+        self.assertEqual((run["state"], run["kind"], run["paused"]), ("running", "queue", True))
+        self.assertTrue(299 <= run["resume_in"] <= 300)
+        self.assertIsNotNone(run["resume_at"])
+        await self.wait_for_process(pid, stopped=True)
+        await asyncio.sleep(0.2)  # what it printed before it stood still is read
+        before = self.ticks()
+        await asyncio.sleep(0.5)  # 25 ticks if it were not paused
+        self.assertEqual(self.ticks(), before)
+        again = self.runner.pause()  # changes nothing, and the deadline stays
+        self.assertEqual((again["paused"], again["resume_at"]), (True, run["resume_at"]))
+        self.assertLess(again["resume_in"], run["resume_in"])
+        self.assertTrue(self.runner.idle is False and self.runner.state == "running")
+        run = self.runner.resume()
+        self.assertEqual((run["state"], run["paused"], run["resume_at"], run["resume_in"]), ("running", False, None, None))
+        await self.wait_for_text(f"tick {before[-1] + 1}")  # goes on where it stood
+        self.assertEqual(self.runner.resume(), self.runner.run_obj())  # not paused: nothing happens
+        texts = [line.text for line in self.runner.lines_after(0)]
+        paused = [text for text in texts if text.startswith("paused")]
+        self.assertEqual(len(paused), 1)
+        self.assertRegex(paused[0], r"^paused \(SIGSTOP\); maa continues by itself at \d\d:\d\d:\d\d at the latest$")
+        self.assertEqual(texts.count("continued (SIGCONT)"), 1)
+        self.assertEqual([event["paused"] for event in self.state_events(subscriber)], [True, False])
+        await self.runner.stop()
+        await asyncio.wait_for(self.runner.wait_idle(), 10)
+        self.assertEqual(self.runner.exit_code, 1)
+
+    async def test_pause_ends_by_itself_after_the_limit(self) -> None:
+        self.runner.pause_limit = 0.3
+        await self.start(["Fight"], FAKE_MAA_HOLD="30", FAKE_MAA_TICK="0.02")
+        await self.wait_for_text("tick 1")
+        subscriber = self.runner.subscribe()
+        run = self.runner.pause()
+        self.assertTrue(0 < run["resume_in"] <= 0.3)
+        await self.wait_for_text("continued by itself")
+        line = next(line for line in self.runner.lines_after(0) if line.text.startswith("continued by itself"))
+        self.assertEqual((line.level, line.text), ("warn", "continued by itself: a pause lasts at most 0.3 s"))
+        self.assertFalse(self.runner.run_obj()["paused"])
+        await self.wait_for_text(f"tick {self.ticks()[-1] + 1}")
+        self.assertEqual([event["paused"] for event in self.state_events(subscriber)], [True, False])
+        await self.runner.stop()
+        await asyncio.wait_for(self.runner.wait_idle(), 10)
+
+    async def test_stop_while_paused_ends_maa_by_sigterm(self) -> None:
+        await self.start(["Fight"], FAKE_MAA_HOLD="30", FAKE_MAA_TICK="0.02")
+        await self.wait_for_text("tick 1")  # its SIGTERM handler is in place
+        pid = self.runner._proc.pid  # type: ignore[union-attr]
+        self.runner.pause()
+        timer = self.runner._resume_timer
+        await self.wait_for_process(pid, stopped=True)
+        started = time.monotonic()
+        run = await self.runner.stop()
+        self.assertEqual((run["state"], run["paused"], run["resume_in"]), ("stopping", False, None))
+        self.assertTrue(timer is not None and timer.cancelled())
+        await asyncio.wait_for(self.runner.wait_idle(), 10)
+        self.assertLess(time.monotonic() - started, self.runner.stop_timeout)
+        self.assertEqual(self.runner.exit_code, 1)  # the fake's SIGTERM handler, not SIGKILL
+        texts = [line.text for line in self.runner.lines_after(0)]
+        self.assertIn("stopping: SIGTERM to the maa process group, then SIGCONT (it was paused)", texts)
+        self.assertIn("Interrupted by user!", texts)
+        self.assertNotIn("sending SIGKILL", " ".join(texts))
+
+    async def test_run_that_ends_while_paused_leaves_a_clean_idle_state(self) -> None:
+        await self.start(["Fight"], FAKE_MAA_HOLD="30", FAKE_MAA_TICK="0.02")
+        await self.wait_for_text("tick 1")
+        pid = self.runner._proc.pid  # type: ignore[union-attr]
+        self.runner.pause()
+        timer = self.runner._resume_timer
+        await self.wait_for_process(pid, stopped=True)
+        os.killpg(pid, signal.SIGKILL)  # from outside; this test's own child
+        await asyncio.wait_for(self.runner.wait_idle(), 10)
+        run = self.runner.run_obj()
+        self.assertEqual((run["state"], run["exit_code"], run["paused"], run["resume_at"], run["resume_in"]), ("idle", -9, False, None, None))
+        self.assertTrue(timer is not None and timer.cancelled())
+        self.assertNotIn("continued", " ".join(line.text for line in self.runner.lines_after(0)))
+        with self.assertRaises(ApiError) as ctx:
+            self.runner.pause()
+        self.assertEqual((ctx.exception.status, ctx.exception.message), (409, "cannot pause: no task is running"))
+
+    async def test_pause_refused_unless_maa_runs(self) -> None:
+        def refused(reason: str) -> None:
+            with self.assertRaises(ApiError) as ctx:
+                self.runner.pause()
+            self.assertEqual((ctx.exception.status, ctx.exception.message), (409, f"cannot pause: {reason}"))
+            self.assertFalse(self.runner.paused)
+
+        refused("no task is running")
+        self.runner.reserve("queue", "x")  # starting: maa has not started (the device may still be booting)
+        refused("maa has not started yet")
+        await self.runner.stop()
+        self.assertEqual(self.runner.state, "stopping")
+        refused("the task is being stopped")
+        await self.runner.launch([self.maa, "version"], env=self.env())  # gives up: it was stopped
+        self.assertTrue(self.runner.idle)
+        render.write_run_files(self.paths, {}, {"client_type": "Official", "tasks": [{"type": "Fight", "params": {}}]})
+        self.runner.reserve("update", "all")
+        await self.runner.launch(render.run_argv(self.maa), env=self.env(FAKE_MAA_HOLD="30"))
+        self.assertEqual(self.runner.state, "running")
+        refused("an update cannot be paused")
+        self.assertEqual(self.runner.resume()["paused"], False)
+        await self.wait_for_text("Connected")
+        await self.runner.stop()
+        await asyncio.wait_for(self.runner.wait_idle(), 10)
+        self.assertNotIn("paused", " ".join(line.text for line in self.runner.lines_after(0)))
 
     async def test_ring_is_bounded(self) -> None:
         runner = Runner(self.tmp / "logs", ring_size=10)

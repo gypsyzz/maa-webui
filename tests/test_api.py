@@ -410,6 +410,41 @@ class RunApiTest(ApiTestCase):
         self.assertEqual((response.status_code, response.json()["field"]), (400, "value"))
         self.assertEqual(self.post("/api/run", {"kind": "niuza", "value": "Nope"}).status_code, 404)
 
+    def test_pause_and_continue(self) -> None:
+        """POST /api/pause (DESIGN 9.8): exactly `{"paused": bool}`, 409 when nothing can be paused, the run object."""
+        self.assertEqual(self.client.post("/api/pause", json={"paused": True}).status_code, 403)  # the usual guard for changing requests
+        for body, field in (({}, "paused"), ({"paused": "true"}, "paused"), ({"paused": 1}, "paused"), ({"paused": None}, "paused"), ({"paused": True, "for": 60}, "for")):
+            with self.subTest(body=body):
+                response = self.post("/api/pause", body)
+                self.assertEqual((response.status_code, response.json()["field"]), (400, field))
+        self.assertEqual(self.client.post("/api/pause", content=b"[true]", headers={**WRITE, "Content-Type": "application/json"}).status_code, 400)
+        response = self.post("/api/pause", {"paused": True})
+        self.assertEqual((response.status_code, response.json()["error"]), (409, "cannot pause: no task is running"))
+        idle = self.post("/api/pause", {"paused": False})  # nothing is paused: the run object, no error
+        self.assertEqual((idle.status_code, idle.json()["state"], idle.json()["paused"]), (200, "idle", False))
+        self.assertEqual(self.client.get("/api/state").json()["run"]["resume_in"], None)
+        task = self.client.get("/api/queue").json()["tasks"][1]
+        with mock.patch.dict(os.environ, {"FAKE_MAA_HOLD": "30"}):
+            self.post("/api/run", {"kind": "task", "id": task["id"]})
+            self.wait_line("colored warning")
+            run = self.post("/api/pause", {"paused": True}).json()
+            self.assertEqual((run["state"], run["kind"], run["paused"]), ("running", "task", True))
+            self.assertTrue(0 < run["resume_in"] <= 300)
+            state = self.client.get("/api/state").json()["run"]
+            self.assertEqual((state["paused"], state["resume_at"]), (True, run["resume_at"]))
+            self.assertLessEqual(state["resume_in"], run["resume_in"])
+            self.assertEqual(self.post("/api/pause", {"paused": True}).json()["resume_at"], run["resume_at"])  # no longer
+            run = self.post("/api/pause", {"paused": False}).json()
+            self.assertEqual((run["state"], run["paused"], run["resume_at"], run["resume_in"]), ("running", False, None, None))
+            self.post("/api/pause", {"paused": True})
+            # 停止 while paused: maa wakes up into the SIGTERM (through lockhold.py, DESIGN 9.1) well before the SIGKILL.
+            self.assertEqual(self.post("/api/stop").json()["paused"], False)
+            run = self.wait_idle()
+        self.assertEqual(run["exit_code"], 1)
+        texts = [line["text"] for line in self.client.get("/api/log").json()["lines"]]
+        self.assertIn("Interrupted by user!", texts)
+        self.assertNotIn("sending SIGKILL", " ".join(texts))
+
 
 WEEK = [1, 2, 3, 4, 5, 6, 7]
 WEDNESDAY = datetime(2026, 12, 15, 20, 30, tzinfo=UTC)  # 04:30 on Wednesday 2026-12-16 in China (client type Official)
