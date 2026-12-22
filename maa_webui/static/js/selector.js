@@ -5,8 +5,9 @@
 // Each box has the instance's timer switch (DESIGN 12.4) in a strip at its foot. The strip is not part of the link, so
 // a click on the switch, or beside it, never opens the instance. The gateway passes the switch on to the instance.
 //
-// Under the grid, when the gateway can add users, a strip 添加用户 that turns into a form asking for a name (DESIGN
-// 12.5): the gateway chooses the rest, and the new user's device is then set in its own 设置.
+// At the right end of the top bar, when the gateway can add users, a button 添加用户 that opens a small panel under it
+// with a form asking for a name (DESIGN 12.5): the gateway chooses the rest, and the new user's device is then set in
+// its own 设置. When the top bar is short of room, the title gives way; the button keeps its text.
 
 import {errorText, get, post} from "./api.js";
 import {h, icon} from "./dom.js";
@@ -118,14 +119,17 @@ async function poll() {
   }
 }
 
-// The strip under the grid: at rest one button; clicked, a form in its place (name, 添加, 取消), one line for an error.
+// 添加用户 in the top bar: the button, and the panel it opens under the top bar (name, 添加, 取消, one line for an error).
+// The panel lies over the boxes. Escape closes it and gives the button the focus; 取消 or a click outside closes it
+// without that (a focus ring would look like a selection); nothing closes it while an add is under way.
 function buildAdd() {
-  const open = h("button", {type: "button", class: "selector-add-open"}, icon("plus", 18), h("span", {text: t("selector.add")}));
+  const bar = document.querySelector(".topbar");
+  const open = h("button", {type: "button", class: "btn selector-add-open", attrs: {"aria-expanded": "false", "aria-controls": "add-user-panel"}}, icon("plus", 14), h("span", {text: t("selector.add")}));
   const input = h("input", {type: "text", class: "input selector-add-name", placeholder: t("selector.add.name"), attrs: {"aria-label": t("selector.add.name"), maxlength: NAME_MAX, autocomplete: "off"}});
   const submit = h("button", {type: "submit", class: "btn btn-primary", text: t("selector.add.submit"), disabled: true});
   const cancel = h("button", {type: "button", class: "btn", text: t("selector.add.cancel")});
-  const form = h("form", {class: "selector-add-form", hidden: true}, input, submit, cancel);
   const error = h("p", {class: "selector-add-error", id: "add-user-error", attrs: {role: "alert"}, hidden: true});
+  const panel = h("form", {class: "selector-add-panel", id: "add-user-panel", hidden: true, attrs: {"aria-label": t("selector.add")}}, h("div", {class: "selector-add-row"}, input, submit, cancel), error);
   let busy = false;
 
   function showError(text) {
@@ -143,11 +147,17 @@ function buildAdd() {
     submit.textContent = t(on ? "selector.add.busy" : "selector.add.submit");
   }
 
-  // Back to the button. It gets the focus only after Escape: after a click or a finished add, a focus ring on it
-  // would look like a selection.
-  function rest(focus = false) {
-    form.hidden = true;
-    open.hidden = false;
+  function show() {
+    panel.hidden = false;
+    open.setAttribute("aria-expanded", "true");
+    setBusy(false);
+    input.focus();
+  }
+
+  // Closed and emptied; the button gets the focus only after Escape.
+  function close(focus = false) {
+    panel.hidden = true;
+    open.setAttribute("aria-expanded", "false");
     input.value = "";
     showError("");
     setBusy(false);
@@ -155,22 +165,25 @@ function buildAdd() {
   }
 
   open.addEventListener("click", () => {
-    open.hidden = true;
-    form.hidden = false;
-    setBusy(false);
-    input.focus();
+    if (busy) return;
+    if (panel.hidden) show();
+    else close();
   });
   input.addEventListener("input", () => {
     showError("");
     submit.disabled = busy || !nameUsable(input.value);
   });
-  cancel.addEventListener("click", () => rest());
-  form.addEventListener("keydown", (event) => {
-    if (event.key !== "Escape" || busy) return;
+  cancel.addEventListener("click", () => close());
+  document.addEventListener("keydown", (event) => {
+    if (event.key !== "Escape" || panel.hidden || busy) return;
     event.preventDefault();
-    rest(true);
+    close(true);
   });
-  form.addEventListener("submit", async (event) => {
+  document.addEventListener("pointerdown", (event) => {
+    if (panel.hidden || busy || panel.contains(event.target) || open.contains(event.target)) return;
+    close();
+  });
+  panel.addEventListener("submit", async (event) => {
     event.preventDefault();
     if (busy || !nameUsable(input.value)) return;
     showError("");
@@ -183,12 +196,21 @@ function buildAdd() {
       input.focus();
       return;
     }
-    rest();
+    close();
     if (asking) askAgain = true;
     else poll();
   });
   input.setAttribute("aria-describedby", error.id);
-  grid.after(h("div", {class: "selector-add"}, open, form, error));
+  bar.append(open, panel);
+}
+
+// The title gives way first: cut with its ellipsis, and hidden once there would be hardly more than the ellipsis left.
+function squeezeTitle() {
+  const title = document.querySelector(".selector-title");
+  if (!title || typeof ResizeObserver === "undefined") return;
+  new ResizeObserver(() => {
+    title.classList.toggle("is-squeezed", title.clientWidth < 2 * parseFloat(getComputedStyle(title).fontSize));
+  }).observe(title);
 }
 
 let initial = [];
@@ -200,6 +222,7 @@ try {
 render(initial);
 update(initial);
 if (grid.dataset.canAdd === "true") buildAdd();
+squeezeTitle();
 poll();
 setInterval(() => {
   if (document.visibilityState === "visible") poll();

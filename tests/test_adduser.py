@@ -1,7 +1,7 @@
 """Adding a user from the gateway's page (DESIGN 12.5, 12.3): `POST /api/instances` in a temporary checkout with the real
 scripts, a fake systemctl first on the scripts' PATH and a temporary HOME and XDG_CONFIG_HOME, so that nothing reaches
 the user's own systemd. The folder and slug (pinyin from a child process), the port, the touch value, names stored as
-text, the undoing of a failed step, the limit, two requests at once, the guards and the page's strip."""
+text, the undoing of a failed step, the limit, two requests at once, the guards and whether the page offers it."""
 
 from __future__ import annotations
 

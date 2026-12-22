@@ -2808,8 +2808,30 @@ pre.webui-log {
   min-height: 100dvh;
 }
 
+/* The top bar: the brand, the title, 添加用户 (when users can be added), on one row at every width. The title takes the
+   room left (flex basis 0) and gives way first, cut with its ellipsis and hidden (selector.js) when hardly anything
+   would be left; then the brand's name; never the brand's icon or the button's text. */
+.selector-page .topbar {
+  flex-wrap: nowrap;
+  gap: 12px;
+}
+
+.selector-page .brand {
+  flex: 0 1 auto;
+}
+
+.selector-page .brand img {
+  flex: none;
+}
+
+.selector-page .brand span {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
 .selector-title {
-  flex: 1 1 auto;
+  flex: 1 1 0;
   align-self: center;
   min-width: 0;
   margin: 0;
@@ -2819,6 +2841,10 @@ pre.webui-log {
   text-align: center;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+.selector-title.is-squeezed {
+  visibility: hidden;
 }
 
 .selector {
@@ -2996,67 +3022,52 @@ pre.webui-log {
   color: var(--danger);
 }
 
-/* 添加用户 (DESIGN 12.3): a slim strip under the grid and as wide as it, not one of its boxes. At rest a dashed button;
-   clicked, a form of the same height in its place, and one line under it for an error. */
-.selector-add {
-  flex: none;
-  margin-top: var(--box-gap);
-}
-
+/* 添加用户 (DESIGN 12.3): a small button at the right end of the top bar, and the panel it opens under the top bar with
+   its right edge under the button's, over the boxes. */
 .selector-add-open {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: 8px;
-  width: 100%;
-  min-height: 52px;
-  padding: 6px 16px;
-  border: 1px dashed var(--border-strong);
-  border-radius: 10px;
-  background: none;
-  color: var(--text-2);
-  font-size: 15px;
-  font-weight: 600;
-  cursor: pointer;
+  flex: none;
+  align-self: center;
 }
 
-.selector-add-open:hover {
+.selector-add-open[aria-expanded="true"] {
   border-color: var(--primary);
-  background: var(--primary-soft);
   color: var(--primary);
 }
 
-.selector-add-open:focus-visible {
-  outline: 3px solid var(--primary);
-  outline-offset: 2px;
+.selector-add-panel {
+  position: absolute;
+  top: calc(100% + 6px);
+  right: 16px;
+  width: 360px;
+  max-width: calc(100% - 32px);
+  padding: 12px;
+  border: 1px solid var(--border-strong);
+  border-radius: 8px;
+  background: var(--bg);
+  box-shadow: var(--shadow);
 }
 
-.selector-add-form {
+.selector-add-row {
   display: flex;
   align-items: center;
   gap: 8px;
-  min-height: 52px;
-  padding: 6px;
-  border: 1px solid var(--border-strong);
-  border-radius: 10px;
-  background: var(--region);
 }
 
-.selector-add-form .input {
+.selector-add-row .input {
   flex: 1 1 0;
   width: auto;
   min-width: 0;
-  min-height: 38px;
+  min-height: 36px;
   font-size: 16px; /* no zoom on focus in a phone's browser */
 }
 
-.selector-add-form .btn {
+.selector-add-row .btn {
   flex: none;
-  min-height: 38px;
+  min-height: 36px;
 }
 
 .selector-add-error {
-  margin: 6px 4px 0;
+  margin: 8px 2px 0;
   font-size: 13px;
   color: var(--danger);
   overflow-wrap: anywhere;
@@ -3081,11 +3092,20 @@ pre.webui-log {
 }
 
 @media (max-width: 900px) {
+  /* After the brand, which the instances' top bar puts first (order 1). */
   .selector-title {
     order: 2;
     min-height: 40px;
     line-height: 40px;
-    text-align: right;
+  }
+
+  .selector-add-open {
+    order: 3;
+  }
+
+  .selector-add-panel {
+    right: 12px;
+    max-width: calc(100% - 24px);
   }
 }
 
@@ -3128,23 +3148,23 @@ pre.webui-log {
     font-size: 12px;
   }
 
-  .selector-add-open,
-  .selector-add-form {
-    min-height: 48px;
-    border-radius: 8px;
+  .selector-page .topbar {
+    gap: 8px;
   }
 
-  .selector-add-form {
+  /* The page's width less its margins (12 px, as .selector's). */
+  .selector-add-panel {
+    left: 12px;
+    width: auto;
+    max-width: none;
+    padding: 10px;
+  }
+
+  .selector-add-row {
     gap: 6px;
-    padding: 5px;
   }
 
-  .selector-add-form .input,
-  .selector-add-form .btn {
-    min-height: 36px;
-  }
-
-  .selector-add-form .btn {
+  .selector-add-row .btn {
     padding: 4px 12px;
   }
 }
