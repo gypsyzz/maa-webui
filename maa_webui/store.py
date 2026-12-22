@@ -12,7 +12,7 @@ from pathlib import Path
 from typing import Any
 
 from .constants import CLIENT_TYPES, CONNECTION_PRESETS, CONTAINER_STOP_DELAY_MINUTES, DEFAULT_QUEUE, POST_ACTIONS, QUEUE_TASK_TYPES, TASK_TYPES, TIMER_COUNT, TOUCH_MODES, UI_LANGS, UI_THEMES, UPDATE_INTERVAL_HOURS, WEEKDAYS
-from .settings import Paths
+from .settings import CONTAINER_NAME_MAX, CONTAINER_NAME_RE, Paths
 from .util import ApiError, ValidationError, atomic_write_json, content_rev, deep_copy, is_int, now_local, read_json
 
 CONFIG_VERSION = 1
@@ -34,7 +34,8 @@ def default_config() -> dict[str, Any]:
         "timers": {"force": False, "items": [{"enabled": False, "time": f"{index * 3:02d}:00"} for index in range(TIMER_COUNT)]},
         "niuza": {"selected": "SS@Store@Begin", "selected_battle": "Copilot", "options": {}},
         "updates": {"auto": False, "interval_hours": 24},
-        "container": {"start": False, "stop": False, "stop_delay_minutes": 6},
+        # `name`: the device's container (DESIGN 9.2); null: MAA_WEBUI_CONTAINER, "": none.
+        "container": {"name": None, "start": False, "stop": False, "stop_delay_minutes": 6},
         "ui": {"lang": "zh", "theme": "system", "hide_closed_stages": True},
     }
 
@@ -78,7 +79,7 @@ _SECTIONS: dict[str, tuple[str, ...]] = {
     "timers": ("force", "items"),
     "niuza": ("selected", "selected_battle", "options"),
     "updates": ("auto", "interval_hours"),
-    "container": ("start", "stop", "stop_delay_minutes"),
+    "container": ("name", "start", "stop", "stop_delay_minutes"),
     "ui": ("lang", "theme", "hide_closed_stages"),
 }
 _TOP_KEYS: tuple[str, ...] = ("version", "connection", "instance_options", "static_options", "client_type", "post_action", "timers", "niuza", "updates", "container", "ui")
@@ -139,6 +140,10 @@ def validate_config(config: Any) -> dict[str, Any]:
         raise ValidationError(f"updates.interval_hours must be a whole number of hours from {low} to {high}", "updates.interval_hours")
 
     container = config["container"]
+    name = container["name"]
+    # Only the shape: that a name is one of the containers docker lists is checked when the page changes it (DESIGN 9.2).
+    if name is not None and not (isinstance(name, str) and (name == "" or (len(name) <= CONTAINER_NAME_MAX and CONTAINER_NAME_RE.fullmatch(name)))):
+        raise ValidationError(f"container.name must be null, empty or a Docker container name (letters, digits, _ . -, starting with a letter or digit, at most {CONTAINER_NAME_MAX})", "container.name")
     _bool(container["start"], "container.start")
     _bool(container["stop"], "container.stop")
     low, high = CONTAINER_STOP_DELAY_MINUTES

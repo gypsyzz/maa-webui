@@ -417,7 +417,7 @@ class ExitContainerTest(WaydroidTestBase):
         await controller.store.update_config({"connection": {"preset": "ADB", "address": ADDRESS}}, check_rev=False)
         await self.run_queue(controller)
         self.assertEqual(self.records()[0]["run"]["tasks"][-1], {"type": "CloseDown", "params": {}})
-        self.assertIn("任务完成后: 退出容器: there is no container to stop (no MAA_WEBUI_CONTAINER, and the preset is not Waydroid); the game is closed instead", self.texts(controller))
+        self.assertIn("任务完成后: 退出容器: there is no container to stop (none is chosen under Settings → Container, and the preset is not Waydroid); the game is closed instead", self.texts(controller))
         await self.stop_now(controller)
         self.assertIsNone(controller.scheduler.container_stop_at)
         self.assertEqual(self.waydroid_calls(), [])

@@ -80,7 +80,7 @@ Machine-specific settings go into `local.env` (not committed). Restart the servi
 | `MAA_WEBUI_SHARED_CACHE` | `~/.cache/maa-webui` (or `$XDG_CACHE_HOME/maa-webui`) | cache folder shared by all instances of the user |
 | `MAA_WEBUI_NAME` | empty | instance name shown in the tab title and the top bar |
 | `MAA_WEBUI_SLUG` | `main` | the main instance's path behind the gateway, `/main/` (see below) |
-| `MAA_WEBUI_CONTAINER` | empty | the device's Docker container (see "Device in a Docker container" below) |
+| `MAA_WEBUI_CONTAINER` | empty | the device's Docker container until one is chosen under Settings → Container (see "Device in a Docker container" below) |
 | `MAA_WEBUI_DOCKER_BIN` | `docker` | docker used to start and stop it |
 | `MAA_WEBUI_TOUCH` | empty | `1`: the screenshot can be used to tap the device (see below) |
 | `CC` | `cc` | C compiler for the number-to-craft library |
@@ -139,13 +139,13 @@ Moving an existing setup behind the gateway, keeping the main instance's port (s
 
 ### Device in a Docker container
 
-If the device is a Docker container (Redroid, for example; see [docs/DEVICES.en.md](docs/DEVICES.en.md)), an instance can treat it as MAA on Windows treats the emulator (the installation's questions set this up): put `MAA_WEBUI_CONTAINER=<container>` in `local.env` (for an extra instance in `instances/<name>/local.env`, or pass `--container <container>` to `add-instance.sh`) and restart the service. Settings then has a Container section:
+If the device is a Docker container (Redroid, for example; see [docs/DEVICES.en.md](docs/DEVICES.en.md)), an instance can treat it as MAA on Windows treats the emulator (the installation's questions set this up): choose it under Settings → Container from the Android containers found (it applies at once, without a restart); `MAA_WEBUI_CONTAINER=<container>` in `local.env` (for an extra instance in `instances/<name>/local.env`, or `--container <container>` of `add-instance.sh`) is the default until one is chosen there. The Container section also has:
 
 - **Start the container before a run**: before Link Start!, a single task, an auto battle or a mini-game, `docker start` it if it is not running and wait until Android has booted (at most 3 minutes) before maa starts. The wait can be stopped.
 - **Stop the container after a run**: when the run has ended, wait the set minutes (6 by default); if no run has started by then, `adb disconnect` and `docker stop`. It stays on when a timer is due soon.
 - **After tasks complete → Exit Container** (任务完成后 → 退出容器, on Farming) stops the container, or Waydroid, as soon as the task list has ended; Exit Arknights closes only the game.
 
-The container name is set in `local.env` only; neither the page nor the API shows it. Updates never start or stop the container.
+Only containers that look like an Android device can be chosen (an image named redroid, or port 5555 published). The run log never names the container. Updates never start or stop the container.
 
 ## Data directory
 

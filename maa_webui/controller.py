@@ -5,12 +5,13 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import logging
+import time
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from typing import Any
 
-from . import __version__, permits, render, stock
+from . import __version__, devices, permits, render, stock
 from .baseplan import BasePlans
 from .catalog import CatalogLoader
 from .connection import Adb
@@ -26,10 +27,10 @@ from .runner import Busy, Runner
 from .scheduler import Scheduler
 from .screenshot import Screenshots
 from .selfupdate import SelfUpdate
-from .settings import Settings
+from .settings import Settings, resolve_executable
 from .stagedrops import StageDrops
 from .stages import StageSource
-from .store import Store, shared_task
+from .store import Store, merge_config, shared_task
 from .synthesis import READINGS_ENV, HookUnavailable, SynthesisHook, synthesis_count, task_file
 from .touch import input_words
 from .updates import MaaInfo, update_argvs
@@ -40,6 +41,10 @@ from .weekdays import NO_TASK_ENABLED, NothingScheduled, QueuePlan, plan_queue, 
 log = logging.getLogger("maa_webui.controller")
 
 STARTING = "Waydroid is being started or stopped"
+# GET /api/containers: one answer of docker is shared for this many seconds.
+CONTAINERS_TTL = 3.0
+# Why docker could not list the containers (devices.docker_problem), for an error message.
+DOCKER_PROBLEMS = {"missing": "docker not found (MAA_WEBUI_DOCKER_BIN)", "denied": "no permission to use docker", "daemon": "docker is not running", "failed": "the container list could not be read"}
 
 
 @dataclass
@@ -82,8 +87,11 @@ class Controller:
         self.stages = StageSource(self.catalog, self.activity, self.resource, self.maa, lambda: self.store.config["client_type"], stock=lambda: self.depot.items, stage_drops=self.stage_drops)
         self.adb = Adb(settings)
         self.screenshots = Screenshots(self.adb)
-        # The device's Docker container (DESIGN 9.2); not configured without MAA_WEBUI_CONTAINER.
+        # The device's Docker container (DESIGN 9.2): the one chosen under 设置 → 容器, else MAA_WEBUI_CONTAINER, else none.
         self.container = Container(settings)
+        # The last answer of GET /api/containers: (when, (containers, problem)).
+        self._containers: tuple[float, tuple[list[devices.ContainerInfo], str | None]] | None = None
+        self._containers_lock = asyncio.Lock()
         # Waydroid, with the connection preset Waydroid (DESIGN 9.5).
         self.waydroid = Waydroid(settings)
         # The web UI's own releases and its update (DESIGN 13): one answer shared by every instance of the user.
@@ -111,6 +119,7 @@ class Controller:
             on_tick=self._on_tick,
         )
         self.store.on_config_change.append(self.scheduler.config_changed)
+        self.store.on_config_change.append(self._config_changed)
         self.runner.on_finished.append(self._run_finished)
 
     async def startup(self) -> None:
@@ -132,6 +141,7 @@ class Controller:
         for directory in (self.paths.data, self.paths.maa_config_dir, self.paths.maa_state_dir, self.paths.cache_dir, self.paths.logs_dir):
             directory.mkdir(parents=True, exist_ok=True)
         warnings = self.store.load()
+        self.container.follow(self.store.config)
         depot = self.depot.load()
         permit = self.permits.load()
         notes = self.scheduler.load_state()
@@ -179,7 +189,7 @@ class Controller:
 
     def device(self, config: dict[str, Any]) -> str | None:
         """The device the web UI starts and stops (DESIGN 9.5): Waydroid with the preset Waydroid, else the container when
-        MAA_WEBUI_CONTAINER is set (with the preset Waydroid a container is left alone), else none."""
+        there is one (9.2; with the preset Waydroid a container is left alone), else none."""
         if config["connection"]["preset"] == "Waydroid":
             return "waydroid"
         return "container" if self.container.configured else None
@@ -196,6 +206,59 @@ class Controller:
         if device == "waydroid":
             return await self.waydroid.not_running_note()
         return await self.container.not_running_note() if device == "container" else None
+
+    # The container setting (DESIGN 9.2) ------------------------------------------
+
+    def _list_containers(self) -> tuple[list[devices.ContainerInfo], str | None]:
+        """The Android containers docker finds (blocking: run it in a thread), with this instance's docker."""
+        found = devices.list_containers(devices.Tools(), docker=self.settings.docker_bin)
+        self._containers = (time.monotonic(), found)
+        return found
+
+    async def containers(self) -> dict[str, Any]:
+        """GET /api/containers: the containers 设置 → 容器 offers, the one in effect and why docker could not be asked."""
+        async with self._containers_lock:
+            if self._containers is None or time.monotonic() - self._containers[0] >= CONTAINERS_TTL:
+                await asyncio.to_thread(self._list_containers)
+            assert self._containers is not None
+            found, problem = self._containers[1]
+        return {"current": self.container.name, "containers": [{"name": item.name, "running": item.running, "address": item.address} for item in found], "problem": problem}
+
+    def _container_change_allowed(self) -> None:
+        if not self.runner.idle:
+            raise ApiError(409, "the container cannot be changed while a run is active", "container.name")
+        if self.container.lock.locked():
+            raise ApiError(409, "the container cannot be changed while it is being started or stopped", "container.name")
+
+    async def update_config(self, partial: Any, rev: Any) -> dict[str, Any]:
+        """PUT /api/config. A change of `container.name` is refused during a run or a start or stop of the container, and a
+        new name must be one of the Android containers docker finds now; a config that leaves the name as it is never
+        asks docker. A stale or missing `rev` is the store's answer, as before."""
+        current = self.store.config
+        if isinstance(rev, str) and rev == self.store.config_rev:
+            name = merge_config(current, partial)["container"]["name"]
+            if name != current["container"]["name"]:
+                self._container_change_allowed()
+                if name:
+                    found, problem = await asyncio.to_thread(self._list_containers)
+                    if problem is not None:
+                        raise ValidationError(f"the container cannot be checked: {DOCKER_PROBLEMS.get(problem, problem)}", "container.name")
+                    if name not in {item.name for item in found}:
+                        raise ValidationError("not one of the Android containers on this machine (an image named redroid, or port 5555/tcp published)", "container.name")
+                    self._container_change_allowed()  # again: asking docker took a moment
+        return await self.store.update_config(partial, rev)
+
+    async def _config_changed(self, old: dict[str, Any], new: dict[str, Any]) -> None:
+        """Store hook: a changed container setting applies at once, without a restart. A planned stop of the container
+        is dropped (it was planned for the one before); the log says what changed, never the name."""
+        if old["container"]["name"] == new["container"]["name"]:
+            return
+        self.container.follow(new)
+        if self.scheduler.container_stop_exit in (None, "container"):
+            self.scheduler.cancel_container_stop("the container setting was changed")
+        chosen = new["container"]["name"]
+        now = "the default of local.env (MAA_WEBUI_CONTAINER)" if chosen is None else "no container" if not chosen else "a container from the list"
+        self.runner.log(f"container: the container setting was changed; now {now}")
 
     # Runs --------------------------------------------------------------------
 
@@ -333,7 +396,7 @@ class Controller:
         if exit_device == "waydroid":
             return await self.waydroid.stop(adb, config["connection"]["address"].strip(), wanted=wanted)
         if not self.container.configured:
-            raise ContainerError("no container is configured (MAA_WEBUI_CONTAINER)")
+            raise ContainerError("no container is chosen")
         return "stopped (adb disconnect, docker stop)" if await self.container.stop(adb, config["connection"]["address"].strip(), wanted=wanted) else None
 
     async def _weekly_types(self) -> frozenset[str]:
@@ -366,7 +429,7 @@ class Controller:
         # 任务完成后: 退出容器 stops the device instead of closing the game; without one it closes the game (DESIGN 5).
         device_stops = self.device(config) is not None
         if config["post_action"] == "exit_container" and not device_stops:
-            warnings = [*warnings, "任务完成后: 退出容器: there is no container to stop (no MAA_WEBUI_CONTAINER, and the preset is not Waydroid); the game is closed instead"]
+            warnings = [*warnings, "任务完成后: 退出容器: there is no container to stop (none is chosen under Settings → Container, and the preset is not Waydroid); the game is closed instead"]
         runs: list[stock.StockRun] = []
         infrast: list[tuple[str, dict[str, Any]]] = []
         run_doc = render.render_queue(config, tasks, (await self.catalog.get()).fields_by_type(), restart_game=restart_game, runs=runs, device_stops=device_stops, infrast=infrast)
@@ -572,8 +635,10 @@ class Controller:
     # State -------------------------------------------------------------------
 
     def state(self) -> dict[str, Any]:
-        # Whether a container is configured, never its name (it comes from local.env only).
-        container = {"configured": self.container.configured, "stop_at": iso(self.scheduler.container_stop_at) if self.container.configured else None}
+        # Whether there is a container (its name is in /api/config and /api/containers) and whether docker is there to
+        # choose one (a lookup on the PATH, never a docker call: the state is polled).
+        configured = self.container.configured
+        container = {"configured": configured, "available": resolve_executable(self.settings.docker_bin) is not None, "stop_at": iso(self.scheduler.container_stop_at) if configured else None}
         # The last automatic update, and where its lines begin when they are still in this process's log (DESIGN 10).
         last = self.scheduler.last_auto_update
         last_auto = {"at": last["at"], "ok": last["ok"], "log_seq": last["seq"] if last["boot"] == self.runner.boot else None} if last else None

@@ -103,11 +103,29 @@ class OneUserTest(SetupTestBase):
         self.assertEqual([line for line in local.splitlines() if line != "MAA_WEBUI_CONTAINER=android-a"], (self.root / "local.env.example").read_text().splitlines())
         self.assertIn("#MAA_WEBUI_CONTAINER=\nMAA_WEBUI_CONTAINER=android-a\n", local)  # under its commented example
         config = self.config()
-        self.assertEqual((config["connection"]["address"], config["connection"]["preset"], config["container"], config["client_type"], config["ui"]["lang"]), ("127.0.0.1:5555", "ADB", {"start": True, "stop": True, "stop_delay_minutes": 6}, "Official", "en"))
+        self.assertEqual((config["connection"]["address"], config["connection"]["preset"], config["container"], config["client_type"], config["ui"]["lang"]), ("127.0.0.1:5555", "ADB", {"name": None, "start": True, "stop": True, "stop_delay_minutes": 6}, "Official", "en"))
         self.assertEqual([task["type"] for task in json.loads((self.root / "data" / "queue.json").read_text())["tasks"]][:2], ["StartUp", "Fight"])
         self.assertEqual(self.world.calls("loginctl")[-1], f"enable-linger {setup.pwd.getpwuid(os.getuid()).pw_name}")
         self.assertEqual(self.world.calls("systemctl"), [])  # the main instance's service is scripts/install.sh's step 6
         self.assertFalse((self.root / "gateway.env").exists() or (self.root / "instances").exists())
+
+    def test_an_answer_overrides_a_container_chosen_on_the_page(self) -> None:
+        """The container chosen under 设置 → 容器 is the one --setup starts from; a device chosen in the questions sets
+        MAA_WEBUI_CONTAINER and puts the page's choice back to null, so the answer rules (DESIGN 9.2)."""
+        self.world.container("android-a", 5555)
+        self.world.container("android-b", 5556)
+        code, script = self.ask(["2", "", "", "", "", "", "", "", ""])
+        self.assertEqual(code, 0, script.text)
+        self.apply()
+        setup.write_config(self.root / "data", {"container": {"name": "android-b"}})  # as the page would have
+        self.assertEqual(setup.plan_of(self.root).users[0].device.container, "android-b")
+        plan = setup.plan_of(self.root)
+        plan.users[0].device = setup.Device("container", "127.0.0.1:5555", "android-a", True, True)
+        self.plan_file.write_text(plan.dump())
+        self.apply()
+        self.assertIsNone(self.config()["container"]["name"])
+        self.assertEqual(self.sourced("local.env", "MAA_WEBUI_CONTAINER"), "android-a")  # unchanged, and now in effect again
+        self.assertEqual(setup.plan_of(self.root).users[0].device.container, "android-a")
 
     def test_waydroid_not_running(self) -> None:
         self.world.drop("docker")
@@ -284,7 +302,7 @@ class SeveralUsersTest(SetupTestBase):
             relative = f"instances/{folder}/local.env"
             self.assertEqual(stat.S_IMODE((self.root / relative).stat().st_mode), 0o600)
             self.assertEqual((self.sourced(relative, "MAA_WEBUI_NAME"), self.sourced(relative, "MAA_WEBUI_PORT"), self.sourced(relative, "MAA_WEBUI_CONTAINER")), (name, port, container))
-        self.assertEqual(self.config("instances/bob/data")["container"], {"start": True, "stop": False, "stop_delay_minutes": 6})
+        self.assertEqual(self.config("instances/bob/data")["container"], {"name": None, "start": True, "stop": False, "stop_delay_minutes": 6})
         self.assertEqual(self.config("instances/dr-who/data")["container"]["start"], False)
         self.assertEqual({self.config(path)["ui"]["lang"] for path in ("data", "instances/bob/data", "instances/dr-who/data")}, {"zh"})
         gateway = self.root / "gateway.env"
@@ -454,6 +472,19 @@ class ReadinessTest(SetupTestBase):
         self.world.set_state("127.0.0.1:5555", "unauthorized")
         code, text = self.check()
         self.assertIn("→ accept the USB debugging prompt on the device (tick Always allow)", text)
+
+    def test_the_container_chosen_on_the_page(self) -> None:
+        """The check starts from the container in effect: the one chosen on the page, not MAA_WEBUI_CONTAINER."""
+        self.world.container("android-a", 5555)
+        self.world.container("android-b", 5556, running=False)
+        server = self.serve("MAA_WEBUI_CONTAINER=android-a\n")
+        client = f"http://127.0.0.1:{server.port}"
+        response = httpx.put(f"{client}/api/config", json={"config": {"connection": {"address": "127.0.0.1:5556"}, "container": {"name": "android-b", "start": True}}, "rev": httpx.get(f"{client}/api/config").json()["rev"]}, headers={"X-MAA-WebUI": "1"})
+        self.assertEqual(response.status_code, 200, response.text)
+        code, text = self.check()
+        self.assertEqual(code, 1)
+        self.assertIn("→ start the container (docker start android-b), then check again", text)
+        self.assertNotIn("android-a", text)
 
     def test_waydroid_off_and_on(self) -> None:
         """With an empty address Waydroid's device is checked at its own; off, it counts like a container that

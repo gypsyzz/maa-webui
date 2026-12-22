@@ -14,6 +14,7 @@ from __future__ import annotations
 import argparse
 import asyncio
 import contextlib
+import dataclasses
 import ipaddress
 import json
 import os
@@ -35,7 +36,7 @@ from . import devices
 from .catalog import CatalogLoader
 from .connection import Adb
 from .constants import CLIENT_TYPES
-from .container import Container, ContainerError, adb_for
+from .container import Container, ContainerError, adb_for, effective_name
 from .guards import SLUG_RE
 from .instances import NAME_RE, RESERVED_SLUGS, instance_url
 from .resource import ResourceIndex
@@ -489,10 +490,10 @@ class Plan:
 
 
 def device_of(instance: Instance) -> Device:
-    """The device an instance has now."""
+    """The device an instance has now: its container is the one in effect (chosen on the page, else the environment's, DESIGN 9.2)."""
     connection = instance.config["connection"]
     address = connection["address"]
-    container = instance.env.get("MAA_WEBUI_CONTAINER", "")
+    container = effective_name(instance.config, instance.env.get("MAA_WEBUI_CONTAINER", ""))
     if container:
         return Device("container", address, container, instance.config["container"]["start"], instance.config["container"]["stop"])
     if connection["preset"] == "Waydroid":
@@ -1106,8 +1107,10 @@ def desired_config(plan: Plan, user: User, config: dict[str, Any]) -> dict[str, 
         elif device.address:
             connection["address"] = device.address
         want["connection"] = connection
+        # MAA_WEBUI_CONTAINER is written for this answer: a container chosen on the page before must not override it (9.2).
+        want["container"] = {"name": None}
     if device.kind == "container" and not device.keep:
-        want["container"] = {"start": device.start, "stop": device.stop}
+        want["container"] = {**want["container"], "start": device.start, "stop": device.stop}
     partial: dict[str, Any] = {}
     for key, value in want.items():
         if isinstance(value, dict):
@@ -1362,6 +1365,7 @@ class Readiness:
         env = {**_clean_env(), **instance.env}
         settings = Settings.from_env(env)
         config = read_config(instance.data)
+        container = effective_name(config, settings.container)  # the one in effect (DESIGN 9.2)
         name = instance.name or instance.slug
         base = instance_url(settings.host, settings.port)[0]
         open_url = f"{gateway_url}/{instance.slug}/" if gateway_url else f"{base}/"
@@ -1406,13 +1410,13 @@ class Readiness:
                 self.io.say(f"  {self.t('ready.waydroid_off')}")
             else:
                 bad(self.t("ready.waydroid_unchecked"), self.t("step.waydroid_start"))
-        elif waydroid is None and settings.container and self.container_off(settings):
+        elif waydroid is None and container and self.container_off(settings, container):
             if config["container"]["start"] and known:
                 self.io.say(f"  {self.t('ready.container_off')}")
             elif config["container"]["start"]:
-                bad(self.t("ready.container_unchecked"), self.t("step.container_start", name=settings.container))
+                bad(self.t("ready.container_unchecked"), self.t("step.container_start", name=container))
             else:
-                bad(self.t("ready.no_device", address=address, detail=self.t("found.stopped")), self.t("step.container_auto", name=settings.container))
+                bad(self.t("ready.no_device", address=address, detail=self.t("found.stopped")), self.t("step.container_auto", name=container))
         elif user is not None and user.device.kind == "later" and address == DEFAULT_ADDRESS:
             steps = test.get("steps") or [{}]
             bad(self.t("ready.no_address") + f" ({address}: {steps[-1].get('detail', '-')})", self.t("step.later", guide=guide))
@@ -1430,9 +1434,9 @@ class Readiness:
         self.io.say(f"  {self.t('ready.ok', url=open_url)}")
         return True
 
-    def container_off(self, settings: Settings) -> bool:
+    def container_off(self, settings: Settings, container: str) -> bool:
         try:
-            return not asyncio.run(Container(settings).running())
+            return not asyncio.run(Container(dataclasses.replace(settings, container=container)).running())
         except ContainerError:
             return False
 

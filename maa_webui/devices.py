@@ -1,5 +1,5 @@
 """Finding the Android device for the setup (DESIGN 12.6) and a read-only check of one over adb: Docker containers that
-look like Redroid, Waydroid, the devices adb knows. Every program runs from PATH as an argument list with a timeout,
+look like Redroid (also the list of 设置 → 容器, 9.2), Waydroid, the devices adb knows. Every program runs from PATH as an argument list with a timeout,
 never through a shell; what it prints is untrusted and checked before it is used. Nothing here changes a device
 setting or starts the game."""
 
@@ -14,7 +14,7 @@ import subprocess
 from collections.abc import Mapping
 from dataclasses import dataclass, field
 
-from .settings import CONTAINER_NAME_RE
+from .settings import CONTAINER_NAME_MAX, CONTAINER_NAME_RE
 from .waydroid import ADB_PORT, Status, parse_status
 
 # The game's package per client type, as MaaCore's resource/config.json names them (`packageName`).
@@ -137,16 +137,17 @@ def _published_address(doc: dict) -> str:
     return ""
 
 
-def list_containers(tools: Tools) -> tuple[list[ContainerInfo], str | None]:
+def list_containers(tools: Tools, docker: str = "docker") -> tuple[list[ContainerInfo], str | None]:
     """Containers that look like an Android device (the image names redroid, or port 5555 is published), running or
-    stopped. The second value names the problem when docker could not be asked (see docker_problem)."""
-    listed = tools.run(["docker", "ps", "-a", "-q", "--no-trunc"])
+    stopped. The second value names the problem when docker could not be asked (see docker_problem). `docker`: the
+    program, a name on the PATH or a path (an instance's MAA_WEBUI_DOCKER_BIN)."""
+    listed = tools.run([docker, "ps", "-a", "-q", "--no-trunc"])
     if not listed.ok:
         return [], docker_problem(listed)
     ids = [line.strip() for line in listed.out.splitlines() if _CONTAINER_ID_RE.fullmatch(line.strip())]
     if not ids:
         return [], None
-    inspected = tools.run(["docker", "inspect", *ids[:200]], timeout=30)
+    inspected = tools.run([docker, "inspect", *ids[:200]], timeout=30)
     if not inspected.ok:
         return [], docker_problem(inspected)
     try:
@@ -161,7 +162,7 @@ def list_containers(tools: Tools) -> tuple[list[ContainerInfo], str | None]:
         config = doc.get("Config") if isinstance(doc.get("Config"), dict) else {}
         state = doc.get("State") if isinstance(doc.get("State"), dict) else {}
         image = str(config.get("Image") or "")[:120]
-        if not CONTAINER_NAME_RE.fullmatch(name) or len(name) > 128 or not image.isprintable():
+        if not CONTAINER_NAME_RE.fullmatch(name) or len(name) > CONTAINER_NAME_MAX or not image.isprintable():
             continue
         address = _published_address(doc)
         if "redroid" in image.lower() or address:

@@ -27,6 +27,7 @@ DEFAULT_COPILOT_URL = "https://prts.maa.plus"
 COPILOT_URL_RE = re.compile(r"https?://[^/?#\s]+(?:/[^?#\s]*)?")
 # Docker's own pattern for container names (a container ID matches it too).
 CONTAINER_NAME_RE = re.compile(r"^[a-zA-Z0-9][a-zA-Z0-9_.-]+$")
+CONTAINER_NAME_MAX = 128
 # The web UI's own releases (DESIGN 13): GitHub's answer for the latest release of this repository. Only forks and the
 # tests name another one (MAA_WEBUI_RELEASE_URL), always of this shape, which also names the repository `origin` must be.
 DEFAULT_RELEASE_URL = f"https://api.github.com/repos/{RELEASE_REPO}/releases/latest"
@@ -227,7 +228,7 @@ class Settings:
     cc: str = "cc"
     # Shown in the tab title and the top bar, to tell instances apart (DESIGN 12.1). Empty: not shown.
     name: str = ""
-    # The device's Docker container (DESIGN 9.2), from the environment only; empty: no container handling.
+    # The device's Docker container (DESIGN 9.2) until one is chosen under 设置 → 容器 (config `container.name`); empty: none.
     container: str = ""
     docker_bin: str = "docker"
     # Waydroid as the device (DESIGN 9.5), started as a user unit through systemd-run (systemctl and journalctl are taken

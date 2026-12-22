@@ -80,7 +80,7 @@ scripts/install.sh
 | `MAA_WEBUI_SHARED_CACHE` | `~/.cache/maa-webui`（或 `$XDG_CACHE_HOME/maa-webui`） | 同一用户的所有实例共用的缓存目录 |
 | `MAA_WEBUI_NAME` | 空 | 显示在标签页标题和顶栏的实例名称 |
 | `MAA_WEBUI_SLUG` | `main` | 主实例在网关后面的路径，即 `/main/`（见下文） |
-| `MAA_WEBUI_CONTAINER` | 空 | 设备所在的 Docker 容器（见下文「设备在 Docker 容器里」） |
+| `MAA_WEBUI_CONTAINER` | 空 | 设备所在的 Docker 容器，在「设置 → 容器」里选定之前用它（见下文「设备在 Docker 容器里」） |
 | `MAA_WEBUI_DOCKER_BIN` | `docker` | 启动和停止该容器用的 docker |
 | `MAA_WEBUI_TOUCH` | 空 | 设为 `1` 时可以在截图上点击设备（见下文） |
 | `CC` | `cc` | 编译「合成数量」程序库用的 C 编译器 |
@@ -139,13 +139,13 @@ scripts/install-gateway.sh
 
 ### 设备在 Docker 容器里
 
-如果设备是一个 Docker 容器（例如 Redroid，见 [docs/DEVICES.md](docs/DEVICES.md)），可以像 Windows 版 MAA 启动和关闭模拟器那样处理它（安装时的问题会设置好）：在 `local.env`（额外实例则是 `instances/<名称>/local.env`，或 `add-instance.sh` 的 `--container 容器名`）里写上 `MAA_WEBUI_CONTAINER=容器名`，重启服务后「设置」里会多出「容器」一栏：
+如果设备是一个 Docker 容器（例如 Redroid，见 [docs/DEVICES.md](docs/DEVICES.md)），可以像 Windows 版 MAA 启动和关闭模拟器那样处理它（安装时的问题会设置好）：在「设置 → 容器」里从找到的安卓容器中选一个（选择即生效，不用重启）；`local.env`（额外实例则是 `instances/<名称>/local.env`，或 `add-instance.sh` 的 `--container 容器名`）里的 `MAA_WEBUI_CONTAINER=容器名` 是选定之前的默认值。「容器」一栏还有：
 
 - **运行前启动容器**：一键长草、单项运行、自动战斗和牛杂开始前，容器没有运行就 `docker start`，等 Android 启动完成（最多 3 分钟）再启动 maa。等待期间可以停止。
 - **运行结束后停止容器**：运行结束后等待设定的分钟数（默认 6），期间没有新的运行就 `adb disconnect` 并 `docker stop`；定时任务即将开始时保持运行。
 - **任务完成后 → 退出容器**（一键长草）：任务列表结束后立即停止容器或 Waydroid；「退出 明日方舟」只关闭游戏。
 
-容器名只能在 `local.env` 里设置，页面和 API 都看不到它。更新不会启动或停止容器。
+只能选像安卓设备的容器（镜像名含 redroid，或发布了 5555 端口）。运行日志里不会出现容器名。更新不会启动或停止容器。
 
 ## 数据目录
 

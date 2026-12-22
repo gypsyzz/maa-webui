@@ -1,5 +1,5 @@
 """The device's Docker container (DESIGN 9.2) with a fake docker and a fake adb that follows it: started and waited
-for before a run, stopped some minutes after, never named through the API."""
+for before a run, stopped some minutes after, never named in the log. Choosing it on the page: tests/test_container_setting.py."""
 
 from __future__ import annotations
 
@@ -26,7 +26,7 @@ with warnings.catch_warnings():
 
 from maa_webui.app import create_app
 
-NAME = "device-1"  # the container's name: it must never show up in the API or the log
+NAME = "device-1"  # the container's name (MAA_WEBUI_CONTAINER): it must never show up in the log
 ADDRESS = "127.0.0.1:5555"
 
 
@@ -198,7 +198,7 @@ class StartTest(ContainerTestBase):
         self.assertEqual(controller.runner.exit_code, 0)
         self.assertEqual(self.docker_calls(), [])
         self.assertIsNone(controller.scheduler.container_stop_at)
-        self.assertEqual(controller.state()["container"], {"configured": False, "stop_at": None})
+        self.assertEqual(controller.state()["container"], {"configured": False, "available": True, "stop_at": None})
         self.assertFalse([text for text in self.texts(controller) if text.startswith("container:")])
 
     async def test_screenshot_and_connection_test_name_the_stopped_container(self) -> None:
@@ -399,14 +399,17 @@ class NameTest(TempDirMixin, unittest.TestCase):
         self.assertEqual(Settings.from_env({}).container, "")
         self.assertEqual(Settings.from_env({"MAA_WEBUI_DOCKER_BIN": "/opt/docker"}).docker_bin, "/opt/docker")
 
-    def test_api_neither_accepts_nor_shows_the_name(self) -> None:
+    def test_the_environments_name_stays_out_of_the_config_state_and_log(self) -> None:
+        """MAA_WEBUI_CONTAINER is the default (config container.name null): it is named only by GET /api/containers
+        (tests/test_container_setting.py). The other keys of the section keep their checks."""
         self.make_tmp()
-        settings = self.make_settings(container=NAME)
+        settings = self.make_settings(container=NAME)  # docker: missing (support.make_settings)
         with TestClient(create_app(settings), base_url="http://127.0.0.1:3001") as client:
             headers = {"X-MAA-WebUI": "1"}
             rev = client.get("/api/config").json()["rev"]
             bad = [
-                ({"container": {"name": "other"}}, "container.name"),
+                ({"container": {"name": "other"}}, "container.name"),  # docker cannot be asked: not taken
+                ({"container": {"name": "a b"}}, "container.name"),
                 ({"container": {"start": "yes"}}, "container.start"),
                 ({"container": {"stop_delay_minutes": 0}}, "container.stop_delay_minutes"),
                 ({"container": {"stop_delay_minutes": 121}}, "container.stop_delay_minutes"),
@@ -418,13 +421,13 @@ class NameTest(TempDirMixin, unittest.TestCase):
                     self.assertEqual((response.status_code, response.json().get("field")), (400, field), response.text)
             response = client.put("/api/config", json={"config": {"container": {"start": True, "stop": True, "stop_delay_minutes": 120}}, "rev": rev}, headers=headers)
             self.assertEqual(response.status_code, 200, response.text)
-            self.assertEqual(response.json()["config"]["container"], {"start": True, "stop": True, "stop_delay_minutes": 120})
+            self.assertEqual(response.json()["config"]["container"], {"name": None, "start": True, "stop": True, "stop_delay_minutes": 120})
             state = client.get("/api/state").json()
-            self.assertEqual(state["container"], {"configured": True, "stop_at": None})
+            self.assertEqual(state["container"], {"configured": True, "available": False, "stop_at": None})
             for path in ("/api/state", "/api/config", "/api/catalog", "/api/log", "/", "/settings"):
                 with self.subTest(path=path):
                     self.assertNotIn(NAME, client.get(path).text)
-
+            self.assertEqual(client.get("/api/containers").json(), {"current": NAME, "containers": [], "problem": "missing"})
 
 if __name__ == "__main__":
     unittest.main()

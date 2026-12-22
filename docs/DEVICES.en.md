@@ -31,7 +31,7 @@ Needs Docker and the kernel's binder module (see redroid-doc for your distributi
 - Publish adb on loopback only: `-p 127.0.0.1:5555:5555`. A second container takes another host port (`127.0.0.1:5556:5555`, …) and a data folder of its own.
 - Address: `127.0.0.1:5555` (the host port). The installation lists containers whose image names redroid or that publish 5555, with that address.
 - Resolution: set when the container is created (see redroid-doc; the recipe sets 1280x720).
-- Start and stop: the web UI can start the container before a run and stop it some minutes after, as MAA on Windows does with the emulator (`MAA_WEBUI_CONTAINER` in `local.env`, Settings → Container). Switch the stop off if you also play on it yourself. Give every instance its own container: two instances with one container start and stop it for each other.
+- Start and stop: the web UI can start the container before a run and stop it some minutes after, as MAA on Windows does with the emulator (choose the container under Settings → Container; until then `MAA_WEBUI_CONTAINER` in `local.env`). Switch the stop off if you also play on it yourself. Give every instance its own container: two instances with one container start and stop it for each other.
 - Your user needs permission for docker (the `docker` group), for the installation and for the service.
 
 ## Waydroid

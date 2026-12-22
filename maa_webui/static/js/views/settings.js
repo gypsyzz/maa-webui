@@ -1,9 +1,9 @@
-// 设置: 连接设置, 容器 (only with MAA_WEBUI_CONTAINER), 游戏设置, 定时执行, 性能设置, 软件更新, 界面设置. Every control saves its config path at once
+// 设置: 连接设置, 容器 (with a device container or docker to choose one), 游戏设置, 定时执行, 性能设置, 软件更新, 界面设置. Every control saves its config path at once
 // (debounced, see store.js); server validation errors show next to the control that owns the path. 软件更新 has three
 // parts: MAA (versions and maa-cli's update commands), WebUI (its own releases, DESIGN 13) and what both share.
 
 import {errorText, get, post} from "../api.js";
-import {addressPlaceholderKey, presetHelpKey} from "../device.js";
+import {addressPlaceholderKey, containerChoices, presetHelpKey} from "../device.js";
 import {clear, h, icon, nextId} from "../dom.js";
 import {bindText, formatTime, lang as pageLang, onLangChange, setLang, t} from "../i18n.js";
 import {LogView} from "../log.js";
@@ -18,6 +18,11 @@ const TOUCH_MODES = ["ADB", "MiniTouch", "MaaTouch", "MaaFwAdb"];
 const CLIENT_TYPES = ["Official", "Bilibili", "txwy", "YoStarEN", "YoStarJP", "YoStarKR"];
 const UPDATE_TARGETS = ["hot-update", "core", "cli"];
 const THEMES = ["system", "light", "dark"];
+
+// 容器 is shown with a device container, or with docker to choose one (DESIGN 9.2).
+function hasContainerSection() {
+  return Boolean(runState.container || runState.containerAvailable);
+}
 // 软件更新 last, so that scrolling to the end shows it; 关于 right before it.
 const SECTIONS = ["connection", "container", "game", "schedule", "performance", "ui", "about", "update"];
 
@@ -94,8 +99,8 @@ export class SettingsView {
       this.renderNextUpdate();
       this.renderLastAuto();
       this.renderContainerStop();
-      // The container section exists only when the server has one configured.
-      if (Boolean(runState.container) !== Boolean(this.content.querySelector("#settings-container"))) this.render();
+      if (hasContainerSection() !== Boolean(this.content.querySelector("#settings-container"))) this.render();
+      else this.renderContainerPicker();
     });
     onLangChange(() => this.render());
     this.render();
@@ -195,13 +200,14 @@ export class SettingsView {
     const scroll = this.content.scrollTop;
     clear(this.nav);
     const navList = h("ul");
-    for (const key of SECTIONS.filter((section) => section !== "container" || runState.container)) {
+    for (const key of SECTIONS.filter((section) => section !== "container" || hasContainerSection())) {
       navList.append(h("li", {}, h("a", {href: `#settings-${key}`, class: "nav-link", i18n: `settings.section.${key}`, on: {click: (event) => this.jumpTo(event, key)}})));
     }
     this.nav.append(navList);
     clear(this.content);
+    this.containerPicker = null;
     if (!config.doc || !config.doc.connection) return;
-    this.content.append(this.connectionSection(), runState.container ? this.containerSection() : "", this.gameSection(), this.scheduleSection(), this.performanceSection(), this.uiSection(), this.aboutSection(), this.updateSection());
+    this.content.append(this.connectionSection(), hasContainerSection() ? this.containerSection() : "", this.gameSection(), this.scheduleSection(), this.performanceSection(), this.uiSection(), this.aboutSection(), this.updateSection());
     this.content.scrollTop = scroll;
     this.resizer.disconnect();
     for (const section of this.content.querySelectorAll(".settings-section")) this.resizer.observe(section);
@@ -483,19 +489,63 @@ export class SettingsView {
     return h("div", {class: "update-part", attrs: {role: "group", "aria-labelledby": id}}, h("h3", {class: "part-title", id, i18n: `update.part.${key}`}), children);
   }
 
-  // The device's Docker container: started before a run, stopped some minutes after (DESIGN 9.2). Which container
-  // is set in local.env only; this page never sees its name.
+  // The device's Docker container: chosen from the Android containers docker finds, started before a run, stopped some
+  // minutes after (DESIGN 9.2). The list is asked for when the section is drawn and when the select gets the focus.
   containerSection() {
     this.containerStopLine = h("p", {class: "next-timer"});
     this.renderContainerStop();
-    return this.section(
-      "container",
-      h("p", {class: "help", i18n: "settings.container.help"}),
+    const select = h("select", {class: "input", id: nextId("set"), disabled: true});
+    const problem = h("p", {class: "field-note", hidden: true});
+    const name = this.row("container.name", "settings.container.name", select);
+    name.append(problem);
+    const rows = [
       this.check("container.start", "settings.container.start", "settings.container.start_help"),
       this.check("container.stop", "settings.container.stop", "settings.container.stop_help"),
       this.row("container.stop_delay_minutes", "settings.container.delay", this.minutesInput()),
-      this.containerStopLine,
-    );
+    ];
+    this.containerPicker = {select, problem, rows, answer: null, failed: false, loading: false};
+    select.addEventListener("change", () => {
+      this.set("container.name", select.value);
+      this.renderContainerPicker();
+    });
+    select.addEventListener("focus", () => this.loadContainers());
+    this.renderContainerPicker();
+    this.loadContainers();
+    return this.section("container", name, ...rows, this.containerStopLine);
+  }
+
+  async loadContainers() {
+    const picker = this.containerPicker;
+    if (!picker || picker.loading) return;
+    picker.loading = true;
+    try {
+      picker.answer = await get("/api/containers");
+      picker.failed = false;
+    } catch {
+      picker.failed = !picker.answer;
+    } finally {
+      picker.loading = false;
+    }
+    if (this.containerPicker === picker) this.renderContainerPicker();
+  }
+
+  // The select's options (rebuilt only when they change, so an open list is left alone), the line under it, and the
+  // rows below it, which need a container.
+  renderContainerPicker() {
+    const picker = this.containerPicker;
+    if (!picker) return;
+    const choices = containerChoices(picker.answer, this.value("container.name"), t);
+    const options = [...picker.select.options];
+    if (options.length !== choices.options.length || choices.options.some((option, index) => options[index].value !== option.value || options[index].textContent !== option.label)) {
+      picker.select.replaceChildren(...choices.options.map((option) => h("option", {value: option.value, text: option.label})));
+    }
+    picker.select.value = choices.selected;
+    picker.select.disabled = !picker.answer;
+    const problem = choices.problem || (picker.failed ? "settings.container.problem.failed" : null);
+    picker.problem.hidden = !problem;
+    if (problem) bindText(picker.problem, problem);
+    const chosen = choices.known ? choices.selected !== "" : Boolean(runState.container);
+    for (const row of picker.rows) for (const control of row.querySelectorAll("input, select")) control.disabled = !chosen;
   }
 
   // Whole minutes from 1 to 120; other input is marked and not saved.

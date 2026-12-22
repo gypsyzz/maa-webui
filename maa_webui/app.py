@@ -216,7 +216,10 @@ def create_app(settings: Settings | None = None) -> Starlette:
         body = await read_json_body(request)
         if "config" not in body:
             raise ValidationError("config is required", "config")
-        return JSONResponse(await controller.store.update_config(body["config"], body.get("rev")))
+        return JSONResponse(await controller.update_config(body["config"], body.get("rev")))
+
+    async def api_containers(request: Request) -> Response:
+        return JSONResponse(await controller.containers())
 
     # Device ------------------------------------------------------------------
 
@@ -276,6 +279,7 @@ def create_app(settings: Settings | None = None) -> Starlette:
         Route("/api/copilot/summary", api_copilot_summary, methods=["GET"]),
         Route("/api/config", api_config_get, methods=["GET"]),
         Route("/api/config", api_config_put, methods=["PUT"]),
+        Route("/api/containers", api_containers, methods=["GET"]),
         Route("/api/connection/test", api_connection_test, methods=["POST"]),
         Route("/api/screenshot.png", api_screenshot, methods=["GET"]),
         Route("/api/touch", api_touch, methods=["POST"]),

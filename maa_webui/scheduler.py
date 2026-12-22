@@ -435,12 +435,13 @@ class Scheduler:
             self.runner.log(f"container: stopping it at {self.container_stop_at:%H:%M} ({self.store.config['container']['stop_delay_minutes']} min after this run) unless a run starts before")
         self._save_state()
 
-    def cancel_container_stop(self) -> None:
-        """A run that uses the device begins: it plans its own stop when it ends."""
+    def cancel_container_stop(self, reason: str = "a run has started") -> None:
+        """A run that uses the device begins: it plans its own stop when it ends. Or the container setting was changed
+        (DESIGN 9.2): the stop was planned for the one before."""
         if self.container_stop_at is None:
             return
         self.container_stop_at = None
-        self.runner.log(f"{self.container_stop_exit or 'container'}: planned stop cancelled, a run has started")
+        self.runner.log(f"{self.container_stop_exit or 'container'}: planned stop cancelled, {reason}")
         self.container_stop_exit = None
         self._save_state()
 

@@ -23,7 +23,7 @@ Adds an extra maa-webui instance for another device: instances/NAME/local.env wi
 MAA_WEBUI_NAME=NAME, its data in instances/NAME/data, and the user unit maa-webui@NAME.service (enabled and started
 unless --no-service). Every other setting comes from the project's local.env; set the device in the instance's page.
 --container: the device's Docker container (MAA_WEBUI_CONTAINER), which the instance can start before a run and stop
-after it (switched on under Settings → Container).
+after it (switched on under Settings → Container); the default until one is chosen there.
 NAME: letters, digits, - and _ (at most 32, starting with a letter or digit). PORT: a free port, not used by the main
 instance or another one.
 EOF
@@ -146,7 +146,8 @@ main() {
 # project's file: set them here. Everything else (maa-cli, adb, resource) is shared unless set here.
 MAA_WEBUI_PORT=$PORT
 MAA_WEBUI_NAME=$NAME
-# The device's Docker container, started before a run and stopped after it when switched on in the page.
+# The device's Docker container, started before a run and stopped after it when switched on in the page; the default
+# until one is chosen under Settings → Container.
 $container_line
 # 1: the screenshot panel can tap, swipe and press Back on the device (the page has no login).
 #MAA_WEBUI_TOUCH=

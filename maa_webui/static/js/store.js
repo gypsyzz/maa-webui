@@ -353,7 +353,9 @@ class ConfigStore extends Emitter {
         this.saver.networkFailure(error);
         return false;
       }
-      toast(error.status === 409 ? t("msg.conflict_reloaded") : `${t("msg.save_failed")}: ${errorText(error)}`, error.status === 409 ? "warn" : "error");
+      // A stale rev is a conflict; any other refusal (also a 409, such as a container change during a run) is shown as it is.
+      const conflict = error.status === 409 && (!error.field || error.field === "rev");
+      toast(conflict ? t("msg.conflict_reloaded") : `${t("msg.save_failed")}: ${errorText(error)}`, conflict ? "warn" : "error");
       this.saver.dirty = false;
       await this.load().catch(() => {});
       this.emit("failed", error);
@@ -414,6 +416,8 @@ class RunStore extends Emitter {
     this.lastAutoUpdate = null; // {at, ok, log_seq}
     this.enabled = true; // the timer switch (DESIGN 12.4)
     this.setupHint = false; // the first-visit hint of 一键长草 (DESIGN 11)
+    this.container = null; // {configured, available, stop_at} while there is a device container (DESIGN 9.2)
+    this.containerAvailable = false; // docker is there to choose one under 设置 → 容器
     this.boot = null;
     this.streamConnected = false;
   }
@@ -450,8 +454,9 @@ class RunStore extends Emitter {
     this.webuiLatest = typeof doc.webui_latest === "string" ? doc.webui_latest : null;
     this.maaUpdateFailed = doc.maa_update_failed === true;
     this.lastAutoUpdate = doc.last_auto_update && typeof doc.last_auto_update === "object" ? doc.last_auto_update : null;
-    // Whether this instance has a device container (MAA_WEBUI_CONTAINER in local.env; the API never names it).
+    // Whether this instance has a device container (chosen under 设置 → 容器, else MAA_WEBUI_CONTAINER), and docker to choose one.
     this.container = doc.container && doc.container.configured ? doc.container : null;
+    this.containerAvailable = Boolean(doc.container && doc.container.available);
     // Touch input from the screenshot panel is allowed (MAA_WEBUI_TOUCH=1 on the server).
     this.touch = doc.touch === true;
     this.setupHint = doc.setup_hint === true;
