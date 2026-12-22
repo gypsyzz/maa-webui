@@ -592,7 +592,10 @@ class SelectorAndSwitchTest(GatewayTestBase):
                 answer = self.post("/api/instances/enabled", body)
                 self.assertEqual((answer.status, answer.json()["field"]), (400, field))
         self.assertEqual(ask(self.gw, "GET", "/api/instances/enabled").status, 405)
-        self.assertEqual(self.post("/api/instances").status, 405)
+        # POST /api/instances adds a user (DESIGN 12.5, tests/test_adduser.py): without a name a 400; other methods 405.
+        answer = self.post("/api/instances")
+        self.assertEqual((answer.status, answer.json()["field"]), (400, "name"))
+        self.assertEqual(ask(self.gw, "PUT", "/api/instances", headers=WRITE).status, 405)
 
     def test_selector_language(self) -> None:
         def title(**kwargs: Any) -> str:

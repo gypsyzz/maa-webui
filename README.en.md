@@ -110,7 +110,7 @@ The installation's questions set up several people at once (one instance each, a
 scripts/add-instance.sh second 3002
 ```
 
-This creates `instances/second/` (git-ignored) with its own `local.env` (port 3002, the name `second` shown on the page) and data folder, and installs, enables and starts the user service `maa-webui@second.service`. Every other setting comes from the project's `local.env` (except port, allowed hosts, data folder and name). Then open `http://127.0.0.1:3002/` and set this device under Settings → Connection. Add `--no-service` to skip the service and start it with `scripts/run.sh second`. Running it again is safe: an existing `local.env` is not changed.
+This creates `instances/second/` (git-ignored) with its own `local.env` (port 3002, the name `second` shown on the page) and data folder, and installs, enables and starts the user service `maa-webui@second.service`. Every other setting comes from the project's `local.env` (except port, allowed hosts, data folder and name). Then open `http://127.0.0.1:3002/` and set this device under Settings → Connection. Add `--no-service` to skip the service and start it with `scripts/run.sh second`. Running it again is safe: an existing `local.env` is not changed. With the gateway (below), a user can also be added from its entry page by name; then set the device in that user's Settings.
 
 To remove one: `systemctl --user disable --now maa-webui@second.service`, then delete `instances/second`.
 

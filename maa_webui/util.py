@@ -56,14 +56,20 @@ async def read_json_body(request: Any) -> dict[str, Any]:
     return body
 
 
-def switch_body(body: dict[str, Any], fields: tuple[str, ...]) -> dict[str, Any]:
-    """A timer switch request (DESIGN 12.4): exactly `fields`, `enabled` true or false. The gateway checks its `slug` itself."""
+def exact_fields(body: dict[str, Any], fields: tuple[str, ...]) -> dict[str, Any]:
+    """The body when it has exactly `fields`; 400 naming the first unknown or missing one otherwise."""
     for name in body:
         if name not in fields:
             raise ValidationError(f"unknown field {name}", name)
     for name in fields:
         if name not in body:
             raise ValidationError(f"{name} is required", name)
+    return body
+
+
+def switch_body(body: dict[str, Any], fields: tuple[str, ...]) -> dict[str, Any]:
+    """A timer switch request (DESIGN 12.4): exactly `fields`, `enabled` true or false. The gateway checks its `slug` itself."""
+    exact_fields(body, fields)
     if not isinstance(body["enabled"], bool):
         raise ValidationError("enabled must be true or false", "enabled")
     return body

@@ -110,7 +110,7 @@ scripts/install.sh
 scripts/add-instance.sh second 3002
 ```
 
-这会创建 `instances/second/`（不进 git）：自己的 `local.env`（端口 3002、页面上显示的名称 `second`）和数据文件夹，并安装、启用、启动用户服务 `maa-webui@second.service`。其余设置沿用项目的 `local.env`（端口、允许的主机名、数据文件夹和名称除外）。然后打开 `http://127.0.0.1:3002/`，在「设置 → 连接设置」里填这台设备。不装服务时加 `--no-service`，再用 `scripts/run.sh second` 在前台启动。重复运行是安全的：已有的 `local.env` 不会被改动。
+这会创建 `instances/second/`（不进 git）：自己的 `local.env`（端口 3002、页面上显示的名称 `second`）和数据文件夹，并安装、启用、启动用户服务 `maa-webui@second.service`。其余设置沿用项目的 `local.env`（端口、允许的主机名、数据文件夹和名称除外）。然后打开 `http://127.0.0.1:3002/`，在「设置 → 连接设置」里填这台设备。不装服务时加 `--no-service`，再用 `scripts/run.sh second` 在前台启动。重复运行是安全的：已有的 `local.env` 不会被改动。有网关（见下文）时，也可以在网关首页填个名字添加用户，再到这个用户的「设置」里填设备。
 
 删除：`systemctl --user disable --now maa-webui@second.service`，再删掉 `instances/second`。
 

@@ -229,6 +229,15 @@ class StatusBoard:
             raise ApiError(502, f"{who} answered without the timer switch; it may run an older version")
         return doc["enabled"]
 
+    async def wait_until_answers(self, client: httpx.AsyncClient, instance: Instance, limit: float, interval: float = 0.25) -> bool:
+        """Ask an instance's state a few times a second until it answers, for at most `limit` seconds (a user just added, DESIGN 12.5)."""
+        deadline = time.monotonic() + limit
+        while (await self._ask(client, instance))["state"] == "offline":
+            if time.monotonic() >= deadline:
+                return False
+            await asyncio.sleep(interval)
+        return True
+
     async def _ask(self, client: httpx.AsyncClient, instance: Instance) -> dict[str, Any]:
         url, host = instance_url(instance.host, instance.port, "/api/state")
         try:

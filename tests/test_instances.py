@@ -201,6 +201,9 @@ class InstanceScriptsTest(TempDirMixin, unittest.TestCase):
         result = self.script("add-instance.sh", "third", str(free_port()), "--no-service")
         self.assertIn("#MAA_WEBUI_CONTAINER=\n", (self.root / "instances" / "third" / "local.env").read_text())
         self.assertNotIn("MAA_WEBUI_CONTAINER", self.run_env("third"))
+        # Touch input: a commented example only (the gateway's 添加用户 sets it after it, DESIGN 12.5), so it stays off.
+        self.assertIn("\n#MAA_WEBUI_TOUCH=\n", (self.root / "instances" / "third" / "local.env").read_text())
+        self.assertNotIn("MAA_WEBUI_TOUCH", self.run_env("third", MAA_WEBUI_TOUCH="1"))
         for bad in ("x", "-x", "a b", "a;b", "$(id)"):
             with self.subTest(bad=bad):
                 result = self.script("add-instance.sh", "fourth", str(free_port()), "--container", bad, "--no-service")

@@ -2996,6 +2996,72 @@ pre.webui-log {
   color: var(--danger);
 }
 
+/* 添加用户 (DESIGN 12.3): a slim strip under the grid and as wide as it, not one of its boxes. At rest a dashed button;
+   clicked, a form of the same height in its place, and one line under it for an error. */
+.selector-add {
+  flex: none;
+  margin-top: var(--box-gap);
+}
+
+.selector-add-open {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  width: 100%;
+  min-height: 52px;
+  padding: 6px 16px;
+  border: 1px dashed var(--border-strong);
+  border-radius: 10px;
+  background: none;
+  color: var(--text-2);
+  font-size: 15px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.selector-add-open:hover {
+  border-color: var(--primary);
+  background: var(--primary-soft);
+  color: var(--primary);
+}
+
+.selector-add-open:focus-visible {
+  outline: 3px solid var(--primary);
+  outline-offset: 2px;
+}
+
+.selector-add-form {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 52px;
+  padding: 6px;
+  border: 1px solid var(--border-strong);
+  border-radius: 10px;
+  background: var(--region);
+}
+
+.selector-add-form .input {
+  flex: 1 1 0;
+  width: auto;
+  min-width: 0;
+  min-height: 38px;
+  font-size: 16px; /* no zoom on focus in a phone's browser */
+}
+
+.selector-add-form .btn {
+  flex: none;
+  min-height: 38px;
+}
+
+.selector-add-error {
+  margin: 6px 4px 0;
+  font-size: 13px;
+  color: var(--danger);
+  overflow-wrap: anywhere;
+}
+
 /* The gateway's own pages (DESIGN 12.5): no such instance, or one that does not answer. */
 .gateway-message {
   width: 100%;
@@ -3060,5 +3126,25 @@ pre.webui-log {
   .instance-box-status,
   .instance-box-timer {
     font-size: 12px;
+  }
+
+  .selector-add-open,
+  .selector-add-form {
+    min-height: 48px;
+    border-radius: 8px;
+  }
+
+  .selector-add-form {
+    gap: 6px;
+    padding: 5px;
+  }
+
+  .selector-add-form .input,
+  .selector-add-form .btn {
+    min-height: 36px;
+  }
+
+  .selector-add-form .btn {
+    padding: 4px 12px;
   }
 }

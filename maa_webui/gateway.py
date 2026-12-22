@@ -14,7 +14,7 @@ import logging
 import os
 import re
 import time
-from collections.abc import AsyncIterator, Mapping
+from collections.abc import AsyncIterator, Callable, Mapping
 from contextlib import asynccontextmanager
 from dataclasses import dataclass
 from pathlib import Path
@@ -31,10 +31,12 @@ from starlette.templating import Jinja2Templates
 from starlette.types import ASGIApp, Receive, Scope, Send
 
 from . import __version__
+from .adduser import PINYIN_COMMAND, AddUser, check_room, name_from
 from .constants import UI_LANGS
 from .guards import MAX_BODY, PAGE_CSP, PREFIX_HEADER, SECURITY_HEADERS, Guard, PageFiles, accepted_hosts, request_headers, send_json, with_security_headers
 from .instances import Instance, InstanceList, StatusBoard, instance_url
 from .settings import PACKAGE_DIR, REPO_DIR
+from .setup import port_free
 from .util import ApiError, ValidationError, read_json_body, switch_body
 
 log = logging.getLogger("maa_webui.gateway")
@@ -70,6 +72,12 @@ class GatewaySettings:
     status_timeout: float = 1.5
     status_ttl: float = 2.0
     switch_timeout: float = 3.0
+    # Adding a user (DESIGN 12.5), replaced by the tests: the scripts' environment (None: the gateway's own), whether
+    # nothing listens on a port, the child that turns Chinese characters into pinyin, the wait for the new instance.
+    script_env: Mapping[str, str] | None = None
+    port_free: Callable[[int], bool] = port_free
+    pinyin_command: tuple[str, ...] = PINYIN_COMMAND
+    add_wait: float = 20.0
 
     @classmethod
     def from_env(cls, env: Mapping[str, str] | None = None) -> GatewaySettings:
@@ -213,6 +221,7 @@ class Gateway:
         self.settings = settings
         self.list = InstanceList(settings.root, REPO_DIR / "scripts" / "common.sh")
         self.board = StatusBoard(timeout=settings.status_timeout, ttl=settings.status_ttl, switch_timeout=settings.switch_timeout)
+        self.adder = AddUser(settings.root, settings.port, settings.script_env, settings.port_free, settings.pinyin_command)
         self.templates = Jinja2Templates(directory=str(PACKAGE_DIR / "templates"))
         self.strings = {lang: json.loads((PACKAGE_DIR / "catalog" / "i18n" / f"{lang}.json").read_text(encoding="utf-8")) for lang in UI_LANGS}
         self.client: httpx.AsyncClient | None = None
@@ -238,10 +247,10 @@ class Gateway:
             raise ApiError(503, "the gateway is starting or stopping")
         return self.client
 
-    async def instances(self) -> list[Instance]:
-        """The instance list, read again (in a thread: it may run bash) at most once per `list_ttl`."""
+    async def instances(self, fresh: bool = False) -> list[Instance]:
+        """The instance list, read again (in a thread: it may run bash) at most once per `list_ttl`, or now when `fresh`."""
         async with self._list_lock:
-            if self._listed is None or time.monotonic() - self._listed[0] >= self.settings.list_ttl:
+            if fresh or self._listed is None or time.monotonic() - self._listed[0] >= self.settings.list_ttl:
                 self._listed = (time.monotonic(), await asyncio.to_thread(self.list.all))
             return self._listed[1]
 
@@ -261,26 +270,53 @@ class Gateway:
             query = request.url.query
             return RedirectResponse(f"/{instances[0].slug}/farm" + (f"?{query}" if query else ""), status_code=302)
         lang = self.lang(request)
-        texts = {key: text for key, text in self.strings[lang].items() if key.startswith(("selector.", "timers."))}
+        # The selector's own texts, the timer switch's, and the one its requests show when the gateway cannot be reached.
+        texts = {key: text for key, text in self.strings[lang].items() if key.startswith(("selector.", "timers.")) or key == "msg.network_error"}
         entries = [{"slug": item.slug, "name": item.name, "main": item.main} for item in instances]
-        context = {"lang": lang, "instances": entries, "strings": texts, "title": texts.get("selector.title", "")}
+        context = {"lang": lang, "instances": entries, "strings": texts, "title": texts.get("selector.title", ""), "can_add": self.adder.available()}
         return self.templates.TemplateResponse(request, "selector.html", context, headers={"Content-Security-Policy": PAGE_CSP})
 
     async def api(self, request: Request) -> Response:
-        """`GET /api/instances`, `POST /api/instances/enabled`; any other `/api/` path is not the gateway's."""
-        routes = {"instances": (SAFE, self.api_instances), "instances/enabled": (("POST",), self.api_enabled), "version": (SAFE, self.api_version)}
+        """`GET` and `POST /api/instances`, `POST /api/instances/enabled`, `GET /api/version`; any other `/api/` path is
+        not the gateway's."""
+        routes = {
+            "instances": {"GET": self.api_instances, "HEAD": self.api_instances, "POST": self.api_add},
+            "instances/enabled": {"POST": self.api_enabled},
+            "version": {"GET": self.api_version, "HEAD": self.api_version},
+        }
         route = routes.get(request.path_params["rest"])
         if route is None:
             raise ApiError(404, "not found: an instance's API is under /<slug>/api/")
-        methods, handler = route
-        if request.method not in methods:
-            raise HTTPException(405, headers={"Allow": ", ".join(methods)})
+        handler = route.get(request.method)
+        if handler is None:
+            raise HTTPException(405, headers={"Allow": ", ".join(route)})
         return await handler(request)
 
     async def api_instances(self, request: Request) -> Response:
         instances = await self.instances()
         states = await self.board.statuses(self.http(), instances)
         return JSONResponse([{"slug": item.slug, "name": item.name, "main": item.main, **state} for item, state in zip(instances, states, strict=True)])
+
+    async def api_add(self, request: Request) -> Response:
+        """Add a user by name (DESIGN 12.5). One request at a time: a second one waits, then finds the first one's
+        instance in the list. Answered once the new instance answers, or after `add_wait` seconds without it."""
+        name = name_from(await read_json_body(request))
+        client = self.http()
+        async with self.adder.lock:
+            instances = await self.instances(fresh=True)
+            check_room(name, instances)
+            if not self.adder.available():
+                raise ApiError(503, "users cannot be added here: systemctl or the add-instance script is missing", code="add_unavailable")
+            try:
+                slug = await asyncio.to_thread(self.adder.create, name, instances)
+            finally:
+                self._listed = None
+                self.board.invalidate()
+            added = (await self.by_slug()).get(slug)
+            if added is not None and not await self.board.wait_until_answers(client, added, self.settings.add_wait):
+                log.info("instance /%s has not answered within %g s of being added", slug, self.settings.add_wait)
+            self.board.invalidate()
+        return JSONResponse({"slug": slug, "name": name}, status_code=201)
 
     async def api_version(self, request: Request) -> Response:
         """The gateway's version: the web UI's update waits until a restarted gateway answers with the new one (DESIGN 13)."""

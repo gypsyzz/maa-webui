@@ -4,15 +4,19 @@
 //
 // Each box has the instance's timer switch (DESIGN 12.4) in a strip at its foot. The strip is not part of the link, so
 // a click on the switch, or beside it, never opens the instance. The gateway passes the switch on to the instance.
+//
+// Under the grid, when the gateway can add users, a strip 添加用户 that turns into a form asking for a name (DESIGN
+// 12.5): the gateway chooses the rest, and the new user's device is then set in its own 设置.
 
 import {errorText, get, post} from "./api.js";
 import {h, icon} from "./dom.js";
 import {formatTime, initI18n, t} from "./i18n.js";
-import {boxHref, boxName, rowsFor, sameInstances, statusLine, switchFor} from "./instances.js";
+import {addErrorText, boxHref, boxName, nameUsable, rowsFor, sameInstances, statusLine, switchFor} from "./instances.js";
 import {createTimerSwitch} from "./timerswitch.js";
 
 const POLL_MS = 5000;
 const MARKS = {starting: "play", running: "play", stopping: "stop", offline: "x"};
+const NAME_MAX = 40;
 
 const grid = document.getElementById("instances");
 const strings = JSON.parse(grid.dataset.strings || "{}");
@@ -114,6 +118,79 @@ async function poll() {
   }
 }
 
+// The strip under the grid: at rest one button; clicked, a form in its place (name, 添加, 取消), one line for an error.
+function buildAdd() {
+  const open = h("button", {type: "button", class: "selector-add-open"}, icon("plus", 18), h("span", {text: t("selector.add")}));
+  const input = h("input", {type: "text", class: "input selector-add-name", placeholder: t("selector.add.name"), attrs: {"aria-label": t("selector.add.name"), maxlength: NAME_MAX, autocomplete: "off"}});
+  const submit = h("button", {type: "submit", class: "btn btn-primary", text: t("selector.add.submit"), disabled: true});
+  const cancel = h("button", {type: "button", class: "btn", text: t("selector.add.cancel")});
+  const form = h("form", {class: "selector-add-form", hidden: true}, input, submit, cancel);
+  const error = h("p", {class: "selector-add-error", id: "add-user-error", attrs: {role: "alert"}, hidden: true});
+  let busy = false;
+
+  function showError(text) {
+    error.textContent = text;
+    error.hidden = !text;
+    if (text) input.setAttribute("aria-invalid", "true");
+    else input.removeAttribute("aria-invalid");
+  }
+
+  function setBusy(on) {
+    busy = on;
+    input.disabled = on;
+    cancel.disabled = on;
+    submit.disabled = on || !nameUsable(input.value);
+    submit.textContent = t(on ? "selector.add.busy" : "selector.add.submit");
+  }
+
+  // Back to the button. It gets the focus only after Escape: after a click or a finished add, a focus ring on it
+  // would look like a selection.
+  function rest(focus = false) {
+    form.hidden = true;
+    open.hidden = false;
+    input.value = "";
+    showError("");
+    setBusy(false);
+    if (focus) open.focus();
+  }
+
+  open.addEventListener("click", () => {
+    open.hidden = true;
+    form.hidden = false;
+    setBusy(false);
+    input.focus();
+  });
+  input.addEventListener("input", () => {
+    showError("");
+    submit.disabled = busy || !nameUsable(input.value);
+  });
+  cancel.addEventListener("click", () => rest());
+  form.addEventListener("keydown", (event) => {
+    if (event.key !== "Escape" || busy) return;
+    event.preventDefault();
+    rest(true);
+  });
+  form.addEventListener("submit", async (event) => {
+    event.preventDefault();
+    if (busy || !nameUsable(input.value)) return;
+    showError("");
+    setBusy(true);
+    try {
+      await post("/api/instances", {name: input.value});
+    } catch (failure) {
+      setBusy(false);
+      showError(addErrorText(failure, t, errorText));
+      input.focus();
+      return;
+    }
+    rest();
+    if (asking) askAgain = true;
+    else poll();
+  });
+  input.setAttribute("aria-describedby", error.id);
+  grid.after(h("div", {class: "selector-add"}, open, form, error));
+}
+
 let initial = [];
 try {
   initial = JSON.parse(grid.dataset.instances || "[]");
@@ -122,6 +199,7 @@ try {
 }
 render(initial);
 update(initial);
+if (grid.dataset.canAdd === "true") buildAdd();
 poll();
 setInterval(() => {
   if (document.visibilityState === "visible") poll();

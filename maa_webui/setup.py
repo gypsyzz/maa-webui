@@ -477,7 +477,7 @@ class Plan:
         for user in self.users:
             folder_ok = user.main or bool(NAME_RE.fullmatch(user.folder))
             device = user.device
-            if not (SLUG_RE.fullmatch(user.slug) and folder_ok and (not user.name or _printable_name(user.name)) and 1 <= user.port <= 65535 and user.client in CLIENT_TYPES):
+            if not (SLUG_RE.fullmatch(user.slug) and folder_ok and (not user.name or printable_name(user.name)) and 1 <= user.port <= 65535 and user.client in CLIENT_TYPES):
                 problems.append(f"user {user.slug!r}")
             if (device.address and not devices.valid_address(device.address)) or (device.container and not CONTAINER_NAME_RE.fullmatch(device.container)):
                 problems.append(f"device of {user.slug!r}")
@@ -549,7 +549,8 @@ def derive_slug(name: str) -> tuple[str, bool]:
     return (rest if SLUG_RE.fullmatch(rest) else ""), False
 
 
-def _printable_name(text: str) -> bool:
+def printable_name(text: str) -> bool:
+    """A display name: 1 to MAX_NAME characters, none of them a control character (also for the gateway's 添加用户)."""
     return bool(text) and text.isprintable() and len(text) <= MAX_NAME
 
 
@@ -672,7 +673,7 @@ class Questions:
                 if len(names) >= 2:
                     return names
                 self.io.say(self.t("users.two"))
-            elif not _printable_name(answer):
+            elif not printable_name(answer):
                 self.io.say(self.t("users.bad", max=MAX_NAME))
             elif answer.casefold() in (name.casefold() for name in names):
                 self.io.say(self.t("users.dup"))

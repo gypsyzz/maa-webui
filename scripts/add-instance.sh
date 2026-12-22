@@ -142,12 +142,14 @@ main() {
             umask 077
             cat >"$file.tmp" <<EOF
 # maa-webui instance $NAME (scripts/add-instance.sh). scripts/run.sh $NAME loads the project's local.env first and
-# then this file. The port, allowed hosts, data folder, name and container are never taken from the project's file:
-# set them here. Everything else (maa-cli, adb, resource) is shared unless set here.
+# then this file. The port, allowed hosts, data folder, name, container and touch input are never taken from the
+# project's file: set them here. Everything else (maa-cli, adb, resource) is shared unless set here.
 MAA_WEBUI_PORT=$PORT
 MAA_WEBUI_NAME=$NAME
 # The device's Docker container, started before a run and stopped after it when switched on in the page.
 $container_line
+# 1: the screenshot panel can tap, swipe and press Back on the device (the page has no login).
+#MAA_WEBUI_TOUCH=
 #MAA_WEBUI_ALLOWED_HOSTS=
 # Default: instances/$NAME/data
 #MAA_WEBUI_DATA=

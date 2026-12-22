@@ -305,10 +305,11 @@ class SelectorPageTest(TempDirMixin, unittest.TestCase):
         self.assertEqual(states["second"], {"slug": "second", "name": "Second device", "main": False, "state": "running", "label": "StartUp, Fight", "next_timer": None, "enabled": True})
         self.assertEqual(states["third"]["state"], "offline")
         self.assertEqual(set(states["main"]), {"slug", "name", "main", "state", "label", "next_timer", "enabled"})  # nothing else: no ports, no paths
-        # Strings for the page: the selector's and the timer switch's, nothing else.
+        # Strings for the page: the selector's, the timer switch's and the network error of their requests, nothing else.
         attribute = page.text.split("data-strings='", 1)[1].split("'", 1)[0]
         strings = json.loads(attribute.replace("&#34;", '"'))
-        self.assertTrue(strings and all(key.startswith(("selector.", "timers.")) for key in strings))
+        self.assertTrue(strings and all(key.startswith(("selector.", "timers.")) or key == "msg.network_error" for key in strings))
+        self.assertEqual(strings["msg.network_error"], "无法连接到服务器")
         self.assertEqual((strings["timers.on"], strings["timers.off"]), ("定时已启用", "定时已停用"))
         # Removed: gone from the list without a restart. With one instance left, / goes straight to it, and only
         # /?list (where the instance's badge and the gateway's own pages link) shows the list of one.

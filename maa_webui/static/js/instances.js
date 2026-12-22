@@ -40,3 +40,18 @@ export function sameInstances(a, b) {
 export function rowsFor(count) {
   return Math.max(1, Math.ceil(count / 2));
 }
+
+// 添加用户 (DESIGN 12.3, 12.5): the page asks for a name only; the gateway chooses everything else and checks the name.
+export const ADD_ERRORS = ["name_bad", "name_taken", "too_many", "add_failed", "add_unavailable"];
+
+// Whether 添加 can be pressed: something besides white space was typed.
+export function nameUsable(text) {
+  return typeof text === "string" && text.trim() !== "";
+}
+
+// The line under the form after a refusal: the page's own words for a known `code`, else `fallback(error)`, the
+// server's message.
+export function addErrorText(error, t, fallback) {
+  const code = error && error.body && typeof error.body.code === "string" ? error.body.code : "";
+  return ADD_ERRORS.includes(code) ? t(`selector.add.error.${code}`) : fallback(error);
+}

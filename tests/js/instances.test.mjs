@@ -1,10 +1,10 @@
-// The instance selector's rules (static/js/instances.js): links to /<slug>/farm behind the gateway, the box texts, and
-// when the boxes have to be built again.
+// The instance selector's rules (static/js/instances.js): links to /<slug>/farm behind the gateway, the box texts,
+// when the boxes have to be built again, and the form that adds a user.
 
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import {boxHref, boxName, rowsFor, sameInstances, statusLine, switchFor} from "../../maa_webui/static/js/instances.js";
+import {ADD_ERRORS, addErrorText, boxHref, boxName, nameUsable, rowsFor, sameInstances, statusLine, switchFor} from "../../maa_webui/static/js/instances.js";
 
 const STRINGS = {
   "selector.main": "Main",
@@ -16,6 +16,11 @@ const STRINGS = {
   "selector.state.unknown": "Checking…",
   "selector.next_timer": "Next {time}",
   "timers.off": "Timers off",
+  "selector.add.error.name_bad": "Bad name",
+  "selector.add.error.name_taken": "Taken",
+  "selector.add.error.too_many": "Too many",
+  "selector.add.error.add_failed": "Failed",
+  "selector.add.error.add_unavailable": "Unavailable",
 };
 const t = (key, vars) => (STRINGS[key] || key).replace(/\{(\w+)\}/g, (match, name) => (vars && name in vars ? String(vars[name]) : match));
 const formatTime = (iso) => `T(${iso})`;
@@ -71,4 +76,24 @@ test("the switch on a box works only for an instance that answered, also without
   assert.deepEqual(switchFor({state: "offline", enabled: null}), {usable: false, on: true});
   assert.deepEqual(switchFor({name: "x", slug: "x"}), {usable: false, on: true}, "before the first answer");
   assert.deepEqual(switchFor(null), {usable: false, on: true});
+});
+
+test("添加 can be pressed once something besides white space is typed", () => {
+  assert.ok(nameUsable("Bob"));
+  assert.ok(nameUsable("  张三 "));
+  for (const text of ["", " ", "\t \u3000", null, undefined, 5]) assert.ok(!nameUsable(text), JSON.stringify(text));
+});
+
+test("a refused name: the page's own words for a known code, else the server's message", () => {
+  const fallback = (error) => `server: ${error.message}`;
+  const refused = (code, message = "from the server") => ({message, body: {error: message, ...(code === undefined ? {} : {code})}});
+  assert.deepEqual(
+    ADD_ERRORS.map((code) => addErrorText(refused(code), t, fallback)),
+    ["Bad name", "Taken", "Too many", "Failed", "Unavailable"],
+  );
+  assert.equal(addErrorText(refused(undefined, "name is required"), t, fallback), "server: name is required");
+  assert.equal(addErrorText(refused("something_new"), t, fallback), "server: from the server", "a code the page does not know");
+  assert.equal(addErrorText(refused(7), t, fallback), "server: from the server");
+  assert.equal(addErrorText({message: "Cannot reach the server", body: null}, t, fallback), "server: Cannot reach the server", "no answer at all");
+  assert.equal(addErrorText(new Error("boom"), t, fallback), "server: boom");
 });

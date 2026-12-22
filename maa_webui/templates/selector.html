@@ -16,7 +16,7 @@
   <h1 class="selector-title">{{ title }}</h1>
 </header>
 <main class="selector">
-  <nav class="selector-grid" id="instances" aria-label="{{ title }}" data-instances='{{ instances|tojson }}' data-strings='{{ strings|tojson }}'></nav>
+  <nav class="selector-grid" id="instances" aria-label="{{ title }}" data-instances='{{ instances|tojson }}' data-strings='{{ strings|tojson }}' data-can-add="{{ 'true' if can_add else 'false' }}"></nav>
 </main>
 <noscript><p class="boot-message">{{ '此页面需要 JavaScript。' if lang == 'zh' else 'This page needs JavaScript.' }}</p></noscript>
 </body>
