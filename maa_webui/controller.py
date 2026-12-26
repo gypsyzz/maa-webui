@@ -14,7 +14,7 @@ from typing import Any
 from . import __version__, devices, permits, render, stock
 from .baseplan import BasePlans
 from .catalog import CatalogLoader
-from .connection import Adb
+from .connection import Adb, check_command_words
 from .constants import COPILOT_TYPES, DEVICE_RUN_KINDS, INFO_SOURCES, SELECTED_KEYS, WEBUI_TASK_TYPES
 from .container import Cancelled, Container, ContainerError, adb_for
 from .copilot import CopilotError, Copilots, job_id, jobs_of, referenced_ids, task_params
@@ -307,6 +307,8 @@ class Controller:
         self, kind: str, label: str, config: dict[str, Any], run_doc: dict[str, Any], note: str | None = None, env: dict[str, str] | None = None, warnings: list[str] | None = None, prepared: StockPrepared | None = None, infrast: list[tuple[str, dict[str, Any]]] | None = None
     ) -> dict[str, Any]:
         maa = self._maa()
+        # What is stored may be older than the check at saving, or written by hand.
+        check_command_words(config["connection"])
         # maa-cli's user resource and its profile key, for that run only: the longer waits for the game's server (DESIGN
         # 5) in every run, the reading of the recruitment permits (9.7) in a queue run or 单次运行 with a Recruit task, and
         # the hook's tasks, the 合成数量 page readings (7.1) and 库存合成's (7.2), in a run with the hook.

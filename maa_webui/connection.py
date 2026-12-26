@@ -6,9 +6,25 @@ import re
 from typing import Any
 
 from .settings import Settings, resolve_executable
-from .util import CommandResult, run_command
+from .util import CommandResult, ValidationError, run_command
 
 _NETWORK_ADDRESS_RE = re.compile(r"^(\[[0-9A-Fa-f:]+\]|[A-Za-z0-9.-]+):\d+$")
+
+
+# maa-cli hands the address and the adb path to MaaCore as they are, and on Linux and macOS MaaCore puts them into a
+# command line for `sh`: each has to be one word of it.
+_ADDRESS_WORD_RE = re.compile(r"[\w.:\[\]%-]*")
+_ADB_PATH_WORD_RE = re.compile(r"~?[\w./+@%,=:-]*")
+
+
+def check_command_words(connection: dict[str, Any]) -> None:
+    """ValidationError for an address or adb path MaaCore would not read as one word; the adb path also has to name a
+    file called adb, as it is run as a program. Spaces around either are harmless."""
+    if not _ADDRESS_WORD_RE.fullmatch(connection["address"].strip(" ")):
+        raise ValidationError("connection.address may hold only letters, digits and . _ - : [ ] %", "connection.address")
+    adb = connection["adb_path"].strip(" ")
+    if adb and not (_ADB_PATH_WORD_RE.fullmatch(adb) and adb.rsplit("/", 1)[-1] == "adb"):
+        raise ValidationError("connection.adb_path must be adb, or the path of a file named adb, without spaces or shell characters", "connection.adb_path")
 
 
 def is_network_address(address: str) -> bool:

@@ -226,6 +226,16 @@ class ConfigQueueApiTest(ApiTestCase):
         self.assertEqual(self.put("/api/config", {"config": {}}).json()["field"], "rev")
         self.assertEqual(self.client.get("/").context["lang"], "en")
 
+    def test_two_words_are_neither_saved_nor_run(self) -> None:
+        rev = self.client.get("/api/config").json()["rev"]
+        bad = self.put("/api/config", {"config": {"connection": {"address": "a;b"}}, "rev": rev})
+        self.assertEqual((bad.status_code, bad.json()["field"]), (400, "connection.address"))
+        # As a file from before the check, or one written by hand, has it.
+        self.client.app.state.controller.store._config["connection"]["address"] = "a;b"
+        run = self.post("/api/run", {"kind": "queue"})
+        self.assertEqual((run.status_code, run.json()["field"]), (400, "connection.address"))
+        self.assertEqual(self.client.get("/api/state").json()["run"]["state"], "idle")
+
     def test_queue_put_and_import(self) -> None:
         doc = self.client.get("/api/queue").json()
         self.assertEqual(len(doc["tasks"]), 8)

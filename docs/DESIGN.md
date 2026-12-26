@@ -87,6 +87,7 @@ Read by the app; `scripts/run.sh` loads them from `local.env`. The gateway's own
 ```
 
 - `connection.preset`: `ADB`, `Waydroid` (the web UI starts Waydroid itself and gives maa-cli a plain adb device, 9.5). maa-cli's macOS presets (`PlayCover`, `MuMuPro`) and touch mode (`MacPlayTools`) are not offered, because the web UI is for Linux only; a stored config that has one gets the default on load. `connection.config` empty means "let maa-cli pick".
+- `connection.address`, `connection.adb_path`: MaaCore puts both into a command line for `sh`, so each has to be one word of it (the address: letters, digits and `. _ - : [ ] %`; the adb path: no spaces or shell characters, and a file named `adb`). Else saving a change of `connection` and starting a run are answered 400 with the field. Loading does not check, so a stored file is never set aside for it.
 - `instance_options.touch_mode`: `ADB`, `MiniTouch`, `MaaTouch`, `MaaFwAdb`.
 - `static_options.gpu_ocr`: `null` (OCR on the CPU) or a GPU index (integer >= 0, OCR on that GPU). There is no separate CPU switch: maa-cli treats `cpu_ocr` and `gpu_ocr` as alternatives. A stored config from an older version that still has `static_options.cpu_ocr` loses that key on load and is written back; the API rejects it like any unknown key.
 - `client_type`: `Official`, `Bilibili`, `txwy`, `YoStarEN`, `YoStarJP`, `YoStarKR`.

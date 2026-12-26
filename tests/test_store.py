@@ -256,6 +256,30 @@ class StoreTest(TempDirMixin, unittest.TestCase):
                     self.assertEqual(json.loads(self.paths.config_json.read_text()), expected)
                     self.assertFalse(any(path.name.startswith("config.json.invalid-") for path in self.paths.data.iterdir()))
 
+    def test_address_and_adb_path_are_one_word(self) -> None:
+        for address in ("127.0.0.1:5555", "emulator-5554", "[fe80::1%en0]:5555", "adb-R58M._adb-tls-connect._tcp", " 127.0.0.1:5555 ", ""):
+            merge_config(default_config(), {"connection": {"address": address}})
+        for address in ("127.0.0.1:5555 x", "a;b", "$(x)", "a|b", "a&b", "a>b", "a`b`", "\nx", "a'b", 'a"b'):
+            with self.assertRaises(ValidationError) as ctx:
+                merge_config(default_config(), {"connection": {"address": address}})
+            self.assertEqual(ctx.exception.field, "connection.address")
+        for adb_path in ("adb", "/usr/bin/adb", "~/Android/Sdk/platform-tools/adb", ""):
+            merge_config(default_config(), {"connection": {"adb_path": adb_path}})
+        for adb_path in ("adb x", "x;adb", "/sbin/reboot", "$(x)/adb", "adb\nx", "/tmp/a b/adb"):
+            with self.assertRaises(ValidationError) as ctx:
+                merge_config(default_config(), {"connection": {"adb_path": adb_path}})
+            self.assertEqual(ctx.exception.field, "connection.adb_path")
+
+    def test_stored_address_of_two_words_keeps_the_settings(self) -> None:
+        config = default_config()
+        config["connection"]["address"] = "a;b"
+        config["client_type"] = "YoStarEN"
+        write_json(self.paths.config_json, config)
+        self.assertEqual(self.store.load(), [])
+        self.assertEqual(self.store.config, config)
+        # Other settings can still be saved; the connection only once it is mended.
+        self.assertEqual(merge_config(self.store.config, {"client_type": "txwy"})["client_type"], "txwy")
+
     def test_invalid_config_set_aside(self) -> None:
         write_json(self.paths.config_json, {"bogus": True})
         warnings = self.store.load()
